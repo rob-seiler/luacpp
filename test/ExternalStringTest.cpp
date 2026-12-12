@@ -328,14 +328,16 @@ TEST_F(ExternalStringTest, anchorOwned_oomMidSequence_releasesObject) {
 		lua_State* raw = lua_newstate(&CountingAllocator::alloc, &probe, 0);
 		ASSERT_NE(raw, nullptr);
 		lua_atpanic(raw, &throwingPanic);
-		const int before = probe.requestsServed;
 		{
+			// Constructing the wrapper allocates too (its context entry in the
+			// Lua registry); count only what transferOwnership needs.
 			State lua(raw);
+			const int before = probe.requestsServed;
 			lua.transferOwnership(DestructionCounter{});
+			allocsForTransfer = probe.requestsServed - before;
 			// Budget needs to cover the State's own lua_close in its dtor too.
 			probe.budget = kHugeBudget;
 		}
-		allocsForTransfer = probe.requestsServed - before;
 	}
 	ASSERT_GT(allocsForTransfer, 0);
 
@@ -351,9 +353,9 @@ TEST_F(ExternalStringTest, anchorOwned_oomMidSequence_releasesObject) {
 		ASSERT_NE(raw, nullptr);
 		lua_atpanic(raw, &throwingPanic);
 
-		counter.budget = allowedExtra;
 		{
 			State lua(raw);
+			counter.budget = allowedExtra;
 			try {
 				lua.transferOwnership(DestructionCounter{});
 			} catch (...) {

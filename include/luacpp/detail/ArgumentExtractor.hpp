@@ -46,9 +46,7 @@ template <typename Arg>
 struct ArgumentExtractor<Arg, std::enable_if_t<is_class_type<Arg>::value>> {
 	static Arg extract(State& state, int index) {
 		using Clean = std::remove_cv_t<std::remove_reference_t<Arg>>;
-		void* ud = Basics::checkUserData(state.getState(), index,
-		                                 Metatable<Clean>::metatableName());
-		return *static_cast<Clean*>(ud);
+		return *checkUserData<Clean>(state.getState(), index);
 	}
 };
 

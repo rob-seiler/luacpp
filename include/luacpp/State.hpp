@@ -113,7 +113,7 @@ public:
 
 private:
 	// Internal: borrowed wrapper from a pre-resolved context. Skips
-	// StateRegistry::acquire's mainThreadOf+lookup by retaining the given
+	// StateRegistry::acquire's registry lookup by retaining the given
 	// ctx directly. Used by Lua trampolines that already called find().
 	// The caller MUST pass a ctx whose lua_State matches `state` (the
 	// trampoline got both from find on the same incoming pointer).

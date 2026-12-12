@@ -1218,7 +1218,8 @@ TEST(BindPrerequisiteTest, StaticFunctionWithoutConstructor_Throws) {
 // ============================================================================
 // Methods/functions that return T* or T& must yield a Lua userdata with the
 // proper metatable (not a raw lightuserdata), and must not destructively move
-// from aliased C++ objects.
+// from aliased C++ objects. Methods alias (reference anchored to self), free
+// functions copy — see ReferenceSemanticsTest.cpp for the reference details.
 
 namespace {
 
@@ -1284,7 +1285,7 @@ TEST(BindReturnTest, NullPointerReturn_BecomesNil) {
     EXPECT_TRUE(readVar<bool>(lua,"isNil"));
 }
 
-TEST(BindReturnTest, PointerReturn_IsCopy_MutationDoesNotPropagate) {
+TEST(BindReturnTest, PointerReturn_IsReference_MutationPropagates) {
     State lua(State::LibBase);
     Metatable<Vec>::registerMetatable(lua);
     Metatable<ReturnSource>::registerMetatable(lua);
@@ -1293,18 +1294,18 @@ TEST(BindReturnTest, PointerReturn_IsCopy_MutationDoesNotPropagate) {
     lua.binding.method<ReturnSource, &ReturnSource::storedX>("storedX");
     lua.binding.property<Vec, &Vec::x>("x");
 
-    // Copy semantics: mutating the Lua-side userdata does NOT change the C++
-    // object the pointer originally referred to. Documented as intentional.
+    // Reference semantics: a method returning T* hands out a reference
+    // anchored to `self`, so mutating it reaches the C++ object.
     const char* src = R"(
         s = Source()
         v = s:getVecPtr()
         v.x = 99
-        copyX = v.x
+        refX = v.x
         origX = s:storedX()
     )";
     lua.loadAndExecuteScript(src);
-    EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua,"copyX")), 99.0f);
-    EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua,"origX")), 1.5f);
+    EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua,"refX")), 99.0f);
+    EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua,"origX")), 99.0f);
 }
 
 TEST(BindReturnTest, ReferenceReturn_DoesNotMoveFromAliased) {
@@ -1317,8 +1318,8 @@ TEST(BindReturnTest, ReferenceReturn_DoesNotMoveFromAliased) {
     lua.binding.method<ReturnSource, &ReturnSource::trackerValue>("trackerValue");
 
     // Previously the dispatcher did std::move(result) where result was a
-    // reference, leaving the source's tracker in moved-from state. After the
-    // fix, references copy rather than move.
+    // reference, leaving the source's tracker in moved-from state. References
+    // are now aliased (neither copied nor moved).
     const char* src = R"(
         s = Source()
         t = s:getTrackerRef()
@@ -1330,7 +1331,7 @@ TEST(BindReturnTest, ReferenceReturn_DoesNotMoveFromAliased) {
     EXPECT_EQ(readVar<int>(lua,"valueAfter"), 42);
 }
 
-TEST(BindReturnTest, ConstReferenceReturn_AlsoCopies) {
+TEST(BindReturnTest, ConstReferenceReturn_RepeatedCallsStayValid) {
     State lua(State::LibBase);
     Metatable<Vec>::registerMetatable(lua);
     Metatable<ReturnSource>::registerMetatable(lua);

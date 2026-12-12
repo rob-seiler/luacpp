@@ -131,6 +131,47 @@ struct Lua::Metatable<myns::Grid> {
 };
 ```
 
-## A note on ownership
+## Ownership and references
 
-When a C++ value is pushed to Lua (e.g. as the return value of a bound method), it is *copied* into a fresh userdata that Lua owns and garbage-collects. Returning `T&` or `T*` from a bound method does not preserve aliasing — mutations on the Lua side will not propagate back to the original C++ object. To expose live state, bind explicit accessor methods rather than returning references or pointers.
+A bound object lives in Lua either as an **owned** value or as a **reference**:
+
+| Where the value comes from | What Lua gets |
+|---|---|
+| `binding.constructor`, a method/function returning `T` by value | owned copy; Lua's GC runs `~T` |
+| a class-typed property (`obj.pos`) | reference to the member, anchored to `obj` |
+| a bound method returning `T&`, `const T&` or `T*` | reference to the result, anchored to `self` |
+| a free/static function returning `T&` / `T*` | owned copy (there is no owner to anchor to) |
+
+A reference writes through to the C++ object, so nested access behaves the
+way it reads:
+
+```c++
+struct Body { Vec pos; Vec& position() { return pos; } };
+lua.binding.property<Body, &Body::pos>("pos");
+lua.binding.method<Body, &Body::position>("position");
+```
+
+```lua
+b = Body()
+b.pos.x = 5            -- changes b.pos
+b:position().y = 2     -- changes b.pos as well
+p = Body().pos         -- the Body stays alive as long as p does
+```
+
+A reference keeps its anchor (the object it was read from) alive, so it can
+never outlive the object that owns its storage. Collecting a reference never
+runs `~T` — only the owning userdata does. Two limits remain, as in C++:
+
+- a method returning a reference to something `self` does **not** own (a
+  global, an element of a container that later reallocates) carries the same
+  lifetime contract as the C++ reference itself;
+- Lua has no `const`: a reference obtained from `const T&` is writable.
+
+Assigning to a class-typed property (`b.pos = other.pos`) copies the value
+into the member, as `operator=` would. Hosts reading a reference via
+`variables.read<T*>` get the address of the referenced object.
+
+If you specialize `Metatable<T>` with your own `registerMetatable` and install
+your own `__gc`, skip destruction for references:
+`if (!Lua::detail::ownsObject<T>(L, 1)) return 0;`. Specializations that call
+`registerDefaultMetatable<T>` need no change.

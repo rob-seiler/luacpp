@@ -144,6 +144,12 @@ public:
 
 	static void* allocateUserData(lua_State* state, size_t size, int userValues = 0);
 
+	/**
+	 * @brief Size in bytes of the full-userdata block at @p index
+	 *        (lua_rawlen). 0 for any other value type.
+	 */
+	static size_t userDataSize(lua_State* state, int index);
+
 	static int calcUpValueIndex(int index);
 
 	/**
