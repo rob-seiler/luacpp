@@ -21,6 +21,7 @@
 #include <utility>
 #include <string>
 #include <cstddef>
+#include <memory>
 
 namespace Lua {
 namespace detail {
@@ -94,8 +95,7 @@ int invokeMethod(lua_State* lvm, std::index_sequence<I...>) {
 	using ArgsTuple = typename Traits::ArgsTuple;
 
 	State L(lvm);
-	T* self = static_cast<T*>(
-		Basics::checkUserData(lvm, 1, Metatable<T>::metatableName()));
+	T* self = checkUserData<T>(lvm, 1);
 
 	if constexpr (std::is_void_v<R>) {
 		(self->*Method)(
@@ -104,12 +104,13 @@ int invokeMethod(lua_State* lvm, std::index_sequence<I...>) {
 		return 0;
 	} else {
 		// Declare result with type R so reference-returning methods bind
-		// to the original object; pushResult then uses std::forward<R> to
-		// pick copy (for references) vs move (for owned locals).
+		// to the original object; std::forward<R> keeps that distinction:
+		// class references/pointers become reference userdata anchored to
+		// `self` (stack index 1), owned values are moved into new userdata.
 		R result = (self->*Method)(
 			ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
 				::extract(L, 2 + static_cast<int>(I))...);
-		pushResult(L, std::forward<R>(result));
+		pushResultAnchored(L, std::forward<R>(result), 1);
 		return 1;
 	}
 }
@@ -128,12 +129,14 @@ int propertyGetter(lua_State* lvm) {
 	using FieldType = typename Traits::FieldType;
 
 	State L(lvm);
-	T* self = static_cast<T*>(
-		Basics::checkUserData(lvm, 1, Metatable<T>::metatableName()));
+	T* self = checkUserData<T>(lvm, 1);
 
 	using CleanField = std::remove_cv_t<FieldType>;
 	if constexpr (Basics::getTypeFor<CleanField>() == Type::None) {
-		Metatable<CleanField>::create(L, self->*Field);
+		// Class-typed field: hand out a reference that anchors `self`, so
+		// `obj.pos.x = 5` writes through to obj and `obj` outlives `pos`.
+		pushReference<CleanField>(
+			L, const_cast<CleanField*>(std::addressof(self->*Field)), 1);
 	} else {
 		L.pushToStack(self->*Field);
 	}
@@ -147,10 +150,9 @@ int propertySetter(lua_State* lvm) {
 	using FieldType = typename Traits::FieldType;
 
 	State L(lvm);
-	T* self = static_cast<T*>(
-		Basics::checkUserData(lvm, 1, Metatable<T>::metatableName()));
+	T* self = checkUserData<T>(lvm, 1);
 
-	self->*Field = ArgumentExtractor<FieldType>::extract(L, 2);
+	self->*Field =ArgumentExtractor<FieldType>::extract(L, 2);
 	return 0;
 }
 

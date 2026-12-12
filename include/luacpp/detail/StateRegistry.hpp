@@ -9,7 +9,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <unordered_map>
 
 struct lua_State;
 
@@ -42,7 +41,14 @@ struct StateContext {
 	StateContext& operator=(const StateContext&) = delete;
 };
 
-// Process-global, VM-keyed bookkeeping. Internal to luacpp.
+// VM-keyed bookkeeping. Internal to luacpp.
+//
+// There is no process-global table: each VM's StateContext is heap-allocated
+// and its address is stored in that VM's own Lua registry (light userdata
+// under a private key). Lookup is one lua_rawgetp — the same for the main
+// thread and every coroutine, since all threads of a VM share the registry —
+// and VMs living on different OS threads share no luacpp state at all, so no
+// locking is needed. A single VM is, as always in Lua, single-threaded.
 class StateRegistry {
 public:
 	// Fresh VM via luaL_newstate. Throws bad_alloc on failure.
@@ -54,7 +60,7 @@ public:
 	// broader VM); rethrows.
 	static StateContext* acquire(lua_State* state, bool& isMain);
 
-	// --refCount; on zero, close the VM and erase the entry.
+	// --refCount; on zero, close the VM and free the context.
 	static void release(StateContext* ctx) noexcept;
 
 	// Non-owning lookup. Returns nullptr when no context exists.
@@ -64,9 +70,6 @@ public:
 	// find() in a Lua trampoline). Lets the borrowed-view State ctor
 	// skip a redundant mainThreadOf+map-lookup.
 	static StateContext* retain(StateContext* ctx) noexcept;
-
-private:
-	static std::unordered_map<lua_State*, StateContext> s_contexts;
 };
 
 } // namespace detail

@@ -102,6 +102,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 
 ### Later / unscheduled
 
+- **Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.
 - **Custom Lua allocator support.**
 - **Improved debug hooks.**
 - **Faster member access on bound classes** — methods-only fast path via `__index` rawget.

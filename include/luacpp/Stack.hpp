@@ -2,6 +2,7 @@
 #define LUACPP_STACK_HPP
 
 #include "Basics.hpp"
+#include "detail/UserDataRef.hpp"
 
 #include <optional>
 #include <string>
@@ -73,7 +74,7 @@ struct Stack {
 					"<luacpp/State.hpp>). Add the include and retry.");
 				const char* tname = Metatable<PointeeType>::metatableName();
 				void* ud = Basics::checkUserData(state, index, tname);
-				return static_cast<T>(ud);
+				return detail::resolveUserData<PointeeType>(state, index, ud);
 			} else {
 				// For non-class pointers (e.g., void*), use asUserData
 				return static_cast<T>(Basics::asUserData(state, index));
@@ -115,7 +116,7 @@ struct Stack {
 					"transitively via <luacpp/State.hpp>). Add the include and retry.");
 				void* ud = Basics::testUserData(state, index, Metatable<PointeeType>::metatableName());
 				if (ud == nullptr) return std::nullopt;
-				return static_cast<T>(ud);
+				return detail::resolveUserData<PointeeType>(state, index, ud);
 			} else {
 				// Non-class pointers — only accept light userdata. Full
 				// userdata has a metatable we have no way to verify here, so

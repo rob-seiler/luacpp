@@ -6,6 +6,7 @@
 #include "Basics.hpp"
 #include "detail/PushResult.hpp"
 #include "detail/TypeName.hpp"
+#include "detail/UserDataRef.hpp"
 
 #include <type_traits>
 #include <utility>
@@ -55,7 +56,8 @@ namespace detail {
 template <typename T>
 T* checkUserData(lua_State* lvm, int index) {
 	void* ud = Basics::checkUserData(lvm, index, Metatable<T>::metatableName());
-	return static_cast<T*>(ud); // Safe cast - ud is never nullptr here
+	// ud is never nullptr here; resolves owned and reference layouts alike.
+	return resolveUserData<T>(lvm, index, ud);
 }
 
 // pushResult lives in detail/PushResult.hpp — included above so the operator
@@ -249,8 +251,10 @@ void registerGC(Table& mt) {
 	// Only register __gc for types with non-trivial destructors
 	if constexpr (!std::is_trivially_destructible_v<T>) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
-			// Get the userdata - we use asUserData here because __gc is called
-			// by Lua's GC, not from user code, so type is guaranteed
+			// __gc is called by Lua's GC, not from user code, so the type is
+			// guaranteed. Reference userdata share this metatable but own
+			// nothing — only the owned layout runs the destructor.
+			if (!ownsObject<T>(lvm, 1)) return 0;
 			T* obj = static_cast<T*>(Basics::asUserData(lvm, 1));
 			if (obj != nullptr) {
 				// Explicitly call destructor (placement delete)

@@ -81,6 +81,10 @@ void* Basics::allocateUserData(lua_State* state, size_t size, int userValues) {
 	return lua_newuserdatauv(state, size, userValues);
 }
 
+size_t Basics::userDataSize(lua_State* state, int index) {
+	return lua_type(state, index) == LUA_TUSERDATA ? static_cast<size_t>(lua_rawlen(state, index)) : 0;
+}
+
 int Basics::calcUpValueIndex(int index) { return lua_upvalueindex(index); }
 
 int Basics::error(lua_State* state, const char* message) {
