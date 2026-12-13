@@ -13,6 +13,7 @@
 #include "../Type.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <tuple>
@@ -39,6 +40,27 @@ template <typename A, typename B> struct is_tuple_like<std::pair<A, B>> : std::t
 template <typename T>
 inline constexpr bool is_tuple_like_v = is_tuple_like<remove_cvref_t<T>>::value;
 
+template <typename T> struct is_shared_ptr : std::false_type {};
+template <typename T> struct is_shared_ptr<std::shared_ptr<T>> : std::true_type {};
+template <typename T>
+inline constexpr bool is_shared_ptr_v = is_shared_ptr<remove_cvref_t<T>>::value;
+
+template <typename T> struct is_unique_ptr : std::false_type {};
+template <typename T, typename D> struct is_unique_ptr<std::unique_ptr<T, D>> : std::true_type {};
+template <typename T>
+inline constexpr bool is_unique_ptr_v = is_unique_ptr<remove_cvref_t<T>>::value;
+
+template <typename T> struct is_weak_ptr : std::false_type {};
+template <typename T> struct is_weak_ptr<std::weak_ptr<T>> : std::true_type {};
+template <typename T>
+inline constexpr bool is_weak_ptr_v = is_weak_ptr<remove_cvref_t<T>>::value;
+
+/// std::shared_ptr / std::unique_ptr / std::weak_ptr: handles to a bound
+/// class, never bound classes themselves.
+template <typename T>
+inline constexpr bool is_smart_ptr_v =
+	is_shared_ptr_v<T> || is_unique_ptr_v<T> || is_weak_ptr_v<T>;
+
 /// A class type that lives in Lua as userdata with Metatable<T>.
 template <typename T>
 inline constexpr bool is_bound_class_v =
@@ -46,6 +68,7 @@ inline constexpr bool is_bound_class_v =
 	Basics::getTypeFor<remove_cvref_t<T>>() == Type::None &&
 	!is_optional_v<T> &&
 	!is_tuple_like_v<T> &&
+	!is_smart_ptr_v<T> &&
 	!std::is_same_v<remove_cvref_t<T>, Generic>;
 
 /// Number of Lua values a C++ result occupies on the stack.

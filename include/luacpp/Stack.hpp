@@ -2,8 +2,10 @@
 #define LUACPP_STACK_HPP
 
 #include "Basics.hpp"
+#include "detail/TypeTraits.hpp"
 #include "detail/UserDataRef.hpp"
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -178,6 +180,126 @@ private:
 	}
 };
 
+namespace detail {
+template <typename> inline constexpr bool dependent_false_v = false;
+
+inline bool isNilOrNone(lua_State* state, int index) {
+	const Type t = Basics::getType(state, index);
+	return t == Type::Nil || t == Type::None;
+}
+} // namespace detail
+
+/**
+ * @brief std::shared_ptr<T> of a bound class T: shared ownership with Lua.
+ *
+ * push: nullptr becomes nil; otherwise Lua gets a reference to the object and
+ *       keeps a share of ownership until it collects the value. Pushing the
+ *       same object again yields the same Lua value while it is alive.
+ * get:  nil yields an empty shared_ptr. Otherwise a T (or a class derived from
+ *       T) that is shared-owned, i.e. was pushed as a shared_ptr/unique_ptr or
+ *       created by binding.sharedConstructor; the result shares the original
+ *       control block. Any other T (created by binding.constructor, or a
+ *       reference into another object) raises.
+ *
+ * Only the reference count is thread-safe, not T itself, and a Lua state must
+ * be used from one thread at a time. When Lua holds the last share, ~T runs in
+ * Lua's garbage collector on the thread using the state.
+ */
+template <typename T>
+struct Stack<std::shared_ptr<T>> {
+	using Class = std::remove_cv_t<T>;
+
+	static void push(lua_State* state, const std::shared_ptr<T>& value) {
+		assertBound();
+		if (!value) {
+			Basics::pushNil(state);
+			return;
+		}
+		std::shared_ptr<Class> object = std::const_pointer_cast<Class>(value);
+		Class* raw = object.get();
+		detail::pushSharedReference(state, raw, std::shared_ptr<void>(std::move(object)),
+		                            detail::referenceBlockSize<Class>(),
+		                            detail::typeKey<Class>(), Metatable<Class>::metatableName());
+	}
+
+	static std::shared_ptr<T> get(lua_State* state, int index) {
+		assertBound();
+		if (detail::isNilOrNone(state, index)) return nullptr;
+		const char* name = Metatable<Class>::metatableName();
+		Class* object = detail::checkUserDataAs<Class>(state, index, name);
+		std::shared_ptr<void> owner = detail::sharedOwnerAt(state, index);
+		if (!owner) detail::raiseNotShared(state, index, name);
+		return std::shared_ptr<T>(owner, object);
+	}
+
+	static std::optional<std::shared_ptr<T>> tryGet(lua_State* state, int index) {
+		assertBound();
+		if (detail::isNilOrNone(state, index)) return std::shared_ptr<T>();
+		Class* object = detail::testUserDataAs<Class>(
+			state, index, Metatable<Class>::metatableName());
+		if (object == nullptr) return std::nullopt;
+		std::shared_ptr<void> owner = detail::sharedOwnerAt(state, index);
+		if (!owner) return std::nullopt;
+		return std::shared_ptr<T>(owner, object);
+	}
+
+private:
+	static constexpr void assertBound() {
+		static_assert(detail::is_bound_class_v<Class>,
+		              "luacpp: std::shared_ptr<T> needs a bound class T");
+		static_assert(detail::metatable_visible<Class>::value,
+		              "luacpp: std::shared_ptr<T> requires <luacpp/Metatable.hpp>");
+	}
+};
+
+/**
+ * @brief std::weak_ptr<T> as a parameter / read: taken from a shared-owned
+ *        value like std::shared_ptr<T> (nil yields an empty weak_ptr). Lua
+ *        itself keeps its share; the weak_ptr expires once every owner,
+ *        Lua included, has let go. Pushing a weak_ptr is not supported.
+ */
+template <typename T>
+struct Stack<std::weak_ptr<T>> {
+	template <typename U = T>
+	static void push(lua_State*, const std::weak_ptr<U>&) {
+		static_assert(detail::dependent_false_v<U>,
+		              "luacpp: pushing std::weak_ptr is not supported; push lock() "
+		              "(a std::shared_ptr) instead");
+	}
+	static std::weak_ptr<T> get(lua_State* state, int index) {
+		return Stack<std::shared_ptr<T>>::get(state, index);
+	}
+	static std::optional<std::weak_ptr<T>> tryGet(lua_State* state, int index) {
+		auto shared = Stack<std::shared_ptr<T>>::tryGet(state, index);
+		if (!shared) return std::nullopt;
+		return std::weak_ptr<T>(*shared);
+	}
+};
+
+/**
+ * @brief std::unique_ptr<T, D> as a result / write: Lua takes ownership (the
+ *        object is shared-owned from then on, deleter included, so it can be
+ *        handed back to C++ as std::shared_ptr<T>). Taking a unique_ptr back
+ *        from Lua is not supported — use T&, T* or std::shared_ptr<T>.
+ */
+template <typename T, typename D>
+struct Stack<std::unique_ptr<T, D>> {
+	static void push(lua_State* state, std::unique_ptr<T, D> value) {
+		Stack<std::shared_ptr<T>>::push(state, std::shared_ptr<T>(std::move(value)));
+	}
+	template <typename U = T>
+	static std::unique_ptr<U, D> get(lua_State*, int) {
+		static_assert(detail::dependent_false_v<U>,
+		              "luacpp: a std::unique_ptr parameter would take ownership away "
+		              "from Lua, which is not supported; take T&, T* or std::shared_ptr<T>");
+		return nullptr;
+	}
+	template <typename U = T>
+	static std::optional<std::unique_ptr<U, D>> tryGet(lua_State* state, int index) {
+		return get<U>(state, index);
+	}
+};
+
 // Specialization for const std::string&
 template <>
 struct Stack<const std::string&> {
@@ -204,4 +326,4 @@ T getStackValue(lua_State* state, int index) {
 
 } // namespace Lua
 
-#endif // LUACPP_STACK_HPP
+#endif // LUACPP_STACK_HPP

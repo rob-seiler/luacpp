@@ -140,6 +140,13 @@ int pushResult(Ctx& state, R&& result) {
 	} else if constexpr (is_bound_class_v<Clean>) {
 		Metatable<Clean>::create(wrapperOf(state), std::forward<R>(result));
 		return 1;
+	} else if constexpr (is_unique_ptr_v<Clean>) {
+		static_assert(!std::is_lvalue_reference_v<R>,
+		              "luacpp: a std::unique_ptr lvalue cannot be handed to Lua from a "
+		              "free function (ownership stays in C++); return it by value, or "
+		              "return T& / T* instead");
+		Stack<Clean>::push(state.getState(), std::move(result));
+		return 1;
 	} else {
 		Stack<std::decay_t<R>>::push(state.getState(), std::forward<R>(result));
 		return 1;
@@ -200,6 +207,16 @@ int pushResultAnchored(Ctx& state, R&& result, int anchorIndex) {
 		} else {
 			pushReference<Pointee>(
 				state.getState(), const_cast<Pointee*>(result), anchorIndex);
+		}
+		return 1;
+	} else if constexpr (std::is_lvalue_reference_v<R> && is_unique_ptr_v<Clean>) {
+		// A unique_ptr member (or a reference to one): ownership stays with
+		// `self`, Lua gets a reference to the pointee anchored to `self`.
+		using Pointee = std::remove_cv_t<typename Clean::element_type>;
+		if (!result) {
+			Basics::pushNil(state.getState());
+		} else {
+			pushReference<Pointee>(state.getState(), const_cast<Pointee*>(result.get()), anchorIndex);
 		}
 		return 1;
 	} else if constexpr (std::is_lvalue_reference_v<R> && is_bound_class_v<Clean>) {

@@ -60,7 +60,7 @@ public:
 	/// Write @p value into the global named @p name.
 	template <typename T>
 	void write(const char* name, T value) {
-		Stack<T>::push(m_state, value);
+		Stack<T>::push(m_state, std::move(value));
 		Basics::setGlobal(m_state, name);
 	}
 

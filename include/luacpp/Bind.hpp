@@ -66,6 +66,11 @@ T* createInUserdataImpl(State& state, int startIdx, std::index_sequence<I...>) {
 	return state.createUserData<T>(ArgumentExtractor<Args>::extract(state.getState(), startIdx + static_cast<int>(I))...);
 }
 
+template <typename T, typename... Args, std::size_t... I>
+std::shared_ptr<T> makeSharedFromStack(lua_State* lvm, int startIdx, std::index_sequence<I...>) {
+	return std::make_shared<T>(ArgumentExtractor<Args>::extract(lvm, startIdx + static_cast<int>(I))...);
+}
+
 template <typename T, typename... Args>
 T* createInUserdata(State& state, int startIdx) {
 	return createInUserdataImpl<T, Args...>(state, startIdx, std::index_sequence_for<Args...>{});
@@ -209,7 +214,10 @@ void bindProperty(State& state, const char* name) {
 		static_assert(std::is_null_pointer_v<SetterT>,
 		              "luacpp: a data-member property takes no setter");
 		getter = &propertyGetter<Getter>;
-		if constexpr (!ForceReadOnly && !std::is_const_v<FieldType>) {
+		// A unique_ptr member cannot be assigned from Lua (that would take
+		// ownership away from Lua): bound read-only, the read is a reference.
+		if constexpr (!ForceReadOnly && !std::is_const_v<FieldType> &&
+		              !is_unique_ptr_v<FieldType>) {
 			setter = &propertySetter<Getter>;
 		}
 	} else {
@@ -273,6 +281,20 @@ void Bind::constructor(State& state, const char* name) {
 		State L(lvm);
 		detail::createInUserdata<T, Args...>(L, 2);
 		detail::assignMetatable(lvm, detail::typeKey<T>(), Metatable<T>::metatableName());
+		return 1;
+	};
+	detail::setCallMetatableOnGlobal(state.getState(), name, callFunc);
+}
+
+template <typename T, typename... Args>
+void Bind::sharedConstructor(State& state, const char* name) {
+	static_assert(detail::is_bound_class_v<T>, "luacpp: sharedConstructor needs a bound class");
+	state.createTable(name, [](Table&) { /* empty constructor table */ });
+	int (*callFunc)(lua_State*) = [](lua_State* lvm) -> int {
+		// Stack: [constructorTable, args...]
+		std::shared_ptr<T> object = detail::makeSharedFromStack<T, Args...>(
+			lvm, 2, std::index_sequence_for<Args...>{});
+		Stack<std::shared_ptr<T>>::push(lvm, object);
 		return 1;
 	};
 	detail::setCallMetatableOnGlobal(state.getState(), name, callFunc);

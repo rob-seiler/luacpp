@@ -259,6 +259,7 @@ A bound object lives in Lua either as an **owned** value or as a **reference**:
 | a class-typed property (`obj.pos`) | reference to the member, anchored to `obj` |
 | a bound method returning `T&`, `const T&` or `T*` | reference to the result, anchored to `self` |
 | a free/static function returning `T&` / `T*` | owned copy (there is no owner to anchor to) |
+| `std::shared_ptr<T>` / `std::unique_ptr<T>`, `binding.sharedConstructor` | shared-owned reference, see [Smart pointers](#smart-pointers) |
 
 A reference writes through to the C++ object, so nested access behaves the
 way it reads:
@@ -293,3 +294,57 @@ If you specialize `Metatable<T>` with your own `registerMetatable` and install
 your own `__gc`, skip destruction for references:
 `if (!Lua::detail::ownsObject<T>(L, 1)) return 0;`. Specializations that call
 `registerDefaultMetatable<T>` need no change.
+
+## Smart pointers
+
+`std::shared_ptr<T>`, `std::unique_ptr<T>` and `std::weak_ptr<T>` of a bound
+class work as parameters, results, properties and variables. The object stays
+alive as long as C++ **or** Lua holds it:
+
+```c++
+std::shared_ptr<Enemy> spawn(std::string name);     // result: Lua shares ownership
+std::unique_ptr<Item>  craft(int id);               // result: Lua takes ownership
+void track(std::shared_ptr<Enemy> e);               // parameter: same control block
+void watch(std::weak_ptr<Enemy> e);                 // parameter: observe without owning
+
+lua.binding.sharedConstructor<Enemy, std::string>("Enemy");  // Enemy("orc") uses make_shared
+lua.variables.write("boss", std::make_shared<Enemy>("Boss"));
+auto boss = lua.variables.read<std::shared_ptr<Enemy>>("boss");
+```
+
+```lua
+local e = Enemy.spawn("orc")
+e:attack()                 -- methods and properties as usual
+track(e)                   -- C++ gets the original shared_ptr
+local a, b = current(), current()  -- both return the same shared_ptr
+print(rawequal(a, b))      --> true: same object, same Lua value
+```
+
+| | as parameter / read | as result / write |
+|---|---|---|
+| `std::shared_ptr<T>` | the original control block; `nil` → empty | Lua holds a share |
+| `std::unique_ptr<T, D>` | not supported (would take ownership from Lua) | Lua takes ownership, deleter included |
+| `std::weak_ptr<T>` | from a shared-owned value; `nil` → empty | not supported (push `lock()`) |
+
+- A `std::shared_ptr<T>` parameter accepts a derived object (`binding.base`)
+  and shares its control block (aliasing constructor).
+- Only **shared-owned** values convert to `std::shared_ptr<T>`: objects pushed
+  as `shared_ptr`/`unique_ptr` or created by `sharedConstructor`. An object
+  from `binding.constructor` or a reference to a member raises
+  `... is not shared-owned`; take `T&` or `T*` for those.
+- `enable_shared_from_this` works for `sharedConstructor` objects.
+- A `std::unique_ptr` member stays owned by its object: it is bound read-only
+  and reads as a reference (`ship.engine.power = 9` writes through). A
+  `std::shared_ptr` member is read-write.
+- Pushing the same object (same type, same address) again yields the same Lua
+  value while Lua still holds it, so it can be used as a table key.
+
+### Threads
+
+Only the reference count of a `shared_ptr` is thread-safe; the object is not,
+and a `State` must be used from one thread at a time. Sharing an object
+between Lua and another C++ thread therefore needs the same synchronization as
+in plain C++. When Lua drops the last share, `~T` runs in Lua's garbage
+collector, on whatever thread is using the state at that moment; give the
+`shared_ptr` a custom deleter if the object must be destroyed on a specific
+thread.
