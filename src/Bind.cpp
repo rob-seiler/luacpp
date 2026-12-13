@@ -13,76 +13,22 @@ namespace detail {
 
 namespace {
 
-bool findMember(lua_State* L, int mtIdx, const char* sub, int keyIdx, int depth);
-
-// Looks up key @p keyIdx in the sub-table @p sub of every declared base of the
-// metatable at @p mtIdx (kBasesField), depth-first and transitively. On a hit
-// pushes the value and returns true; otherwise pushes nothing.
-bool findInBases(lua_State* L, int mtIdx, const char* sub, int keyIdx, int depth) {
-	if (depth > kMaxInheritanceDepth || !lua_checkstack(L, 5)) return false;
-
-	if (lua_getfield(L, mtIdx, kBasesField) != LUA_TTABLE) {
-		lua_pop(L, 1);
-		return false;
-	}
-	const int bases = lua_gettop(L);
-	lua_pushnil(L);
-	while (lua_next(L, bases) != 0) {
-		lua_pop(L, 1); // upcast function; keep the base name as the key
-		if (luaL_getmetatable(L, lua_tostring(L, -1)) == LUA_TTABLE &&
-		    findMember(L, lua_gettop(L), sub, keyIdx, depth + 1)) {
-			// [bases, baseName, baseMt, value]
-			lua_replace(L, bases);
-			lua_settop(L, bases);
-			return true;
-		}
-		lua_pop(L, 1); // base metatable (or nil)
-	}
-	lua_pop(L, 1); // bases
-	return false;
-}
-
-// Own sub-table @p sub ("__methods", "__getters", "__setters") of the
-// metatable at @p mtIdx first, then its bases. Pushes the value on a hit.
-bool findMember(lua_State* L, int mtIdx, const char* sub, int keyIdx, int depth) {
-	if (lua_getfield(L, mtIdx, sub) == LUA_TTABLE) {
-		lua_pushvalue(L, keyIdx);
-		if (lua_rawget(L, -2) != LUA_TNIL) {
-			lua_remove(L, -2); // the sub-table
-			return true;
-		}
-		lua_pop(L, 1);
-	}
-	lua_pop(L, 1);
-	return findInBases(L, mtIdx, sub, keyIdx, depth);
-}
-
-// Own sub-table only: one getfield + one rawget. Pushes the value on a hit.
-bool findOwn(lua_State* L, int mtIdx, const char* sub, int keyIdx) {
-	if (lua_getfield(L, mtIdx, sub) == LUA_TTABLE) {
-		lua_pushvalue(L, keyIdx);
-		if (lua_rawget(L, -2) != LUA_TNIL) {
-			lua_remove(L, -2);
-			return true;
-		}
-		lua_pop(L, 1);
-	}
-	lua_pop(L, 1);
-	return false;
-}
-
-// Bases only. A hit is copied into the own sub-table, so the next lookup of
-// that key is an own hit. Pushes the value on a hit.
-bool findInheritedCached(lua_State* L, int mtIdx, const char* sub, int keyIdx) {
-	if (!findInBases(L, mtIdx, sub, keyIdx, 0)) return false;
-	if (lua_getfield(L, mtIdx, sub) == LUA_TTABLE) {
-		lua_pushvalue(L, keyIdx);
-		lua_pushvalue(L, -3);
-		lua_rawset(L, -3);
-	}
-	lua_pop(L, 1); // own sub-table (or non-table)
-	return true;
-}
+// Metatable layout of a bound class (all created by ensureDispatchersInstalled):
+//   __methods / __getters / __setters  own members, raw.
+//       Each sub-table has a metatable whose __index chains to the same
+//       sub-table of the declared bases (a table for one base, a closure over
+//       the ordered base list for several). Inherited lookups follow these
+//       live chains, so nothing is copied and nothing can go stale.
+//   __index    __methods itself while neither the class nor any ancestor has a
+//              property (method calls never enter C), otherwise
+//              propertyIndexDispatcher.
+//   __newindex propertyNewindexDispatcher.
+//   kDerivedField  {derivedName = true}: reverse edges, used to switch derived
+//                  classes to the dispatcher when an ancestor gains a property.
+//   kBaseOrderField  {baseName, ...} in Bind::base declaration order.
+constexpr const char* kDerivedField = "__luacpp_derived";
+constexpr const char* kBaseOrderField = "__luacpp_baseorder";
+constexpr const char* kSubTables[] = {"__methods", "__getters", "__setters"};
 
 int callGetter(lua_State* L) {
 	// Stack: [self, key, ..., getter]
@@ -91,66 +37,167 @@ int callGetter(lua_State* L) {
 	return 1;
 }
 
+// Upvalues: own __methods, own __getters.
 int propertyIndexDispatcher(lua_State* L) {
 	// Stack: [self, key]
-	if (!lua_getmetatable(L, 1)) {
-		lua_pushnil(L);
-		return 1;
-	}
-	const int mt = lua_gettop(L);
+	const int methods = lua_upvalueindex(1);
+	const int getters = lua_upvalueindex(2);
 
 	// All own members (methods, then properties) before anything inherited:
 	// a derived class's own property must not be hidden by a base method of
 	// the same name.
-	if (findOwn(L, mt, "__methods", 2)) return 1;
-	if (findOwn(L, mt, "__getters", 2)) return callGetter(L);
-	if (findInheritedCached(L, mt, "__methods", 2)) return 1;
-	if (findInheritedCached(L, mt, "__getters", 2)) return callGetter(L);
+	lua_pushvalue(L, 2);
+	if (lua_rawget(L, methods) != LUA_TNIL) return 1;
+	lua_pop(L, 1);
+	lua_pushvalue(L, 2);
+	if (lua_rawget(L, getters) != LUA_TNIL) return callGetter(L);
+	lua_pop(L, 1);
 
-	lua_pushnil(L);
-	return 1;
+	// Own keys missed raw, so these lookups only see the inherited chain.
+	lua_pushvalue(L, 2);
+	if (lua_gettable(L, methods) != LUA_TNIL) return 1;
+	lua_pop(L, 1);
+	lua_pushvalue(L, 2);
+	if (lua_gettable(L, getters) != LUA_TNIL) return callGetter(L);
+	return 1; // nil
 }
 
+// Upvalue: own __setters (chained to the bases).
 int propertyNewindexDispatcher(lua_State* L) {
 	// Stack: [self, key, value]
-	if (!lua_getmetatable(L, 1)) {
-		return luaL_error(L, "userdata has no metatable");
-	}
-	const int mt = lua_gettop(L);
-
-	if (findOwn(L, mt, "__setters", 2) || findInheritedCached(L, mt, "__setters", 2)) {
+	lua_pushvalue(L, 2);
+	if (lua_gettable(L, lua_upvalueindex(1)) != LUA_TNIL) {
 		lua_pushvalue(L, 1);
 		lua_pushvalue(L, 3);
 		lua_call(L, 2, 0);
 		return 0;
 	}
-
 	return luaL_error(L, "attempt to set unknown property '%s'",
 	                  luaL_optstring(L, 2, "?"));
 }
 
-// Installs the __index/__newindex dispatchers and the three sub-tables
-// (__methods, __getters, __setters) on the metatable currently at top of stack.
-// Idempotent: only installs once per metatable. Leaves the metatable on the stack.
-void ensureDispatchersInstalled(lua_State* L) {
-	lua_getfield(L, -1, "__methods");
-	bool alreadyInstalled = lua_istable(L, -1);
+// __index of a sub-table with several bases. Upvalue: array of the bases'
+// matching sub-tables, in declaration order. Each lookup follows that base's
+// own chain, so this is a depth-first search per base.
+int multiBaseIndex(lua_State* L) {
+	// Stack: [subTable, key]
+	const int bases = lua_upvalueindex(1);
+	const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, bases));
+	for (lua_Integer i = 1; i <= n; ++i) {
+		lua_rawgeti(L, bases, i);
+		lua_pushvalue(L, 2);
+		if (lua_gettable(L, -2) != LUA_TNIL) return 1;
+		lua_pop(L, 2);
+	}
+	lua_pushnil(L);
+	return 1;
+}
+
+bool usesDispatcher(lua_State* L, int mt) {
+	lua_getfield(L, mt, "__index");
+	const bool result = lua_tocfunction(L, -1) == propertyIndexDispatcher;
 	lua_pop(L, 1);
-	if (alreadyInstalled) {
+	return result;
+}
+
+// Switches the class at @p mt and, transitively, every class deriving from it
+// to the property dispatcher. Classes already on the dispatcher are skipped:
+// their descendants are on it too.
+void switchToDispatcher(lua_State* L, int mt, int depth) {
+	if (depth > kMaxInheritanceDepth || usesDispatcher(L, mt)) return;
+	luaL_checkstack(L, 6, "luacpp: switchToDispatcher");
+
+	lua_getfield(L, mt, "__methods");
+	lua_getfield(L, mt, "__getters");
+	lua_pushcclosure(L, propertyIndexDispatcher, 2);
+	lua_setfield(L, mt, "__index");
+
+	if (lua_getfield(L, mt, kDerivedField) == LUA_TTABLE) {
+		const int derived = lua_gettop(L);
+		lua_pushnil(L);
+		while (lua_next(L, derived) != 0) {
+			lua_pop(L, 1);
+			if (luaL_getmetatable(L, lua_tostring(L, -1)) == LUA_TTABLE) {
+				switchToDispatcher(L, lua_gettop(L), depth + 1);
+			}
+			lua_pop(L, 1);
+		}
+	}
+	lua_pop(L, 1);
+}
+
+// Installs the sub-tables and the __index/__newindex handlers on the metatable
+// currently at top of stack. Idempotent. Leaves the metatable on the stack.
+void ensureDispatchersInstalled(lua_State* L) {
+	const int mt = lua_gettop(L);
+	if (lua_getfield(L, mt, "__methods") == LUA_TTABLE) {
+		lua_pop(L, 1);
 		return;
 	}
+	lua_pop(L, 1);
 
-	lua_newtable(L);
-	lua_setfield(L, -2, "__methods");
-	lua_newtable(L);
-	lua_setfield(L, -2, "__getters");
-	lua_newtable(L);
-	lua_setfield(L, -2, "__setters");
+	for (const char* sub : kSubTables) {
+		lua_newtable(L);
+		lua_setfield(L, mt, sub);
+	}
 
-	lua_pushcfunction(L, propertyIndexDispatcher);
-	lua_setfield(L, -2, "__index");
-	lua_pushcfunction(L, propertyNewindexDispatcher);
-	lua_setfield(L, -2, "__newindex");
+	// No properties yet: method lookups go straight to the table.
+	lua_getfield(L, mt, "__methods");
+	lua_setfield(L, mt, "__index");
+
+	lua_getfield(L, mt, "__setters");
+	lua_pushcclosure(L, propertyNewindexDispatcher, 1);
+	lua_setfield(L, mt, "__newindex");
+}
+
+// Points the inherited chain of each sub-table of the class at @p mt to the
+// matching sub-tables of its bases (kBaseOrderField).
+void rebuildChains(lua_State* L, int mt) {
+	luaL_checkstack(L, 8, "luacpp: rebuildChains");
+	lua_getfield(L, mt, kBaseOrderField);
+	const int order = lua_gettop(L);
+	const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, order));
+
+	for (const char* sub : kSubTables) {
+		lua_getfield(L, mt, sub);
+		if (!lua_getmetatable(L, -1)) {
+			lua_newtable(L);
+			lua_pushvalue(L, -1);
+			lua_setmetatable(L, -3);
+		}
+		// Stack: [..., order, subTable, chainMt]
+		if (n == 1) {
+			lua_rawgeti(L, order, 1);
+			luaL_getmetatable(L, lua_tostring(L, -1));
+			lua_getfield(L, -1, sub);
+			lua_setfield(L, -4, "__index");
+			lua_pop(L, 2); // base metatable + base name
+		} else {
+			lua_createtable(L, static_cast<int>(n), 0);
+			for (lua_Integer i = 1; i <= n; ++i) {
+				lua_rawgeti(L, order, i);
+				luaL_getmetatable(L, lua_tostring(L, -1));
+				lua_getfield(L, -1, sub);
+				lua_rawseti(L, -4, i);
+				lua_pop(L, 2);
+			}
+			lua_pushcclosure(L, multiBaseIndex, 1);
+			lua_setfield(L, -2, "__index");
+		}
+		lua_pop(L, 2); // chainMt + subTable
+	}
+	lua_pop(L, 1); // order
+}
+
+// Returns the table field @p name of the table at @p idx, creating it if
+// missing. Pushes the table.
+void getOrCreateTable(lua_State* L, int idx, const char* name) {
+	if (lua_getfield(L, idx, name) != LUA_TTABLE) {
+		lua_pop(L, 1);
+		lua_newtable(L);
+		lua_pushvalue(L, -1);
+		lua_setfield(L, idx, name);
+	}
 }
 
 } // anonymous namespace
@@ -198,6 +245,8 @@ void addPropertyToMetatable(lua_State* L,
 	lua_setfield(L, -2, propertyName);
 	lua_pop(L, 1);
 
+	// Getters need the dispatcher, here and in every derived class.
+	switchToDispatcher(L, lua_gettop(L), 0);
 	lua_pop(L, 1); // metatable
 }
 
@@ -212,30 +261,46 @@ void addBaseToMetatable(lua_State* L,
 			std::string("Bind::base: base metatable '") + baseName +
 			"' not found. Call Metatable<Base>::registerMetatable(state) first.");
 	}
-	lua_pop(L, 1);
+	// Both ends need the sub-tables: the derived chain points into the base's.
+	ensureDispatchersInstalled(L);
+	const int baseMt = lua_gettop(L);
 
 	if (luaL_getmetatable(L, derivedName) != LUA_TTABLE) {
-		lua_pop(L, 1);
+		lua_pop(L, 2);
 		throw std::runtime_error(
 			std::string("Bind::base: metatable '") + derivedName +
 			"' not found. Call Metatable<Derived>::registerMetatable(state) first.");
 	}
-	// The __index/__newindex dispatchers do the inherited lookup, so a
-	// derived class needs them even before it binds a member of its own.
 	ensureDispatchersInstalled(L);
+	const int derivedMt = lua_gettop(L);
 
 	lua_pushlightuserdata(L, reinterpret_cast<void*>(resolve));
-	lua_setfield(L, -2, kResolveField);
+	lua_setfield(L, derivedMt, kResolveField);
 
-	if (lua_getfield(L, -1, kBasesField) != LUA_TTABLE) {
-		lua_pop(L, 1);
-		lua_newtable(L);
-		lua_pushvalue(L, -1);
-		lua_setfield(L, -3, kBasesField);
-	}
+	getOrCreateTable(L, derivedMt, kBasesField);
+	const bool alreadyDeclared = lua_getfield(L, -1, baseName) != LUA_TNIL;
+	lua_pop(L, 1);
 	lua_pushlightuserdata(L, reinterpret_cast<void*>(upcast));
 	lua_setfield(L, -2, baseName);
-	lua_pop(L, 2); // bases + metatable
+	lua_pop(L, 1); // bases
+
+	if (!alreadyDeclared) {
+		getOrCreateTable(L, derivedMt, kBaseOrderField);
+		lua_pushstring(L, baseName);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(lua_rawlen(L, -2)) + 1);
+		lua_pop(L, 1);
+		rebuildChains(L, derivedMt);
+
+		getOrCreateTable(L, baseMt, kDerivedField);
+		lua_pushboolean(L, 1);
+		lua_setfield(L, -2, derivedName);
+		lua_pop(L, 1);
+	}
+
+	// A base (or one of its ancestors) with properties needs the dispatcher
+	// in the derived class too.
+	if (usesDispatcher(L, baseMt)) switchToDispatcher(L, derivedMt, 0);
+	lua_pop(L, 2); // derived + base metatable
 }
 
 void assignTopToTableField(lua_State* L,
