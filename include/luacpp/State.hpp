@@ -344,6 +344,8 @@ public:
 	 * `executeFunctionReturning<std::tuple<int, std::string>>("f")`. Missing
 	 * trailing values read as nil, so declare an element std::optional<U> to
 	 * accept "U or nothing"; a plain element requires the value to be present.
+	 * Read strings as std::string: the return slots are popped before this
+	 * returns, so std::string_view / const char* are rejected at compile time.
 	 */
 	template <typename T, typename... Args>
 	[[nodiscard]] std::optional<T> executeFunctionReturning(std::string_view name, Args... args) {
@@ -354,7 +356,8 @@ public:
 	}
 
 	/// Array-argument variant of executeFunctionReturning. The return type
-	/// equals the argument element type; it may not be a tuple.
+	/// equals the argument element type; it may be neither a tuple nor a
+	/// borrowed string (std::string_view / const char*).
 	template <typename T>
 	[[nodiscard]] std::optional<T> executeFunctionWithArgsArrayReturning(std::string_view name, const T* args, size_t numArgs) {
 		if (executeFunctionWithArgsArray<1>(name, args, numArgs) != LuaError::Status::Ok) {
@@ -648,6 +651,10 @@ private:
 	// its own Stack<E>::tryGet and all slots are popped regardless of outcome.
 	template <typename T>
 	std::optional<T> popTypedReturn() {
+		static_assert(!detail::is_borrowed_string_v<T>,
+		              "luacpp: std::string_view / const char* cannot be a return "
+		              "type here — the Lua string is popped before you can read it. "
+		              "Use std::string.");
 		if constexpr (detail::is_tuple_like_v<T>) {
 			constexpr int count = detail::resultCount<T>();
 			std::optional<T> result = readTupleFromTop<T>(

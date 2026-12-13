@@ -45,12 +45,14 @@ void pushReference(State& state, T* obj, int anchorIndex) {
 }
 
 // Shared shape check for both push paths: a tuple element must occupy exactly
-// one Lua slot, so tuples cannot nest.
+// one Lua slot, so tuples cannot nest, and a result's value count must not
+// depend on runtime state (std::optional<tuple>).
 template <typename R>
 constexpr void assertPushable() {
 	static_assert(!contains_tuple<remove_cvref_t<R>>::value,
-	              "luacpp: nested std::tuple/std::pair results are not supported "
-	              "— each element must map to a single Lua value");
+	              "luacpp: nested std::tuple/std::pair and std::optional<tuple> "
+	              "results are not supported — each element must map to a single "
+	              "Lua value");
 	// A C function is guaranteed LUA_MINSTACK (20) free slots; pushing a
 	// reference briefly needs two more. Stay well inside that without a
 	// runtime lua_checkstack on every call.
@@ -122,10 +124,10 @@ int pushResult(State& state, R&& result) {
  *     at @p anchorIndex — the method's `self` — so `self` outlives the
  *     reference. Mutations through the reference reach the C++ object.
  *     nullptr becomes Lua nil.
- *   - std::optional / std::tuple / std::pair: unwrapped element-wise with the
- *     same rules, so a `std::tuple<Vec&, int>` yields a reference and a
- *     number, and an lvalue `std::optional<Vec>` member yields a reference to
- *     the contained Vec.
+ *   - std::tuple / std::pair: unwrapped element-wise with the same rules, so
+ *     a `std::tuple<Vec&, int>` yields a reference and a number.
+ *   - std::optional: the contained value is always copied (a reference could
+ *     outlive it, see below); a contained pointer is still a reference.
  *   - Everything else (values, rvalues, primitives): same as pushResult.
  *
  * Returns the number of Lua values pushed.
@@ -149,7 +151,16 @@ int pushResultAnchored(State& state, R&& result, int anchorIndex) {
 			Basics::pushNil(state.getState());
 			return 1;
 		}
-		return pushResultAnchored(state, *std::forward<R>(result), anchorIndex);
+		// The contained value is copied, never referenced: the anchor keeps
+		// `self` alive but not the optional's contents — a later reset()
+		// (e.g. `obj.opt = nil` from Lua) would destroy what a reference
+		// points at. A contained pointer is not owned by the optional, so
+		// it keeps reference semantics.
+		if constexpr (std::is_pointer_v<typename Clean::value_type>) {
+			return pushResultAnchored(state, *result, anchorIndex);
+		} else {
+			return pushResult(state, *std::forward<R>(result));
+		}
 	} else if constexpr (std::is_pointer_v<Clean> &&
 	                     is_bound_class_v<std::remove_pointer_t<Clean>>) {
 		using Pointee = std::remove_cv_t<std::remove_pointer_t<Clean>>;

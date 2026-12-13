@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -59,6 +60,26 @@ constexpr int resultCount() noexcept {
 	}
 }
 
+// Types that point into Lua-owned string memory instead of owning a copy.
+// Valid only while the Lua value stays on the stack — never as a value that
+// outlives a pop. Looks through std::optional and tuple/pair elements.
+template <typename T>
+struct is_borrowed_string
+	: std::bool_constant<std::is_same_v<T, std::string_view> ||
+	                     std::is_same_v<T, const char*> ||
+	                     std::is_same_v<T, char*>> {};
+template <typename T>
+struct is_borrowed_string<std::optional<T>> : is_borrowed_string<remove_cvref_t<T>> {};
+template <typename... Ts>
+struct is_borrowed_string<std::tuple<Ts...>>
+	: std::bool_constant<(is_borrowed_string<remove_cvref_t<Ts>>::value || ...)> {};
+template <typename A, typename B>
+struct is_borrowed_string<std::pair<A, B>>
+	: std::bool_constant<is_borrowed_string<remove_cvref_t<A>>::value ||
+	                     is_borrowed_string<remove_cvref_t<B>>::value> {};
+template <typename T>
+inline constexpr bool is_borrowed_string_v = is_borrowed_string<remove_cvref_t<T>>::value;
+
 template <typename T>
 struct contains_tuple : std::false_type {};
 template <typename... Ts>
@@ -67,6 +88,9 @@ struct contains_tuple<std::tuple<Ts...>>
 template <typename A, typename B>
 struct contains_tuple<std::pair<A, B>>
 	: std::bool_constant<is_tuple_like_v<A> || is_tuple_like_v<B>> {};
+// std::optional<tuple> would push 1 value when empty but N when engaged.
+template <typename T>
+struct contains_tuple<std::optional<T>> : std::bool_constant<is_tuple_like_v<T>> {};
 
 } // namespace detail
 } // namespace Lua

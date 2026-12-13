@@ -61,6 +61,18 @@ struct Entity {
 
 std::tuple<int, int> divmod(int a, int b) { return {a / b, a % b}; }
 
+// Compile-time guards (the rejecting static_asserts themselves cannot be
+// exercised without a failing build; pin the traits they rely on).
+static_assert(detail::is_borrowed_string_v<std::string_view>);
+static_assert(detail::is_borrowed_string_v<const char*>);
+static_assert(detail::is_borrowed_string_v<std::optional<std::string_view>>);
+static_assert(detail::is_borrowed_string_v<std::tuple<int, const char*>>);
+static_assert(detail::is_borrowed_string_v<std::pair<std::string_view, int>>);
+static_assert(!detail::is_borrowed_string_v<std::tuple<int, std::string>>);
+static_assert(detail::contains_tuple<std::optional<std::tuple<int, int>>>::value);
+static_assert(detail::contains_tuple<std::tuple<int, std::pair<int, int>>>::value);
+static_assert(!detail::contains_tuple<std::tuple<int, std::optional<int>>>::value);
+
 class OptionalMultiReturnTest : public ::testing::Test {
 protected:
 	static void bindAll(State& lua) {
@@ -205,19 +217,25 @@ TEST_F(OptionalMultiReturnTest, OptionalProperty_ReadWriteNil) {
 	EXPECT_FALSE(entity->hp.has_value());
 }
 
-TEST_F(OptionalMultiReturnTest, OptionalClassProperty_EngagedWritesThrough) {
+TEST_F(OptionalMultiReturnTest, OptionalClassProperty_ReadsCopyThatSurvivesReset) {
 	State lua(State::LibBase);
 	bindAll(lua);
+	// The contents of an optional are copied, not referenced: `self` stays
+	// alive through the anchor, but `e.target = nil` destroys the contained
+	// value, which a reference would then point at.
 	run(lua, R"(
 		e = Entity()
 		e.target = Vec(1, 2)
-		e.target.x = 9
-		tx = e.target.x
+		t = e.target
+		t.x = 9
+		ownX = e.target.x
+		e.target = nil
+		copyX = t.x
 	)");
 	Entity* entity = *lua.variables.read<Entity*>("e");
-	ASSERT_TRUE(entity->target.has_value());
-	EXPECT_FLOAT_EQ(entity->target->x, 9.0f);
-	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "tx")), 9.0f);
+	EXPECT_FALSE(entity->target.has_value());
+	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "ownX")), 1.0f);
+	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "copyX")), 9.0f);
 }
 
 TEST_F(OptionalMultiReturnTest, OptionalInNativeFunction) {

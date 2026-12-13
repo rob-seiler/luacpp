@@ -135,10 +135,10 @@ int propertyGetter(lua_State* lvm) {
 	              "luacpp: std::tuple/std::pair members cannot be bound as a "
 	              "property (a property reads as exactly one Lua value)");
 
-	// The field is an lvalue of `self`: a bound-class field (or the value of
-	// an engaged std::optional field) becomes a reference anchored to `self`
-	// (stack index 1), so `obj.pos.x = 5` writes through to obj and `obj`
-	// outlives `pos`. Everything else is pushed by value.
+	// The field is an lvalue of `self`: a bound-class field becomes a
+	// reference anchored to `self` (stack index 1), so `obj.pos.x = 5` writes
+	// through to obj and `obj` outlives `pos`. Everything else — including
+	// the contents of a std::optional field — is pushed by value.
 	pushResultAnchored(L, self->*Field, 1);
 	return 1;
 }

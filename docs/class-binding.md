@@ -92,8 +92,11 @@ local ok, item = inv:take(3)
 An optional parameter that is present but has the wrong type still raises a
 Lua error. Tuple elements follow the same rules as single return values: a
 `Vec&` element of a method result is a reference to that `Vec`, a `Vec`
-element a copy. Tuples cannot nest, and a property or static field cannot be
-a tuple, since each holds exactly one Lua value.
+element a copy. The contents of a `std::optional` are always a copy, even for
+a property: `obj.target = nil` destroys the contained value, so a reference
+to it could dangle. Tuples cannot nest or sit inside an optional, and a
+property or static field cannot be a tuple, since each holds exactly one Lua
+value.
 
 ## Static fields and free functions
 
