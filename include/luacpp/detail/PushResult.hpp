@@ -8,9 +8,11 @@
 #include "../State.hpp"
 #include "../Basics.hpp"
 #include "../Type.hpp"
+#include "TypeTraits.hpp"
 #include "UserDataRef.hpp"
 
 #include <memory>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -42,39 +44,74 @@ void pushReference(State& state, T* obj, int anchorIndex) {
 	                      Metatable<T>::metatableName(), anchorIndex);
 }
 
+// Shared shape check for both push paths: a tuple element must occupy exactly
+// one Lua slot, so tuples cannot nest, and a result's value count must not
+// depend on runtime state (std::optional<tuple>).
+template <typename R>
+constexpr void assertPushable() {
+	static_assert(!contains_tuple<remove_cvref_t<R>>::value,
+	              "luacpp: nested std::tuple/std::pair and std::optional<tuple> "
+	              "results are not supported — each element must map to a single "
+	              "Lua value");
+	// A C function is guaranteed LUA_MINSTACK (20) free slots; pushing a
+	// reference briefly needs two more. Stay well inside that without a
+	// runtime lua_checkstack on every call.
+	static_assert(resultCount<R>() <= 16,
+	              "luacpp: at most 16 return values per call");
+}
+
 /**
- * @brief Push a C++ value onto the Lua stack.
+ * @brief Push a C++ value onto the Lua stack; returns the number of Lua
+ *        values pushed.
  *
  * Dispatch:
  *   - Primitive (number, bool, string): pushed directly.
- *   - Class type by value / rvalue: wrapped as userdata via
+ *   - std::optional<T>: nil when empty, otherwise T as below.
+ *   - std::tuple / std::pair: each element pushed in order (multiple return
+ *     values); returns the element count.
+ *   - Bound class by value / rvalue: wrapped as userdata via
  *     Metatable<Clean>::create, moving the value into the userdata.
- *   - Class type by reference (T&, const T&): copied into a freshly
+ *   - Bound class by reference (T&, const T&): copied into a freshly
  *     constructed userdata. Forwarding ensures the source is copied, never
  *     moved-from.
- *   - Class pointer (T*): dereferenced and copied into a userdata, same as
- *     the reference case. nullptr becomes Lua nil.
+ *   - Bound class pointer (T*): dereferenced and copied into a userdata, same
+ *     as the reference case. nullptr becomes Lua nil.
  *
  * This is the path for results with no Lua-side owner to anchor to (free and
  * static functions): a copy is the only handle that cannot dangle. Bound
  * methods use pushResultAnchored instead, which aliases.
  */
 template <typename R>
-void pushResult(State& state, R&& result) {
-	using Clean = std::remove_cv_t<std::remove_reference_t<R>>;
+int pushResult(State& state, R&& result) {
+	using Clean = remove_cvref_t<R>;
+	assertPushable<R>();
 
-	if constexpr (std::is_pointer_v<Clean> &&
-	              std::is_class_v<std::remove_pointer_t<Clean>>) {
+	if constexpr (is_tuple_like_v<Clean>) {
+		std::apply([&state](auto&&... element) {
+			(pushResult(state, std::forward<decltype(element)>(element)), ...);
+		}, std::forward<R>(result));
+		return resultCount<Clean>();
+	} else if constexpr (is_optional_v<Clean>) {
+		if (!result) {
+			Basics::pushNil(state.getState());
+			return 1;
+		}
+		return pushResult(state, *std::forward<R>(result));
+	} else if constexpr (std::is_pointer_v<Clean> &&
+	                     is_bound_class_v<std::remove_pointer_t<Clean>>) {
 		using Pointee = std::remove_cv_t<std::remove_pointer_t<Clean>>;
 		if (result == nullptr) {
 			Basics::pushNil(state.getState());
 		} else {
 			Metatable<Pointee>::create(state, *result);
 		}
-	} else if constexpr (Basics::getTypeFor<Clean>() == Type::None) {
+		return 1;
+	} else if constexpr (is_bound_class_v<Clean>) {
 		Metatable<Clean>::create(state, std::forward<R>(result));
+		return 1;
 	} else {
 		state.pushToStack(std::forward<R>(result));
+		return 1;
 	}
 }
 
@@ -87,18 +124,45 @@ void pushResult(State& state, R&& result) {
  *     at @p anchorIndex — the method's `self` — so `self` outlives the
  *     reference. Mutations through the reference reach the C++ object.
  *     nullptr becomes Lua nil.
+ *   - std::tuple / std::pair: unwrapped element-wise with the same rules, so
+ *     a `std::tuple<Vec&, int>` yields a reference and a number.
+ *   - std::optional: the contained value is always copied (a reference could
+ *     outlive it, see below); a contained pointer is still a reference.
  *   - Everything else (values, rvalues, primitives): same as pushResult.
+ *
+ * Returns the number of Lua values pushed.
  *
  * The anchor covers the common case of a method returning one of its own
  * members (or `*this`). A method returning a reference to an object that
  * `self` does not keep alive has the same lifetime contract as in C++.
  */
 template <typename R>
-void pushResultAnchored(State& state, R&& result, int anchorIndex) {
-	using Clean = std::remove_cv_t<std::remove_reference_t<R>>;
+int pushResultAnchored(State& state, R&& result, int anchorIndex) {
+	using Clean = remove_cvref_t<R>;
+	assertPushable<R>();
 
-	if constexpr (std::is_pointer_v<Clean> &&
-	              std::is_class_v<std::remove_pointer_t<Clean>>) {
+	if constexpr (is_tuple_like_v<Clean>) {
+		std::apply([&state, anchorIndex](auto&&... element) {
+			(pushResultAnchored(state, std::forward<decltype(element)>(element), anchorIndex), ...);
+		}, std::forward<R>(result));
+		return resultCount<Clean>();
+	} else if constexpr (is_optional_v<Clean>) {
+		if (!result) {
+			Basics::pushNil(state.getState());
+			return 1;
+		}
+		// The contained value is copied, never referenced: the anchor keeps
+		// `self` alive but not the optional's contents — a later reset()
+		// (e.g. `obj.opt = nil` from Lua) would destroy what a reference
+		// points at. A contained pointer is not owned by the optional, so
+		// it keeps reference semantics.
+		if constexpr (std::is_pointer_v<typename Clean::value_type>) {
+			return pushResultAnchored(state, *result, anchorIndex);
+		} else {
+			return pushResult(state, *std::forward<R>(result));
+		}
+	} else if constexpr (std::is_pointer_v<Clean> &&
+	                     is_bound_class_v<std::remove_pointer_t<Clean>>) {
 		using Pointee = std::remove_cv_t<std::remove_pointer_t<Clean>>;
 		if (result == nullptr) {
 			Basics::pushNil(state.getState());
@@ -106,12 +170,13 @@ void pushResultAnchored(State& state, R&& result, int anchorIndex) {
 			pushReference<Pointee>(
 				state, const_cast<Pointee*>(result), anchorIndex);
 		}
-	} else if constexpr (std::is_lvalue_reference_v<R> &&
-	                     Basics::getTypeFor<Clean>() == Type::None) {
+		return 1;
+	} else if constexpr (std::is_lvalue_reference_v<R> && is_bound_class_v<Clean>) {
 		pushReference<Clean>(
 			state, const_cast<Clean*>(std::addressof(result)), anchorIndex);
+		return 1;
 	} else {
-		pushResult(state, std::forward<R>(result));
+		return pushResult(state, std::forward<R>(result));
 	}
 }
 

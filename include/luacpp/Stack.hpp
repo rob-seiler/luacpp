@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 struct lua_State;
 
@@ -135,6 +136,45 @@ struct Stack {
 			}
 			return get(state, index);
 		}
+	}
+};
+
+/**
+ * @brief std::optional<T> maps to "T or nil".
+ *
+ * push: nullopt becomes nil, otherwise T is pushed as usual.
+ * get:  nil or an absent argument (none) yields nullopt, otherwise Stack<T>::get.
+ * tryGet: nil/none is a successful read (engaged outer optional holding
+ *         nullopt); a value of the wrong type is a mismatch (outer nullopt).
+ */
+template <typename T>
+struct Stack<std::optional<T>> {
+	static void push(lua_State* state, const std::optional<T>& value) {
+		if (value) {
+			Stack<T>::push(state, *value);
+		} else {
+			Basics::pushNil(state);
+		}
+	}
+
+	static std::optional<T> get(lua_State* state, int index) {
+		if (isNilOrNone(state, index)) return std::nullopt;
+		return Stack<T>::get(state, index);
+	}
+
+	static std::optional<std::optional<T>> tryGet(lua_State* state, int index) {
+		if (isNilOrNone(state, index)) {
+			return std::optional<std::optional<T>>(std::in_place, std::nullopt);
+		}
+		std::optional<T> inner = Stack<T>::tryGet(state, index);
+		if (!inner) return std::nullopt;
+		return std::optional<std::optional<T>>(std::in_place, std::move(inner));
+	}
+
+private:
+	static bool isNilOrNone(lua_State* state, int index) {
+		const Type t = Basics::getType(state, index);
+		return t == Type::Nil || t == Type::None;
 	}
 };
 
