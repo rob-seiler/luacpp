@@ -13,6 +13,7 @@
 #include "../Type.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -55,11 +56,17 @@ template <typename T> struct is_weak_ptr<std::weak_ptr<T>> : std::true_type {};
 template <typename T>
 inline constexpr bool is_weak_ptr_v = is_weak_ptr<remove_cvref_t<T>>::value;
 
-/// std::shared_ptr / std::unique_ptr / std::weak_ptr: handles to a bound
-/// class, never bound classes themselves.
+template <typename T> struct is_reference_wrapper : std::false_type {};
+template <typename T> struct is_reference_wrapper<std::reference_wrapper<T>> : std::true_type {};
+template <typename T>
+inline constexpr bool is_reference_wrapper_v = is_reference_wrapper<remove_cvref_t<T>>::value;
+
+/// std::shared_ptr / std::unique_ptr / std::weak_ptr / std::reference_wrapper:
+/// handles to a bound class, never bound classes themselves.
 template <typename T>
 inline constexpr bool is_smart_ptr_v =
-	is_shared_ptr_v<T> || is_unique_ptr_v<T> || is_weak_ptr_v<T>;
+	is_shared_ptr_v<T> || is_unique_ptr_v<T> || is_weak_ptr_v<T> ||
+	is_reference_wrapper_v<T>;
 
 /// A class type that lives in Lua as userdata with Metatable<T>.
 template <typename T>

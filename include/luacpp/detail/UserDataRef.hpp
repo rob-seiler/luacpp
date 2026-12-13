@@ -145,8 +145,12 @@ T* checkUserDataAs(lua_State* state, int index, const char* metatableName) {
 }
 
 // Pushes a reference userdata for @p object carrying the metatable
-// @p metatableName (if registered; looked up via @p key) and anchoring the value at @p anchorIndex
-// as its user value. Defined in src/UserDataRef.cpp.
+// @p metatableName (if registered; looked up via @p key) and anchoring the
+// value at @p anchorIndex as its user value. kNoAnchor leaves the user value
+// nil: a reference whose lifetime the caller guarantees.
+// Defined in src/UserDataRef.cpp.
+constexpr int kNoAnchor = 0;
+
 void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize,
                            const void* key, const char* metatableName, int anchorIndex);
 

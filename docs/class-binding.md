@@ -260,6 +260,7 @@ A bound object lives in Lua either as an **owned** value or as a **reference**:
 | a bound method returning `T&`, `const T&` or `T*` | reference to the result, anchored to `self` |
 | a free/static function returning `T&` / `T*` | owned copy (there is no owner to anchor to) |
 | `std::shared_ptr<T>` / `std::unique_ptr<T>`, `binding.sharedConstructor` | shared-owned reference, see [Smart pointers](#smart-pointers) |
+| `std::reference_wrapper<T>` (`std::ref(obj)`) | non-owning reference, see [Non-owning references](#non-owning-references) |
 
 A reference writes through to the C++ object, so nested access behaves the
 way it reads:
@@ -342,8 +343,8 @@ print(rawequal(a, b))      --> true: same object, same Lua value
   from an empty owner (`use_count() == 0`) is rejected: `variables.write` and
   other host-side pushes throw `std::invalid_argument`, a bound function
   returning one raises a Lua error. A `shared_ptr` with a no-op deleter cannot
-  be detected and gives no lifetime guarantee either — use `T&` / `T*` for
-  objects you do not want to share.
+  be detected and gives no lifetime guarantee either — use
+  [`std::ref`](#non-owning-references) for objects you do not want to share.
 
 ### Threads
 
@@ -354,3 +355,37 @@ in plain C++. When Lua drops the last share, `~T` runs in Lua's garbage
 collector, on whatever thread is using the state at that moment; give the
 `shared_ptr` a custom deleter if the object must be destroyed on a specific
 thread.
+
+## Non-owning references
+
+A free function returning `T&` or `T*` hands Lua a **copy** (there is no
+`self` to anchor a reference to), and `variables.write` of a raw pointer is
+light userdata. To give Lua a reference to an object that C++ keeps alive —
+a global, a subsystem, anything that outlives the scripts using it — return or
+write a `std::reference_wrapper<T>`:
+
+```c++
+Config g_config;
+std::reference_wrapper<Config> config() { return std::ref(g_config); }
+std::optional<std::reference_wrapper<Config>> find(const std::string& name);  // nullable
+
+lua.binding.staticFunction<&config>("Config", "get");
+lua.variables.write("cfg", std::ref(g_config));
+```
+
+```lua
+Config.get().volume = 5   -- changes g_config
+cfg.name = "lua"          -- same object
+```
+
+The reference keeps nothing alive: **you guarantee the object outlives every
+Lua use**, as with a raw pointer in C++. Collecting the Lua value never
+destroys the object. From a bound method or property a `reference_wrapper`
+result is additionally anchored to `self`, like `T&`. As a parameter,
+`std::reference_wrapper<T>` refers to the Lua-side object (any `T` or derived
+value). Lua has no `const`, so `std::cref` results are writable from Lua.
+
+The reverse direction has the same contract as `T&` and `T*` parameters: a
+`std::reference_wrapper<T>` (or `T*`) that C++ **stores** may refer to an
+object owned by Lua, which Lua's garbage collector destroys once scripts drop
+it. Store a `std::shared_ptr<T>` instead if C++ needs to keep the object.

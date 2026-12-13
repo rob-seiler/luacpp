@@ -198,9 +198,10 @@ int pushResultAnchored(Ctx& state, R&& result, int anchorIndex) {
 		// The contained value is copied, never referenced: the anchor keeps
 		// `self` alive but not the optional's contents — a later reset()
 		// (e.g. `obj.opt = nil` from Lua) would destroy what a reference
-		// points at. A contained pointer is not owned by the optional, so
-		// it keeps reference semantics.
-		if constexpr (std::is_pointer_v<typename Clean::value_type>) {
+		// points at. A contained pointer or reference_wrapper is not owned by
+		// the optional, so it keeps reference semantics (anchored to self).
+		if constexpr (std::is_pointer_v<typename Clean::value_type> ||
+		              is_reference_wrapper_v<typename Clean::value_type>) {
 			return pushResultAnchored(state, *result, anchorIndex);
 		} else {
 			return pushResult(state, *std::forward<R>(result));
@@ -214,6 +215,11 @@ int pushResultAnchored(Ctx& state, R&& result, int anchorIndex) {
 			pushReference<Pointee>(
 				state.getState(), const_cast<Pointee*>(result), anchorIndex);
 		}
+		return 1;
+	} else if constexpr (is_reference_wrapper_v<Clean>) {
+		// Explicit reference from a method/property: anchored like T&.
+		using Pointee = std::remove_cv_t<typename Clean::type>;
+		pushReference<Pointee>(state.getState(), const_cast<Pointee*>(&result.get()), anchorIndex);
 		return 1;
 	} else if constexpr (std::is_lvalue_reference_v<R> && is_unique_ptr_v<Clean>) {
 		// A unique_ptr member (or a reference to one): ownership stays with
