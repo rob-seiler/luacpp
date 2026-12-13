@@ -198,9 +198,10 @@ int pushResultAnchored(Ctx& state, R&& result, int anchorIndex) {
 		// The contained value is copied, never referenced: the anchor keeps
 		// `self` alive but not the optional's contents — a later reset()
 		// (e.g. `obj.opt = nil` from Lua) would destroy what a reference
-		// points at. A contained pointer is not owned by the optional, so
-		// it keeps reference semantics.
-		if constexpr (std::is_pointer_v<typename Clean::value_type>) {
+		// points at. A contained pointer or reference_wrapper is not owned by
+		// the optional, so it keeps reference semantics (anchored to self).
+		if constexpr (std::is_pointer_v<typename Clean::value_type> ||
+		              is_reference_wrapper_v<typename Clean::value_type>) {
 			return pushResultAnchored(state, *result, anchorIndex);
 		} else {
 			return pushResult(state, *std::forward<R>(result));

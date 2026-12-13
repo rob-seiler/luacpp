@@ -42,6 +42,7 @@ void bump(std::reference_wrapper<Config> c) { ++c.get().volume; }
 struct Settings {
 	Config audio;
 	std::reference_wrapper<Config> audioRef() { return std::ref(audio); }
+	std::optional<std::reference_wrapper<Config>> maybeAudio() { return std::ref(audio); }
 };
 
 class ReferenceWrapperTest : public ::testing::Test {
@@ -66,6 +67,7 @@ protected:
 		lua.binding.staticFunction<&bump>("Config", "bump");
 		lua.binding.constructor<Settings>("Settings");
 		lua.binding.method<Settings, &Settings::audioRef>("audioRef");
+		lua.binding.method<Settings, &Settings::maybeAudio>("maybeAudio");
 	}
 	static void run(State& lua, const char* src) {
 		ASSERT_EQ(lua.loadAndExecuteScript(src), LuaError::Status::Ok) << src;
@@ -147,6 +149,20 @@ TEST_F(ReferenceWrapperTest, MethodResultIsAnchoredToSelf) {
 	run(lua, "a = nil");
 	collect(lua);
 	EXPECT_EQ(Config::alive, before);
+}
+
+TEST_F(ReferenceWrapperTest, OptionalMethodResultIsAnchoredToSelf) {
+	State lua(State::LibBase);
+	bind(lua);
+	const int before = Config::alive;
+	run(lua, R"(
+		a = Settings():maybeAudio()
+		collectgarbage(); collectgarbage()
+		a.volume = 12
+		v = a.volume
+	)");
+	EXPECT_EQ(readVar<int>(lua, "v"), 12);
+	EXPECT_EQ(Config::alive, before + 1);
 }
 
 TEST_F(ReferenceWrapperTest, WrongTypeIsRejected) {

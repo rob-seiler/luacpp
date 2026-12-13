@@ -384,3 +384,8 @@ destroys the object. From a bound method or property a `reference_wrapper`
 result is additionally anchored to `self`, like `T&`. As a parameter,
 `std::reference_wrapper<T>` refers to the Lua-side object (any `T` or derived
 value). Lua has no `const`, so `std::cref` results are writable from Lua.
+
+The reverse direction has the same contract as `T&` and `T*` parameters: a
+`std::reference_wrapper<T>` (or `T*`) that C++ **stores** may refer to an
+object owned by Lua, which Lua's garbage collector destroys once scripts drop
+it. Store a `std::shared_ptr<T>` instead if C++ needs to keep the object.
