@@ -73,9 +73,8 @@ struct Stack {
 					"Stack<T*>::get for a class type requires <luacpp/Metatable.hpp> "
 					"to be included (typically pulled in transitively via "
 					"<luacpp/State.hpp>). Add the include and retry.");
-				const char* tname = Metatable<PointeeType>::metatableName();
-				void* ud = Basics::checkUserData(state, index, tname);
-				return detail::resolveUserData<PointeeType>(state, index, ud);
+				return detail::checkUserDataAs<PointeeType>(
+					state, index, Metatable<PointeeType>::metatableName());
 			} else {
 				// For non-class pointers (e.g., void*), use asUserData
 				return static_cast<T>(Basics::asUserData(state, index));
@@ -115,9 +114,10 @@ struct Stack {
 					"Stack<T*>::tryGet for a class type requires "
 					"<luacpp/Metatable.hpp> to be included (typically pulled in "
 					"transitively via <luacpp/State.hpp>). Add the include and retry.");
-				void* ud = Basics::testUserData(state, index, Metatable<PointeeType>::metatableName());
-				if (ud == nullptr) return std::nullopt;
-				return detail::resolveUserData<PointeeType>(state, index, ud);
+				T obj = detail::testUserDataAs<PointeeType>(
+					state, index, Metatable<PointeeType>::metatableName());
+				if (obj == nullptr) return std::nullopt;
+				return obj;
 			} else {
 				// Non-class pointers — only accept light userdata. Full
 				// userdata has a metatable we have no way to verify here, so

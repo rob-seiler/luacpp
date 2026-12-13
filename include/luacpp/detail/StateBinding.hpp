@@ -54,6 +54,14 @@ public:
 		Bind::property<T, Field>(m_state, name);
 	}
 
+	/// Declare Base as a base class of Derived (methods, properties and
+	/// argument conversion are inherited).
+	/// Prerequisite: both metatables must be registered.
+	template <typename Derived, typename Base>
+	void base() {
+		Bind::base<Derived, Base>(m_state);
+	}
+
 	/// Attach a value as a static field on an existing constructor table.
 	template <typename V>
 	void staticField(const char* tableName, const char* fieldName, V value) {

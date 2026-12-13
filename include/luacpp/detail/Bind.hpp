@@ -39,12 +39,11 @@ public:
 	 *
 	 * Return value handling:
 	 *   - Primitives are pushed as Lua values.
-	 *   - Class-type returns (by value, reference, or pointer) are wrapped as
-	 *     a fresh userdata holding a *copy* of the returned object. Aliasing
-	 *     is not preserved: if the method returns U& or U* into internal
-	 *     state, mutations on the Lua side will not propagate back to the C++
-	 *     owner. Pointer nullptr becomes Lua nil. To expose live state, bind
-	 *     explicit getters/setters instead of returning U& / U*.
+	 *   - Bound classes returned by value become a new userdata (copy/move).
+	 *   - U& / const U& / U* become a reference that writes through to the
+	 *     C++ object and keeps `self` alive. Pointer nullptr becomes Lua nil.
+	 *   - std::optional<U> is nil or a copy; std::tuple / std::pair become
+	 *     multiple return values. See docs/class-binding.md.
 	 *
 	 * @throws std::runtime_error if T's metatable has not been registered.
 	 *
@@ -72,6 +71,26 @@ public:
 	 */
 	template <typename T, auto Field>
 	static void property(State& state, const char* name);
+
+	/**
+	 * @brief Declare Base as a base class of Derived.
+	 *
+	 * Afterwards a Derived object is accepted wherever Base is expected
+	 * (`Base&`, `const Base&`, `Base*`, a copy of `Base`), and the methods and
+	 * properties bound on Base are reachable on Derived objects — also those
+	 * bound later. Transitive: declaring C : B and B : A makes A's members
+	 * reachable on C. Declare each direct base; multiple inheritance is
+	 * supported.
+	 *
+	 * @throws std::runtime_error if either metatable has not been registered.
+	 *
+	 * @code
+	 * Bind::base<Circle, Shape>(lua);
+	 * // Lua: c = Circle(2); print(c:area())   -- area bound on Shape
+	 * @endcode
+	 */
+	template <typename Derived, typename Base>
+	static void base(State& state);
 
 	/**
 	 * @brief Attach a value as a static field on a constructor table.
