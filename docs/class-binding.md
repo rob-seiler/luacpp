@@ -338,6 +338,12 @@ print(rawequal(a, b))      --> true: same object, same Lua value
   `std::shared_ptr` member is read-write.
 - Pushing the same object (same type, same address) again yields the same Lua
   value while Lua still holds it, so it can be used as a table key.
+- A `shared_ptr` must own its object. One built with the aliasing constructor
+  from an empty owner (`use_count() == 0`) is rejected: `variables.write` and
+  other host-side pushes throw `std::invalid_argument`, a bound function
+  returning one raises a Lua error. A `shared_ptr` with a no-op deleter cannot
+  be detected and gives no lifetime guarantee either — use `T&` / `T*` for
+  objects you do not want to share.
 
 ### Threads
 

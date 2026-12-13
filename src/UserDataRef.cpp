@@ -263,6 +263,12 @@ std::shared_ptr<void> sharedOwnerAt(lua_State* L, int index) {
 	return owner;
 }
 
+void raiseNotOwning(lua_State* L) {
+	luaL_error(L, "std::shared_ptr result does not own its object (empty control "
+	              "block); return T& or T* instead");
+	std::abort();
+}
+
 void raiseNotShared(lua_State* L, int index, const char* typeName) {
 	luaL_argerror(L, index, lua_pushfstring(L,
 		"%s is not shared-owned (expected an object from std::shared_ptr, "

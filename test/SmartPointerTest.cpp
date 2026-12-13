@@ -7,6 +7,7 @@
 #include "TestSupport.hpp"
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 // std::shared_ptr / std::unique_ptr / std::weak_ptr of bound classes.
@@ -51,6 +52,9 @@ void track(std::shared_ptr<Enemy> e) { g_kept = std::move(e); }
 void inspect(const std::shared_ptr<Enemy>& e) { g_useCountInside = e.use_count(); }
 void watch(std::weak_ptr<Enemy> e) { g_watched = std::move(e); }
 bool isNull(std::shared_ptr<Enemy> e) { return e == nullptr; }
+
+Enemy g_static{"static"};
+std::shared_ptr<Enemy> nonOwning() { return std::shared_ptr<Enemy>(std::shared_ptr<void>(), &g_static); }
 
 struct CountingDeleter {
 	void operator()(Enemy* e) const { ++g_deleted; delete e; }
@@ -100,6 +104,7 @@ protected:
 		lua.binding.staticFunction<&inspect>("Enemy", "inspect");
 		lua.binding.staticFunction<&watch>("Enemy", "watch");
 		lua.binding.staticFunction<&isNull>("Enemy", "isNull");
+		lua.binding.staticFunction<&nonOwning>("Enemy", "nonOwning");
 	}
 	static void run(State& lua, const char* src) {
 		ASSERT_EQ(lua.loadAndExecuteScript(src), LuaError::Status::Ok) << src;
@@ -294,6 +299,19 @@ TEST_F(SmartPointerTest, VariablesReadAndWrite) {
 	auto none = lua.variables.read<std::shared_ptr<Enemy>>("doesNotExist");
 	ASSERT_TRUE(none.has_value());
 	EXPECT_EQ(*none, nullptr);
+}
+
+TEST_F(SmartPointerTest, NonOwningSharedPtrIsRejected) {
+	State lua(State::LibBase);
+	bind(lua);
+	const std::shared_ptr<Enemy> alias(std::shared_ptr<void>(), &g_static);
+	EXPECT_THROW(lua.variables.write("e", alias), std::invalid_argument);
+	EXPECT_EQ(lua.getStackSize(), 0);
+
+	run(lua, "ok, err = pcall(Enemy.nonOwning)");
+	EXPECT_FALSE(readVar<bool>(lua, "ok"));
+	EXPECT_NE(readVar<std::string>(lua, "err").find("does not own its object"), std::string::npos)
+		<< readVar<std::string>(lua, "err");
 }
 
 TEST_F(SmartPointerTest, CppCopyOutlivesTheState) {

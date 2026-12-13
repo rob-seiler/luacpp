@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -201,6 +202,12 @@ inline bool isNilOrNone(lua_State* state, int index) {
  *       control block. Any other T (created by binding.constructor, or a
  *       reference into another object) raises.
  *
+ * A shared_ptr must own its object: a non-null shared_ptr with an empty
+ * control block (aliasing constructor with an empty owner) keeps nothing
+ * alive and is rejected — push throws std::invalid_argument; a bound function
+ * returning one raises a Lua error. Pass T& / T* instead. A shared_ptr with a
+ * no-op deleter cannot be detected and carries no lifetime guarantee either.
+ *
  * Only the reference count is thread-safe, not T itself, and a Lua state must
  * be used from one thread at a time. When Lua holds the last share, ~T runs in
  * Lua's garbage collector on the thread using the state.
@@ -214,6 +221,11 @@ struct Stack<std::shared_ptr<T>> {
 		if (!value) {
 			Basics::pushNil(state);
 			return;
+		}
+		if (!ownsObject(value)) {
+			throw std::invalid_argument(
+				"luacpp: std::shared_ptr does not own its object (empty control "
+				"block); pass T& or T* instead");
 		}
 		std::shared_ptr<Class> object = std::const_pointer_cast<Class>(value);
 		Class* raw = object.get();
@@ -241,6 +253,11 @@ struct Stack<std::shared_ptr<T>> {
 		std::shared_ptr<void> owner = detail::sharedOwnerAt(state, index);
 		if (!owner) return std::nullopt;
 		return std::shared_ptr<T>(owner, object);
+	}
+
+	/// False for a non-null shared_ptr that owns nothing (empty control block).
+	static bool ownsObject(const std::shared_ptr<T>& value) noexcept {
+		return !value || value.use_count() > 0;
 	}
 
 private:

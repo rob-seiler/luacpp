@@ -140,6 +140,12 @@ int pushResult(Ctx& state, R&& result) {
 	} else if constexpr (is_bound_class_v<Clean>) {
 		Metatable<Clean>::create(wrapperOf(state), std::forward<R>(result));
 		return 1;
+	} else if constexpr (is_shared_ptr_v<Clean>) {
+		// Inside a Lua call: a Lua error, not the C++ exception Stack::push
+		// throws for host-side pushes.
+		if (!Stack<Clean>::ownsObject(result)) raiseNotOwning(state.getState());
+		Stack<Clean>::push(state.getState(), result);
+		return 1;
 	} else if constexpr (is_unique_ptr_v<Clean>) {
 		static_assert(!std::is_lvalue_reference_v<R>,
 		              "luacpp: a std::unique_ptr lvalue cannot be handed to Lua from a "

@@ -171,6 +171,10 @@ void pushSharedReference(lua_State* state, void* object, std::shared_ptr<void> o
 // anything else (owned objects, plain references, non-userdata).
 std::shared_ptr<void> sharedOwnerAt(lua_State* state, int index);
 
+// Raises the Lua error for a bound function returning a shared_ptr that owns
+// nothing. Never returns. Defined in src/UserDataRef.cpp.
+[[noreturn]] void raiseNotOwning(lua_State* state);
+
 // Raises the argument error for a value that is a @p typeName but not shared-
 // owned. Never returns. Defined in src/UserDataRef.cpp.
 [[noreturn]] void raiseNotShared(lua_State* state, int index, const char* typeName);
