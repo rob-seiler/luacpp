@@ -117,6 +117,49 @@ print(Vec.EPSILON)          -- 1e-06
 local v = Vec.fromAngle(0)  -- Vec(1, 0)
 ```
 
+## Inheritance
+
+Declare each direct base with `binding.base<Derived, Base>()`. Both classes
+need a registered metatable:
+
+```c++
+struct Shape  { virtual ~Shape() = default; virtual float area() const = 0; std::string name; };
+struct Circle : Shape { float radius; explicit Circle(float r) : radius(r) {} float area() const override; };
+
+Lua::Metatable<Shape>::registerMetatable(lua);
+Lua::Metatable<Circle>::registerMetatable(lua);
+lua.binding.base<Circle, Shape>();
+
+lua.binding.method<Shape, &Shape::area>("area");
+lua.binding.property<Shape, &Shape::name>("name");
+lua.binding.constructor<Circle, float>("Circle");
+```
+
+```lua
+c = Circle(2)
+c.name = "disc"      -- property bound on Shape
+print(c:area())      -- method bound on Shape, virtual call → Circle::area
+```
+
+What a declared base gives you:
+
+- Methods and properties bound on the base are reachable on derived objects,
+  including members bound after `base<>()` was called. The derived class's
+  own members — methods and properties alike — take precedence over
+  inherited ones of the same name.
+- A derived object is accepted wherever the base is expected: `const Base&`,
+  `Base&`, `Base*`, `Base` by value, and `variables.read<Base*>`.
+- Chains are transitive (declare `B : A` and `C : B`, and `C` gets `A`'s
+  members). Multiple inheritance works, including the pointer adjustment for
+  a base that does not sit at offset 0.
+
+There is no downcast: a `Shape` passed where a `Circle` is expected is
+rejected. A non-virtual diamond (`D : B1, B2` with both deriving from `A`)
+holds two `A` subobjects; converting a `D` to `A` is rejected as ambiguous,
+as in C++. With `virtual` inheritance there is only one `A` and it works. Metamethods (operators, `__tostring`) are not inherited — they come
+from the derived class's own `registerMetatable`. A plain `Base*` parameter
+rejects `nil`; use `std::optional<Base*>` for a nullable pointer.
+
 ## Metatable names
 
 Every bound class is registered in Lua's registry under a metatable name.

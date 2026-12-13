@@ -38,6 +38,14 @@ void addPropertyToMetatable(lua_State* L,
                             Basics::NativeFunction getter,
                             Basics::NativeFunction setter);
 
+// Records Base as a base class of Derived on Derived's metatable (both must be
+// registered). See detail/UserDataRef.hpp for the fields it writes.
+void addBaseToMetatable(lua_State* L,
+                        const char* derivedName,
+                        const char* baseName,
+                        ResolveFn resolve,
+                        UpcastFn upcast);
+
 // Pops the value from the top of the stack and assigns it as a field on the
 // global table @p tableName. If @p tableName does not exist or is not a table,
 // the value is popped without effect.
@@ -227,6 +235,21 @@ void Bind::property(State& state, const char* name) {
 		name,
 		&detail::propertyGetter<Field>,
 		&detail::propertySetter<Field>);
+}
+
+template <typename Derived, typename Base>
+void Bind::base(State& state) {
+	static_assert(!std::is_same_v<Derived, Base>, "luacpp: a class cannot be its own base");
+	static_assert(std::is_base_of_v<Base, Derived>,
+	              "luacpp: Bind::base<Derived, Base> requires Base to be a base class of Derived");
+	static_assert(detail::is_bound_class_v<Derived> && detail::is_bound_class_v<Base>,
+	              "luacpp: Bind::base needs two bound classes");
+	detail::addBaseToMetatable(
+		state.getState(),
+		Metatable<Derived>::metatableName(),
+		Metatable<Base>::metatableName(),
+		&detail::resolveErased<Derived>,
+		&detail::upcastErased<Derived, Base>);
 }
 
 template <typename V>

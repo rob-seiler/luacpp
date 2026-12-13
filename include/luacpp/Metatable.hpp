@@ -55,9 +55,9 @@ namespace detail {
  */
 template <typename T>
 T* checkUserData(lua_State* lvm, int index) {
-	void* ud = Basics::checkUserData(lvm, index, Metatable<T>::metatableName());
-	// ud is never nullptr here; resolves owned and reference layouts alike.
-	return resolveUserData<T>(lvm, index, ud);
+	// Exact type first, then registered derived types (Bind::base). Resolves
+	// owned and reference layouts alike; never nullptr (raises instead).
+	return checkUserDataAs<T>(lvm, index, Metatable<T>::metatableName());
 }
 
 // pushResult lives in detail/PushResult.hpp — included above so the operator
