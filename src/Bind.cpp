@@ -76,6 +76,17 @@ int propertyNewindexDispatcher(lua_State* L) {
 	                  luaL_optstring(L, 2, "?"));
 }
 
+// __setters entry of a read-only property. Upvalue: the property name.
+// Called by propertyNewindexDispatcher, so level 2 is the Lua code that wrote
+// the property: the message points at that line like any other Lua error.
+int readOnlySetter(lua_State* L) {
+	luaL_where(L, 2);
+	lua_pushfstring(L, "property '%s' is read-only",
+	                lua_tostring(L, lua_upvalueindex(1)));
+	lua_concat(L, 2);
+	return lua_error(L);
+}
+
 // __index of a sub-table with several bases. Upvalue: array of the bases'
 // matching sub-tables, in declaration order. Each lookup follows that base's
 // own chain, so this is a depth-first search per base.
@@ -262,8 +273,15 @@ void addPropertyToMetatable(lua_State* L,
 	lua_setfield(L, -2, propertyName);
 	lua_pop(L, 1);
 
+	// A read-only property still gets a __setters entry: it raises a clear
+	// error and shadows a writable property of the same name in a base.
 	lua_getfield(L, -1, "__setters");
-	lua_pushcfunction(L, setter);
+	if (setter != nullptr) {
+		lua_pushcfunction(L, setter);
+	} else {
+		lua_pushstring(L, propertyName);
+		lua_pushcclosure(L, readOnlySetter, 1);
+	}
 	lua_setfield(L, -2, propertyName);
 	lua_pop(L, 1);
 

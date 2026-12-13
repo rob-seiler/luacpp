@@ -162,6 +162,75 @@ int propertySetter(lua_State* lvm) {
 	return 0;
 }
 
+// Computed property: `Getter` is a member function without parameters.
+template <auto Getter>
+int computedGetter(lua_State* lvm) {
+	using Traits = MethodTraits<decltype(Getter)>;
+	using T      = typename Traits::ClassType;
+	using R      = typename Traits::ReturnType;
+	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 0,
+	              "luacpp: a property getter takes no parameters");
+	static_assert(!std::is_void_v<R>, "luacpp: a property getter must return a value");
+	static_assert(!is_tuple_like_v<remove_cvref_t<R>>,
+	              "luacpp: a property getter returns exactly one Lua value");
+
+	T* self = checkUserData<T>(lvm, 1);
+	R result = (self->*Getter)();
+	CallState call(lvm);
+	pushResultAnchored(call, std::forward<R>(result), 1);
+	return 1;
+}
+
+// Computed property: `Setter` is a member function with one parameter.
+template <auto Setter>
+int computedSetter(lua_State* lvm) {
+	using Traits = MethodTraits<decltype(Setter)>;
+	using T      = typename Traits::ClassType;
+	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 1,
+	              "luacpp: a property setter takes exactly one parameter");
+
+	T* self = checkUserData<T>(lvm, 1);
+	(self->*Setter)(ArgumentExtractor<std::tuple_element_t<0, typename Traits::ArgsTuple>>
+		::extract(lvm, 2));
+	return 0;
+}
+
+template <typename T, auto Getter, auto Setter, bool ForceReadOnly>
+void bindProperty(State& state, const char* name) {
+	using GetterT = decltype(Getter);
+	using SetterT = decltype(Setter);
+	Basics::NativeFunction getter = nullptr;
+	Basics::NativeFunction setter = nullptr;
+
+	if constexpr (std::is_member_object_pointer_v<GetterT>) {
+		using FieldType = typename PropertyTraits<GetterT>::FieldType;
+		static_assert(std::is_same_v<typename PropertyTraits<GetterT>::ClassType, T>,
+		              "Field must be a member of T");
+		static_assert(std::is_null_pointer_v<SetterT>,
+		              "luacpp: a data-member property takes no setter");
+		getter = &propertyGetter<Getter>;
+		if constexpr (!ForceReadOnly && !std::is_const_v<FieldType>) {
+			setter = &propertySetter<Getter>;
+		}
+	} else {
+		static_assert(std::is_member_function_pointer_v<GetterT>,
+		              "luacpp: a property is a data member or a getter member function");
+		static_assert(std::is_same_v<typename MethodTraits<GetterT>::ClassType, T>,
+		              "Getter must be a member function of T");
+		getter = &computedGetter<Getter>;
+		if constexpr (!std::is_null_pointer_v<SetterT>) {
+			static_assert(!ForceReadOnly);
+			static_assert(std::is_member_function_pointer_v<SetterT>,
+			              "luacpp: a property setter is a member function");
+			static_assert(std::is_same_v<typename MethodTraits<SetterT>::ClassType, T>,
+			              "Setter must be a member function of T");
+			setter = &computedSetter<Setter>;
+		}
+	}
+	addPropertyToMetatable(state.getState(), Metatable<T>::metatableName(), name,
+	                       getter, setter);
+}
+
 template <typename F> struct FreeFunctionTraits;
 
 template <typename R, typename... Args>
@@ -221,17 +290,14 @@ void Bind::method(State& state, const char* name) {
 		&detail::methodWrapper<Method>);
 }
 
-template <typename T, auto Field>
+template <typename T, auto Getter, auto Setter>
 void Bind::property(State& state, const char* name) {
-	using Traits = detail::PropertyTraits<decltype(Field)>;
-	static_assert(std::is_same_v<typename Traits::ClassType, T>,
-	              "Field must be a member of T");
-	detail::addPropertyToMetatable(
-		state.getState(),
-		Metatable<T>::metatableName(),
-		name,
-		&detail::propertyGetter<Field>,
-		&detail::propertySetter<Field>);
+	detail::bindProperty<T, Getter, Setter, false>(state, name);
+}
+
+template <typename T, auto Getter>
+void Bind::readOnlyProperty(State& state, const char* name) {
+	detail::bindProperty<T, Getter, nullptr, true>(state, name);
 }
 
 template <typename Derived, typename Base>

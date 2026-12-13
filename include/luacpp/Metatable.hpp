@@ -8,6 +8,7 @@
 #include "detail/TypeName.hpp"
 #include "detail/UserDataRef.hpp"
 
+#include <cstdint>
 #include <type_traits>
 #include <utility>
 #include <string>
@@ -72,13 +73,16 @@ T* checkUserData(lua_State* lvm, int index) {
 //   - the error message for "no matching operand types".
 //
 // registerBinaryOp<T, Op> generates a single lua_CFunction that dispatches
-// among the three runtime operand-type combinations (T,T / T,double /
-// double,T), enabling each branch only if the corresponding C++ expression
-// is well-formed at compile time.
+// among the three runtime operand-type combinations (T,T / T,Scalar /
+// Scalar,T), enabling each branch only if the corresponding C++ expression
+// is well-formed at compile time. Scalar is the Lua number operand's C++
+// type: double for arithmetic, int64_t for bitwise operators (Lua's bitwise
+// operators work on integers; a float with an exact integer value converts).
 
 struct AddOp {
 	template <typename A, typename B>
 	static auto apply(const A& a, const B& b) -> decltype(a + b) { return a + b; }
+	using Scalar = double;
 	static constexpr const char* slot = State::MetaTable::Addition;
 	static constexpr const char* errorMsg = "operator+: invalid operand types";
 };
@@ -86,6 +90,7 @@ struct AddOp {
 struct SubOp {
 	template <typename A, typename B>
 	static auto apply(const A& a, const B& b) -> decltype(a - b) { return a - b; }
+	using Scalar = double;
 	static constexpr const char* slot = State::MetaTable::Subtraction;
 	static constexpr const char* errorMsg = "operator-: invalid operand types";
 };
@@ -93,6 +98,7 @@ struct SubOp {
 struct MulOp {
 	template <typename A, typename B>
 	static auto apply(const A& a, const B& b) -> decltype(a * b) { return a * b; }
+	using Scalar = double;
 	static constexpr const char* slot = State::MetaTable::Multiplication;
 	static constexpr const char* errorMsg = "operator*: invalid operand types";
 };
@@ -100,9 +106,70 @@ struct MulOp {
 struct DivOp {
 	template <typename A, typename B>
 	static auto apply(const A& a, const B& b) -> decltype(a / b) { return a / b; }
+	using Scalar = double;
 	static constexpr const char* slot = State::MetaTable::Division;
 	static constexpr const char* errorMsg = "operator/: invalid operand types";
 };
+
+// Bitwise operators (Lua 5.3+ integer semantics on the Lua side).
+struct BandOp {
+	using Scalar = std::int64_t;
+	template <typename A, typename B>
+	static auto apply(const A& a, const B& b) -> decltype(a & b) { return a & b; }
+	static constexpr const char* slot = State::MetaTable::BitwiseAnd;
+	static constexpr const char* errorMsg = "operator&: invalid operand types";
+};
+
+struct BorOp {
+	using Scalar = std::int64_t;
+	template <typename A, typename B>
+	static auto apply(const A& a, const B& b) -> decltype(a | b) { return a | b; }
+	static constexpr const char* slot = State::MetaTable::BitwiseOr;
+	static constexpr const char* errorMsg = "operator|: invalid operand types";
+};
+
+struct BxorOp {
+	using Scalar = std::int64_t;
+	template <typename A, typename B>
+	static auto apply(const A& a, const B& b) -> decltype(a ^ b) { return a ^ b; }
+	static constexpr const char* slot = State::MetaTable::BitwiseXor;
+	static constexpr const char* errorMsg = "operator^ (Lua ~): invalid operand types";
+};
+
+struct ShlOp {
+	using Scalar = std::int64_t;
+	template <typename A, typename B>
+	static auto apply(const A& a, const B& b) -> decltype(a << b) { return a << b; }
+	static constexpr const char* slot = State::MetaTable::LeftShift;
+	static constexpr const char* errorMsg = "operator<<: invalid operand types";
+};
+
+struct ShrOp {
+	using Scalar = std::int64_t;
+	template <typename A, typename B>
+	static auto apply(const A& a, const B& b) -> decltype(a >> b) { return a >> b; }
+	static constexpr const char* slot = State::MetaTable::RightShift;
+	static constexpr const char* errorMsg = "operator>>: invalid operand types";
+};
+
+// Reads the Lua number operand at @p index as Scalar. For integers, a float
+// without an exact integer representation raises Lua's usual error.
+template <typename Scalar>
+Scalar readScalarOperand(lua_State* lvm, int index) {
+	if constexpr (std::is_floating_point_v<Scalar>) {
+		return static_cast<Scalar>(Basics::asNumber(lvm, index));
+	} else {
+		if (Basics::isInteger(lvm, index)) return Basics::asInteger(lvm, index);
+		const double d = Basics::asNumber(lvm, index);
+		// Same range check as Lua's float->integer conversion.
+		if (d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
+			const auto i = static_cast<std::int64_t>(d);
+			if (static_cast<double>(i) == d) return i;
+		}
+		Basics::error(lvm, "number has no integer representation");
+		return 0;
+	}
+}
 
 template <typename A, typename B, typename Op, typename = void>
 struct can_apply : std::false_type { };
@@ -124,9 +191,10 @@ struct can_apply<A, B, Op,
 
 template <typename T, typename Op>
 void registerBinaryOp(Table& mt) {
+	using Scalar = typename Op::Scalar;
 	if constexpr (can_apply<T, T, Op>::value
-	           || can_apply<T, double, Op>::value
-	           || can_apply<double, T, Op>::value) {
+	           || can_apply<T, Scalar, Op>::value
+	           || can_apply<Scalar, T, Op>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			detail::CallState L(lvm);
 			Type t1 = Basics::getType(lvm, 1);
@@ -139,17 +207,17 @@ void registerBinaryOp(Table& mt) {
 					return 1;
 				}
 			}
-			if constexpr (can_apply<T, double, Op>::value) {
+			if constexpr (can_apply<T, Scalar, Op>::value) {
 				if (t1 == Type::UserData && t2 == Type::Number) {
 					T* a = checkUserData<T>(lvm, 1);
-					double b = Basics::asNumber(lvm, 2);
+					Scalar b = readScalarOperand<Scalar>(lvm, 2);
 					pushResult(L, Op::apply(*a, b));
 					return 1;
 				}
 			}
-			if constexpr (can_apply<double, T, Op>::value) {
+			if constexpr (can_apply<Scalar, T, Op>::value) {
 				if (t1 == Type::Number && t2 == Type::UserData) {
-					double a = Basics::asNumber(lvm, 1);
+					Scalar a = readScalarOperand<Scalar>(lvm, 1);
 					T* b = checkUserData<T>(lvm, 2);
 					pushResult(L, Op::apply(a, *b));
 					return 1;
@@ -158,6 +226,19 @@ void registerBinaryOp(Table& mt) {
 			return Basics::error(lvm, Op::errorMsg);
 		};
 		mt.setElement(Op::slot, func);
+	}
+}
+
+template <typename T>
+void registerBitwiseNot(Table& mt) {
+	if constexpr (has_bitwise_not_operator<T>::value) {
+		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
+			T* obj = checkUserData<T>(lvm, 1);
+			detail::CallState L(lvm);
+			pushResult(L, ~(*obj));
+			return 1;
+		};
+		mt.setElement(State::MetaTable::BitwiseNot, func);
 	}
 }
 
@@ -272,6 +353,12 @@ void registerOperators(Table& mt) {
 	registerBinaryOp<T, MulOp>(mt);
 	registerBinaryOp<T, DivOp>(mt);
 	registerUnaryMinus<T>(mt);
+	registerBinaryOp<T, BandOp>(mt);
+	registerBinaryOp<T, BorOp>(mt);
+	registerBinaryOp<T, BxorOp>(mt);
+	registerBinaryOp<T, ShlOp>(mt);
+	registerBinaryOp<T, ShrOp>(mt);
+	registerBitwiseNot<T>(mt);
 	registerComparison<T, EqOp>(mt);
 	registerComparison<T, LtOp>(mt);
 	registerComparison<T, LeOp>(mt);

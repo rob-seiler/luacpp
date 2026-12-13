@@ -19,6 +19,12 @@ template <typename T>
 struct has_unary_minus_operator<T, std::void_t<decltype(-std::declval<T>())>> : std::true_type { };
 
 template <typename, typename = void>
+struct has_bitwise_not_operator : std::false_type { };
+
+template <typename T>
+struct has_bitwise_not_operator<T, std::void_t<decltype(~std::declval<T>())>> : std::true_type { };
+
+template <typename, typename = void>
 struct has_to_string : std::false_type { };
 
 template <typename T>

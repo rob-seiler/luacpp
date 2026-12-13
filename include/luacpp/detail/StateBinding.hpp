@@ -47,11 +47,18 @@ public:
 		Bind::method<T, Method>(m_state, name);
 	}
 
-	/// Bind a C++ data member as a Lua property on T's metatable.
+	/// Bind a Lua property on T's metatable: a data member (`const` members
+	/// are read-only), or a getter and optional setter member function.
 	/// Prerequisite: Metatable<T>::registerMetatable(state) must have run.
-	template <typename T, auto Field>
+	template <typename T, auto Getter, auto Setter = nullptr>
 	void property(const char* name) {
-		Bind::property<T, Field>(m_state, name);
+		Bind::property<T, Getter, Setter>(m_state, name);
+	}
+
+	/// Bind a read-only Lua property: a data member or a getter.
+	template <typename T, auto Getter>
+	void readOnlyProperty(const char* name) {
+		Bind::readOnlyProperty<T, Getter>(m_state, name);
 	}
 
 	/// Declare Base as a base class of Derived (methods, properties and
