@@ -39,11 +39,13 @@ namespace detail {
 // specializations work unchanged, and each binary (host, plugin DLL) that
 // instantiates its own key simply fills its own entry. luaL_newmetatable never
 // replaces an existing metatable, so the keyed entry cannot go stale.
+// `value` is deliberately non-const: linkers may fold identical read-only
+// data (MSVC /OPT:ICF), which would give different types the same key.
 template <typename T>
-struct TypeKeyHolder { static constexpr char value = 0; };
+struct TypeKeyHolder { static inline char value = 0; };
 
 template <typename T>
-constexpr const void* typeKey() noexcept {
+const void* typeKey() noexcept {
 	return &TypeKeyHolder<std::remove_cv_t<T>>::value;
 }
 

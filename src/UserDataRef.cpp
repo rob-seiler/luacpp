@@ -64,8 +64,9 @@ struct OwnerBox {
 	std::shared_ptr<void> owner;
 };
 
-const char kOwnerBoxKey = 0;     // registry: metatable of owner boxes
-const char kSharedCacheKey = 0;  // registry: { [typeKey] = weak { [ptr] = userdata } }
+// Registry keys. Writable so the linker cannot fold them into one address.
+char kOwnerBoxKey = 0;     // metatable of owner boxes
+char kSharedCacheKey = 0;  // { [typeKey] = weak { [ptr] = userdata } }
 
 int ownerBoxGc(lua_State* L) {
 	static_cast<OwnerBox*>(lua_touserdata(L, 1))->~OwnerBox();
@@ -227,12 +228,14 @@ void pushSharedReference(lua_State* L, void* object, std::shared_ptr<void> owner
 	}
 	lua_pop(L, 1);
 
-	// The box is constructed before anything else can raise, so a failing
-	// allocation below collects it (and releases the owner) normally.
+	// Metatable first: from the moment the box holds the owner it must carry
+	// its __gc, or a failing allocation would leak the owner. Until then a
+	// raised error unwinds `owner` as a normal C++ local.
+	pushOwnerBoxMetatable(L);
 	void* mem = lua_newuserdatauv(L, sizeof(OwnerBox), 0);
 	new (mem) OwnerBox{std::move(owner)};
-	pushOwnerBoxMetatable(L);
-	lua_setmetatable(L, -2);
+	lua_insert(L, -2);       // [cache, box, mt]
+	lua_setmetatable(L, -2); // no allocation
 	const int box = lua_gettop(L);
 
 	pushUserDataReference(L, object, blockSize, key, metatableName, box);
@@ -249,7 +252,9 @@ std::shared_ptr<void> sharedOwnerAt(lua_State* L, int index) {
 		lua_pop(L, 1);
 		return {};
 	}
-	pushOwnerBoxMetatable(L);
+	// Look up only: no box metatable means no shared object exists yet, and
+	// this path must not allocate (it backs non-raising reads).
+	lua_rawgetp(L, LUA_REGISTRYINDEX, &kOwnerBoxKey);
 	const bool isBox = lua_rawequal(L, -1, -2);
 	lua_pop(L, 2); // both metatables
 	std::shared_ptr<void> owner;
