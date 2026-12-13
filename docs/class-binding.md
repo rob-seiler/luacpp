@@ -144,9 +144,12 @@ print(c:area())      -- method bound on Shape, virtual call → Circle::area
 What a declared base gives you:
 
 - Methods and properties bound on the base are reachable on derived objects,
-  including members bound after `base<>()` was called. The derived class's
+  including members bound or re-bound after `base<>()` was called (lookups
+  follow the live base tables; nothing is copied). The derived class's
   own members — methods and properties alike — take precedence over
-  inherited ones of the same name.
+  inherited ones of the same name. Lookup order: own methods, own
+  properties, inherited methods, inherited properties; with several bases,
+  in `base<>()` declaration order.
 - A derived object is accepted wherever the base is expected: `const Base&`,
   `Base&`, `Base*`, `Base` by value, and `variables.read<Base*>`.
 - Chains are transitive (declare `B : A` and `C : B`, and `C` gets `A`'s
@@ -156,7 +159,8 @@ What a declared base gives you:
 There is no downcast: a `Shape` passed where a `Circle` is expected is
 rejected. A non-virtual diamond (`D : B1, B2` with both deriving from `A`)
 holds two `A` subobjects; converting a `D` to `A` is rejected as ambiguous,
-as in C++. With `virtual` inheritance there is only one `A` and it works. Metamethods (operators, `__tostring`) are not inherited — they come
+as in C++. With `virtual` inheritance there is only one `A` and it works.
+Metamethods (operators, `__tostring`) are not inherited — they come
 from the derived class's own `registerMetatable`. A plain `Base*` parameter
 rejects `nil`; use `std::optional<Base*>` for a nullable pointer.
 
