@@ -128,7 +128,7 @@ void registerBinaryOp(Table& mt) {
 	           || can_apply<T, double, Op>::value
 	           || can_apply<double, T, Op>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
-			State L(lvm);
+			detail::CallState L(lvm);
 			Type t1 = Basics::getType(lvm, 1);
 			Type t2 = Basics::getType(lvm, 2);
 			if constexpr (can_apply<T, T, Op>::value) {
@@ -213,10 +213,9 @@ template <typename T, typename Op>
 void registerComparison(Table& mt) {
 	if constexpr (can_apply<T, T, Op>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
-			State L(lvm);
 			T* lhs = checkUserData<T>(lvm, 1);
 			T* rhs = checkUserData<T>(lvm, 2);
-			L.pushToStack(static_cast<bool>(Op::apply(*lhs, *rhs)));
+			Basics::pushBoolean(lvm, static_cast<bool>(Op::apply(*lhs, *rhs)));
 			return 1;
 		};
 		mt.setElement(Op::slot, func);
@@ -312,7 +311,7 @@ struct Metatable {
 	template <typename... Args>
 	static T* create(State& state, Args&&... args) {
 		T* obj = state.createUserData<T>(std::forward<Args>(args)...);
-		state.assignMetaTable(metatableName());
+		detail::assignMetatable(state.getState(), detail::typeKey<T>(), metatableName());
 		return obj;
 	}
 };

@@ -19,11 +19,47 @@
 #include "../Basics.hpp"
 
 #include <cstddef>
+#include <type_traits>
 
 struct lua_State;
 
 namespace Lua {
 namespace detail {
+
+// ---------------------------------------------------------------------------
+// Per-type registry key
+// ---------------------------------------------------------------------------
+// Metatables are registered by name (luaL_newmetatable). The default names are
+// "luacpp." + the qualified type name and often exceed Lua's short-string
+// limit (40 chars); a by-name registry lookup then hashes and compares the
+// whole name on every typed access. The hot paths look the metatable up by a
+// per-type light-userdata key instead (lua_rawgetp). The keyed entry is filled
+// from the by-name entry on first use, so custom Metatable<T>::metatableName()
+// specializations work unchanged, and each binary (host, plugin DLL) that
+// instantiates its own key simply fills its own entry. luaL_newmetatable never
+// replaces an existing metatable, so the keyed entry cannot go stale.
+template <typename T>
+struct TypeKeyHolder { static constexpr char value = 0; };
+
+template <typename T>
+constexpr const void* typeKey() noexcept {
+	return &TypeKeyHolder<std::remove_cv_t<T>>::value;
+}
+
+// Pushes the metatable registered under @p name, looked up through @p key.
+// Returns true if found; pushes nil and returns false otherwise.
+// Defined in src/UserDataRef.cpp.
+bool pushMetatable(lua_State* state, const void* key, const char* name);
+
+// Sets the metatable registered under @p name (looked up via @p key) on the
+// value at the top of the stack. Returns false, changing nothing, if no such
+// metatable is registered. Defined in src/UserDataRef.cpp.
+bool assignMetatable(lua_State* state, const void* key, const char* name);
+
+// luaL_testudata through the keyed lookup: the userdata block at @p index if
+// its metatable is the one registered under @p name, else nullptr.
+// Leaves the stack as it found it. Defined in src/UserDataRef.cpp.
+void* testUserDataKeyed(lua_State* state, int index, const void* key, const char* name);
 
 template <typename T>
 constexpr std::size_t referenceBlockSize() noexcept {
@@ -77,15 +113,15 @@ void* upcastErased(void* derived) noexcept {
 // yields nullptr, or raises a Lua argument error when @p raiseIfAmbiguous.
 // Defined in src/UserDataRef.cpp.
 void* castUserDataTo(lua_State* state, int index, const char* targetName,
-                     bool raiseIfAmbiguous);
+                     const void* targetKey, bool raiseIfAmbiguous);
 
 /// Non-raising typed access: exact type or a registered derived type.
 template <typename T>
 T* testUserDataAs(lua_State* state, int index, const char* metatableName) {
-	if (void* block = Basics::testUserData(state, index, metatableName)) {
+	if (void* block = testUserDataKeyed(state, index, typeKey<T>(), metatableName)) {
 		return resolveUserData<T>(state, index, block);
 	}
-	return static_cast<T*>(castUserDataTo(state, index, metatableName, false));
+	return static_cast<T*>(castUserDataTo(state, index, metatableName, typeKey<T>(), false));
 }
 
 /// Raising typed access: like testUserDataAs, but a mismatch raises Lua's
@@ -93,10 +129,10 @@ T* testUserDataAs(lua_State* state, int index, const char* metatableName) {
 /// conversion raises a dedicated message.
 template <typename T>
 T* checkUserDataAs(lua_State* state, int index, const char* metatableName) {
-	if (void* block = Basics::testUserData(state, index, metatableName)) {
+	if (void* block = testUserDataKeyed(state, index, typeKey<T>(), metatableName)) {
 		return resolveUserData<T>(state, index, block);
 	}
-	if (void* obj = castUserDataTo(state, index, metatableName, true)) {
+	if (void* obj = castUserDataTo(state, index, metatableName, typeKey<T>(), true)) {
 		return static_cast<T*>(obj);
 	}
 	// Not a T and not derived from one: let luaL_checkudata raise its
@@ -106,10 +142,10 @@ T* checkUserDataAs(lua_State* state, int index, const char* metatableName) {
 }
 
 // Pushes a reference userdata for @p object carrying the metatable
-// @p metatableName (if registered) and anchoring the value at @p anchorIndex
+// @p metatableName (if registered; looked up via @p key) and anchoring the value at @p anchorIndex
 // as its user value. Defined in src/UserDataRef.cpp.
 void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize,
-                           const char* metatableName, int anchorIndex);
+                           const void* key, const char* metatableName, int anchorIndex);
 
 } // namespace detail
 } // namespace Lua

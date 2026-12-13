@@ -27,6 +27,13 @@ public:
 
 enum class Color { Red, Green };
 
+// Custom Metatable specialization with its own (short) name.
+struct Tagged {
+	int v = 4;
+	int get() const { return v; }
+};
+inline int readTagged(const Tagged& t) { return t.v; }
+
 union Packet {
 	int i;
 	float f;
@@ -50,6 +57,22 @@ struct Box {
 };
 
 } // namespace LuaTypeNameTest
+
+namespace Lua {
+template <>
+struct Metatable<LuaTypeNameTest::Tagged> {
+	static const char* metatableName() { return "custom.Tagged"; }
+	static void registerMetatable(State& state) {
+		state.createMetaTable(metatableName(), [](Table&) {});
+	}
+	template <typename... Args>
+	static LuaTypeNameTest::Tagged* create(State& state, Args&&... args) {
+		auto* obj = state.createUserData<LuaTypeNameTest::Tagged>(std::forward<Args>(args)...);
+		state.assignMetaTable(metatableName());
+		return obj;
+	}
+};
+} // namespace Lua
 
 namespace Lua {
 namespace {
@@ -139,6 +162,20 @@ TEST(TypeNameTest, tostringUsesTheStableName) {
 	const auto result = lua.variables.read<std::string>("result");
 	ASSERT_TRUE(result.has_value());
 	EXPECT_EQ(result->rfind("luacpp.", 0), 0u) << *result;
+}
+
+TEST(TypeNameTest, customMetatableNameWorksOnTypedPaths) {
+	State lua(State::LibBase);
+	Metatable<LuaTypeNameTest::Tagged>::registerMetatable(lua);
+	lua.binding.constructor<LuaTypeNameTest::Tagged>("Tagged");
+	lua.binding.method<LuaTypeNameTest::Tagged, &LuaTypeNameTest::Tagged::get>("get");
+	lua.binding.staticFunction<&LuaTypeNameTest::readTagged>("Tagged", "read");
+	ASSERT_EQ(lua.loadAndExecuteScript(
+		"t = Tagged(); a = t:get(); b = Tagged.read(t); n = getmetatable(t).__name"),
+		LuaError::Status::Ok);
+	EXPECT_EQ(lua.variables.read<int>("a"), std::optional<int>(4));
+	EXPECT_EQ(lua.variables.read<int>("b"), std::optional<int>(4));
+	EXPECT_EQ(lua.variables.read<std::string>("n"), std::optional<std::string>("custom.Tagged"));
 }
 
 } // namespace

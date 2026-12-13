@@ -63,7 +63,7 @@ void setCallMetatableOnGlobal(lua_State* L,
 
 template <typename T, typename... Args, std::size_t... I>
 T* createInUserdataImpl(State& state, int startIdx, std::index_sequence<I...>) {
-	return state.createUserData<T>(ArgumentExtractor<Args>::extract(state, startIdx + static_cast<int>(I))...);
+	return state.createUserData<T>(ArgumentExtractor<Args>::extract(state.getState(), startIdx + static_cast<int>(I))...);
 }
 
 template <typename T, typename... Args>
@@ -102,13 +102,12 @@ int invokeMethod(lua_State* lvm, std::index_sequence<I...>) {
 	using R         = typename Traits::ReturnType;
 	using ArgsTuple = typename Traits::ArgsTuple;
 
-	State L(lvm);
 	T* self = checkUserData<T>(lvm, 1);
 
 	if constexpr (std::is_void_v<R>) {
 		(self->*Method)(
 			ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
-				::extract(L, 2 + static_cast<int>(I))...);
+				::extract(lvm, 2 + static_cast<int>(I))...);
 		return 0;
 	} else {
 		// Declare result with type R so reference-returning methods bind
@@ -118,8 +117,9 @@ int invokeMethod(lua_State* lvm, std::index_sequence<I...>) {
 		// A tuple/pair result becomes multiple Lua return values.
 		R result = (self->*Method)(
 			ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
-				::extract(L, 2 + static_cast<int>(I))...);
-		return pushResultAnchored(L, std::forward<R>(result), 1);
+				::extract(lvm, 2 + static_cast<int>(I))...);
+		CallState call(lvm);
+		return pushResultAnchored(call, std::forward<R>(result), 1);
 	}
 }
 
@@ -136,7 +136,6 @@ int propertyGetter(lua_State* lvm) {
 	using T         = typename Traits::ClassType;
 	using FieldType = typename Traits::FieldType;
 
-	State L(lvm);
 	T* self = checkUserData<T>(lvm, 1);
 
 	static_assert(!is_tuple_like_v<FieldType>,
@@ -147,7 +146,8 @@ int propertyGetter(lua_State* lvm) {
 	// reference anchored to `self` (stack index 1), so `obj.pos.x = 5` writes
 	// through to obj and `obj` outlives `pos`. Everything else — including
 	// the contents of a std::optional field — is pushed by value.
-	pushResultAnchored(L, self->*Field, 1);
+	CallState call(lvm);
+	pushResultAnchored(call, self->*Field, 1);
 	return 1;
 }
 
@@ -157,10 +157,8 @@ int propertySetter(lua_State* lvm) {
 	using T         = typename Traits::ClassType;
 	using FieldType = typename Traits::FieldType;
 
-	State L(lvm);
 	T* self = checkUserData<T>(lvm, 1);
-
-	self->*Field =ArgumentExtractor<FieldType>::extract(L, 2);
+	self->*Field = ArgumentExtractor<FieldType>::extract(lvm, 2);
 	return 0;
 }
 
@@ -178,16 +176,15 @@ int invokeFreeFunction(lua_State* lvm, std::index_sequence<I...>) {
 	using R         = typename Traits::ReturnType;
 	using ArgsTuple = typename Traits::ArgsTuple;
 
-	State L(lvm);
-
 	if constexpr (std::is_void_v<R>) {
 		Fn(ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
-			   ::extract(L, 1 + static_cast<int>(I))...);
+			   ::extract(lvm, 1 + static_cast<int>(I))...);
 		return 0;
 	} else {
 		R result = Fn(ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
-		                  ::extract(L, 1 + static_cast<int>(I))...);
-		return pushResult(L, std::forward<R>(result));
+		                  ::extract(lvm, 1 + static_cast<int>(I))...);
+		CallState call(lvm);
+		return pushResult(call, std::forward<R>(result));
 	}
 }
 
@@ -206,7 +203,7 @@ void Bind::constructor(State& state, const char* name) {
 	int (*callFunc)(lua_State*) = [](lua_State* lvm) -> int {
 		State L(lvm);
 		detail::createInUserdata<T, Args...>(L, 2);
-		L.assignMetaTable(Metatable<T>::metatableName());
+		detail::assignMetatable(lvm, detail::typeKey<T>(), Metatable<T>::metatableName());
 		return 1;
 	};
 	detail::setCallMetatableOnGlobal(state.getState(), name, callFunc);
