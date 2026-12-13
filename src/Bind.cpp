@@ -24,9 +24,9 @@ namespace {
 //              propertyIndexDispatcher.
 //   __newindex propertyNewindexDispatcher.
 //   kDerivedField  {derivedName = true}: reverse edges, used to switch derived
-//                  classes to the dispatcher when an ancestor gains a property.
+//                  classes to the dispatcher when an ancestor gains a property
+//                  and to drop cast caches when the base graph changes.
 //   kBaseOrderField  {baseName, ...} in Bind::base declaration order.
-constexpr const char* kDerivedField = "__luacpp_derived";
 constexpr const char* kBaseOrderField = "__luacpp_baseorder";
 constexpr const char* kSubTables[] = {"__methods", "__getters", "__setters"};
 
@@ -119,6 +119,28 @@ void switchToDispatcher(lua_State* L, int mt, int depth) {
 			lua_pop(L, 1);
 			if (luaL_getmetatable(L, lua_tostring(L, -1)) == LUA_TTABLE) {
 				switchToDispatcher(L, lua_gettop(L), depth + 1);
+			}
+			lua_pop(L, 1);
+		}
+	}
+	lua_pop(L, 1);
+}
+
+// Drops the cast cache of the class at @p mt and of every class deriving from
+// it: a newly declared base can add a path (and with it an ambiguity).
+void clearCastCaches(lua_State* L, int mt, int depth) {
+	if (depth > kMaxInheritanceDepth) return;
+	luaL_checkstack(L, 4, "luacpp: clearCastCaches");
+	lua_pushnil(L);
+	lua_setfield(L, mt, kCastCacheField);
+
+	if (lua_getfield(L, mt, kDerivedField) == LUA_TTABLE) {
+		const int derived = lua_gettop(L);
+		lua_pushnil(L);
+		while (lua_next(L, derived) != 0) {
+			lua_pop(L, 1);
+			if (luaL_getmetatable(L, lua_tostring(L, -1)) == LUA_TTABLE) {
+				clearCastCaches(L, lua_gettop(L), depth + 1);
 			}
 			lua_pop(L, 1);
 		}
@@ -290,6 +312,7 @@ void addBaseToMetatable(lua_State* L,
 		lua_rawseti(L, -2, static_cast<lua_Integer>(lua_rawlen(L, -2)) + 1);
 		lua_pop(L, 1);
 		rebuildChains(L, derivedMt);
+		clearCastCaches(L, derivedMt, 0);
 
 		getOrCreateTable(L, baseMt, kDerivedField);
 		lua_pushboolean(L, 1);

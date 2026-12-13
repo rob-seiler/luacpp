@@ -12,6 +12,7 @@
 #include "UserDataRef.hpp"
 
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -28,6 +29,36 @@ struct Metatable;
 namespace detail {
 
 /**
+ * @brief Per-call context of a generated trampoline (bound method, property,
+ *        free function, operator).
+ *
+ * Most calls only need the raw lua_State. A full State wrapper costs a
+ * registry lookup plus refcounting on every call, so it is built lazily —
+ * only when a Metatable<T>::create (which takes State&, and may be specialized
+ * by users) actually runs.
+ */
+class CallState {
+public:
+	explicit CallState(lua_State* state) noexcept : m_state(state) {}
+	CallState(const CallState&) = delete;
+	CallState& operator=(const CallState&) = delete;
+
+	lua_State* getState() const noexcept { return m_state; }
+
+	State& wrapper() {
+		if (!m_wrapper) m_wrapper.emplace(m_state);
+		return *m_wrapper;
+	}
+
+private:
+	lua_State* m_state;
+	std::optional<State> m_wrapper;
+};
+
+inline State& wrapperOf(State& state) noexcept { return state; }
+inline State& wrapperOf(CallState& call) { return call.wrapper(); }
+
+/**
  * @brief Push a non-owning reference to @p obj (an object living elsewhere,
  *        e.g. a member of another userdata). The value at @p anchorIndex
  *        (typically the owning userdata) is kept alive for as long as the
@@ -39,8 +70,8 @@ namespace detail {
  * working unchanged.
  */
 template <typename T>
-void pushReference(State& state, T* obj, int anchorIndex) {
-	pushUserDataReference(state.getState(), obj, referenceBlockSize<T>(),
+void pushReference(lua_State* state, T* obj, int anchorIndex) {
+	pushUserDataReference(state, obj, referenceBlockSize<T>(), typeKey<T>(),
 	                      Metatable<T>::metatableName(), anchorIndex);
 }
 
@@ -81,8 +112,8 @@ constexpr void assertPushable() {
  * static functions): a copy is the only handle that cannot dangle. Bound
  * methods use pushResultAnchored instead, which aliases.
  */
-template <typename R>
-int pushResult(State& state, R&& result) {
+template <typename R, typename Ctx>
+int pushResult(Ctx& state, R&& result) {
 	using Clean = remove_cvref_t<R>;
 	assertPushable<R>();
 
@@ -103,14 +134,14 @@ int pushResult(State& state, R&& result) {
 		if (result == nullptr) {
 			Basics::pushNil(state.getState());
 		} else {
-			Metatable<Pointee>::create(state, *result);
+			Metatable<Pointee>::create(wrapperOf(state), *result);
 		}
 		return 1;
 	} else if constexpr (is_bound_class_v<Clean>) {
-		Metatable<Clean>::create(state, std::forward<R>(result));
+		Metatable<Clean>::create(wrapperOf(state), std::forward<R>(result));
 		return 1;
 	} else {
-		state.pushToStack(std::forward<R>(result));
+		Stack<std::decay_t<R>>::push(state.getState(), std::forward<R>(result));
 		return 1;
 	}
 }
@@ -136,8 +167,8 @@ int pushResult(State& state, R&& result) {
  * members (or `*this`). A method returning a reference to an object that
  * `self` does not keep alive has the same lifetime contract as in C++.
  */
-template <typename R>
-int pushResultAnchored(State& state, R&& result, int anchorIndex) {
+template <typename R, typename Ctx>
+int pushResultAnchored(Ctx& state, R&& result, int anchorIndex) {
 	using Clean = remove_cvref_t<R>;
 	assertPushable<R>();
 
@@ -168,12 +199,12 @@ int pushResultAnchored(State& state, R&& result, int anchorIndex) {
 			Basics::pushNil(state.getState());
 		} else {
 			pushReference<Pointee>(
-				state, const_cast<Pointee*>(result), anchorIndex);
+				state.getState(), const_cast<Pointee*>(result), anchorIndex);
 		}
 		return 1;
 	} else if constexpr (std::is_lvalue_reference_v<R> && is_bound_class_v<Clean>) {
 		pushReference<Clean>(
-			state, const_cast<Clean*>(std::addressof(result)), anchorIndex);
+			state.getState(), const_cast<Clean*>(std::addressof(result)), anchorIndex);
 		return 1;
 	} else {
 		return pushResult(state, std::forward<R>(result));

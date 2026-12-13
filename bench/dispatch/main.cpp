@@ -1,4 +1,4 @@
-// Member-access microbenchmark for bound classes (issue #34).
+// Member-access microbenchmark for bound classes (issues #34, call path).
 //
 // Each case runs a tight Lua loop over one kind of access and reports the
 // best-of-N time per iteration. Build in Release:
@@ -109,9 +109,17 @@ int main() {
 		return 0;
 	});
 
+	lua.registerNativeFunction("checkBase", [](lua_State* lvm) -> int {
+		detail::checkUserData<BaseCounter>(lvm, 1);
+		return 0;
+	});
+	lua.binding.constructor<BaseCounter>("BaseCounter");
+
 	runCase(lua, "empty loop",                         "",                       "");
 	runCase(lua, "C function, empty",                  "local f = noop",         "f()");
 	runCase(lua, "C function, builds State wrapper",   "local f = wrapState",    "f()");
+	runCase(lua, "type check, exact",                  "local f, o = checkBase, BaseCounter()",    "f(o)");
+	runCase(lua, "type check, via base cast",          "local f, o = checkBase, DerivedCounter()", "f(o)");
 	runCase(lua, "lookup only (no call)",              "local o = Counter()",    "local m = o.inc");
 	runCase(lua, "method, methods-only class",         "local o = Counter()",    "o:inc()");
 	runCase(lua, "method, class with properties",      "local o = Props()",      "o:inc()");

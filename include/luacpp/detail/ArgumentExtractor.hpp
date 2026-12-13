@@ -19,8 +19,8 @@ namespace detail {
 template <typename Arg, typename Enable = void>
 struct ArgumentExtractor {
 	using Value = remove_cvref_t<Arg>;
-	static Value extract(State& state, int index) {
-		return Stack<Value>::get(state.getState(), index);
+	static Value extract(lua_State* state, int index) {
+		return Stack<Value>::get(state, index);
 	}
 };
 
@@ -45,8 +45,8 @@ struct ArgumentExtractor {
 // userdata pointer directly (no copy).
 template <typename Arg>
 struct ArgumentExtractor<Arg, std::enable_if_t<is_bound_class_v<Arg>>> {
-	static Arg extract(State& state, int index) {
-		return *checkUserData<remove_cvref_t<Arg>>(state.getState(), index);
+	static Arg extract(lua_State* state, int index) {
+		return *checkUserData<remove_cvref_t<Arg>>(state, index);
 	}
 };
 
@@ -59,8 +59,8 @@ struct ArgumentExtractor<Arg, std::enable_if_t<is_optional_v<Arg>>> {
 	using Value = remove_cvref_t<Arg>;
 	using Inner = typename Value::value_type;
 
-	static Value extract(State& state, int index) {
-		const Type t = Basics::getType(state.getState(), index);
+	static Value extract(lua_State* state, int index) {
+		const Type t = Basics::getType(state, index);
 		if (t == Type::Nil || t == Type::None) return std::nullopt;
 		return Value(ArgumentExtractor<Inner>::extract(state, index));
 	}

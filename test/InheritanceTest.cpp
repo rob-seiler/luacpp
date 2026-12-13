@@ -318,6 +318,42 @@ TEST_F(InheritanceTest, NonVirtualDiamondIsRejectedAsAmbiguous) {
 	EXPECT_EQ(lua.variables.read<DA*>("d"), std::nullopt) << "host read is ambiguous too";
 }
 
+TEST_F(InheritanceTest, CachedCastIsDroppedWhenALaterBaseMakesItAmbiguous) {
+	State lua(State::LibBase);
+	Metatable<DA>::registerMetatable(lua);
+	Metatable<DB1>::registerMetatable(lua);
+	Metatable<DB2>::registerMetatable(lua);
+	Metatable<DD>::registerMetatable(lua);
+	lua.binding.base<DB1, DA>();
+	lua.binding.base<DD, DB1>();
+	lua.binding.base<DD, DB2>();
+	lua.binding.method<DA, &DA::getA>("getA");
+	lua.binding.constructor<DD>("DD");
+	run(lua, "d = DD(); a = d:getA(); a = d:getA()"); // DD -> DB1 -> DA cached
+	EXPECT_EQ(readVar<int>(lua, "a"), 1);
+
+	// DB2 : DA adds a second DA subobject reachable from DD.
+	lua.binding.base<DB2, DA>();
+	run(lua, "ok, err = pcall(function() return d:getA() end)");
+	EXPECT_FALSE(readVar<bool>(lua, "ok"));
+	EXPECT_NE(readVar<std::string>(lua, "err").find("ambiguous"), std::string::npos);
+}
+
+TEST_F(InheritanceTest, CachedCastsFollowEveryPathStep) {
+	State lua(State::LibBase);
+	bindAll(lua);
+	run(lua, R"(
+		g = Ring(3, 1)
+		for i = 1, 3 do d = Circle.diameterOf(g); a = g:area() end
+		w = Widget()
+		for i = 1, 3 do t = Widget.readTag(w); u = w:getTag() end
+	)");
+	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "d")), 6.0f);
+	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "a")), 24.0f);
+	EXPECT_EQ(readVar<int>(lua, "t"), 77);
+	EXPECT_EQ(readVar<int>(lua, "u"), 77);
+}
+
 TEST_F(InheritanceTest, VirtualDiamondIsAccepted) {
 	State lua(State::LibBase);
 	Metatable<VA>::registerMetatable(lua);
