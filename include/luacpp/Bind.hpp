@@ -21,7 +21,9 @@
 #include <utility>
 #include <string>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace Lua {
 namespace detail {
@@ -284,6 +286,23 @@ void Bind::constructor(State& state, const char* name) {
 		return 1;
 	};
 	detail::setCallMetatableOnGlobal(state.getState(), name, callFunc);
+}
+
+template <typename E>
+void Bind::enumeration(State& state, const char* name,
+                       std::initializer_list<std::pair<const char*, E>> values,
+                       EnumCheck check) {
+	static_assert(std::is_enum_v<E>, "luacpp: Bind::enumeration needs an enum type");
+	std::vector<const char*>  names;
+	std::vector<std::int64_t> ints;
+	names.reserve(values.size());
+	ints.reserve(values.size());
+	for (const auto& [valueName, value] : values) {
+		names.push_back(valueName);
+		ints.push_back(static_cast<std::int64_t>(static_cast<std::underlying_type_t<E>>(value)));
+	}
+	detail::registerEnum(state.getState(), detail::typeKey<E>(), name,
+	                     names.data(), ints.data(), names.size(), check == EnumCheck::Values);
 }
 
 template <typename T, typename... Args>

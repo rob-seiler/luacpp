@@ -357,8 +357,12 @@ void assignTopToTableField(lua_State* L,
 			tableName + "\") first.");
 	}
 	// Stack: [..., value, table]
+	// Raw: a binding from C++ may add to a table that refuses new keys from
+	// Lua (a bound enum's __newindex).
 	lua_insert(L, -2); // [..., table, value]
-	lua_setfield(L, -2, fieldName); // pops the value; sets table[field]=value
+	lua_pushstring(L, fieldName);
+	lua_insert(L, -2); // [..., table, key, value]
+	lua_rawset(L, -3);
 	lua_pop(L, 1); // pop the table
 }
 

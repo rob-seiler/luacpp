@@ -2,6 +2,8 @@
 #define LUACPP_STACK_HPP
 
 #include "Basics.hpp"
+#include "detail/Enum.hpp"
+#include "detail/TypeName.hpp"
 #include "detail/TypeTraits.hpp"
 #include "detail/UserDataRef.hpp"
 
@@ -21,6 +23,12 @@ template <typename T>
 struct Metatable;
 
 namespace detail {
+
+// Lua-facing name of an unbound enum in error messages: the qualified C++ name.
+template <typename E>
+const char* enumFallbackName() noexcept {
+	return metatableNameFor<E>() + MetatableNamePrefix.size();
+}
 
 // Marker trait: detects whether <luacpp/Metatable.hpp> is included at the
 // point where Stack<T*> is instantiated for a class type. The primary
@@ -42,6 +50,9 @@ struct Stack {
 			Basics::pushNumber(state, value);
 		} else if constexpr (std::is_integral_v<T>) {
 			Basics::pushInteger(state, value);
+		} else if constexpr (std::is_enum_v<T>) {
+			Basics::pushInteger(state, static_cast<int64_t>(
+				static_cast<std::underlying_type_t<T>>(value)));
 		} else if constexpr (std::is_same_v<T, const char*>) {
 			Basics::pushString(state, value);
 		} else if constexpr (std::is_same_v<T, std::string_view>) {
@@ -88,6 +99,12 @@ struct Stack {
 			return static_cast<T>(Basics::asNumber(state, index));
 		} else if constexpr (std::is_integral_v<T>) {
 			return static_cast<T>(Basics::asInteger(state, index));
+		} else if constexpr (std::is_enum_v<T>) {
+			// An integer, and one of the bound values if the enum is bound
+			// with value checking (Bind::enumeration); raises otherwise.
+			return static_cast<T>(static_cast<std::underlying_type_t<T>>(
+				detail::checkEnumValue(state, index, detail::typeKey<T>(),
+				                       detail::enumFallbackName<T>())));
 		} else {
 			static_assert(sizeof(T) != sizeof(T), "Unsupported type");
 		}
@@ -110,7 +127,13 @@ struct Stack {
 	 * raise a Lua error to the enclosing pcall.
 	 */
 	static std::optional<T> tryGet(lua_State* state, int index) {
-		if constexpr (std::is_pointer_v<T>) {
+		if constexpr (std::is_enum_v<T>) {
+			std::int64_t value = 0;
+			if (!detail::testEnumValue(state, index, detail::typeKey<T>(), value)) {
+				return std::nullopt;
+			}
+			return static_cast<T>(static_cast<std::underlying_type_t<T>>(value));
+		} else if constexpr (std::is_pointer_v<T>) {
 			using PointeeType = std::remove_pointer_t<T>;
 			if constexpr (std::is_class_v<PointeeType>) {
 				static_assert(detail::metatable_visible<PointeeType>::value,

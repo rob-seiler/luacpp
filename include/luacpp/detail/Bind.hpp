@@ -1,11 +1,20 @@
 #ifndef LUACPP_DETAIL_BIND_HPP
 #define LUACPP_DETAIL_BIND_HPP
 
+#include <initializer_list>
+#include <utility>
+
 struct lua_State;
 
 namespace Lua {
 
 class State;
+
+/// Value checking of a bound enum (Bind::enumeration).
+enum class EnumCheck {
+	Values, ///< parameters/properties accept only the bound values
+	None,   ///< any integer passes (bit flags)
+};
 
 /**
  * @brief Helper class for binding C++ types to Lua via metatables
@@ -44,6 +53,25 @@ public:
 	 */
 	template <typename T, typename... Args>
 	static void sharedConstructor(State& state, const char* name);
+
+	/**
+	 * @brief Bind an enum: creates the global table @p name with one integer
+	 *        field per value, and (with EnumCheck::Values, the default) makes
+	 *        E parameters/properties accept only these values.
+	 *
+	 * Enums travel as Lua integers. Reading a name that does not exist
+	 * (`Color.Rde`) raises, as does adding one. Use EnumCheck::None for bit
+	 * flags, whose combinations are not listed.
+	 *
+	 * @code
+	 * Bind::enumeration<Color>(lua, "Color", {{"Red", Color::Red}, {"Green", Color::Green}});
+	 * // Lua: paint(Color.Red)
+	 * @endcode
+	 */
+	template <typename E>
+	static void enumeration(State& state, const char* name,
+	                        std::initializer_list<std::pair<const char*, E>> values,
+	                        EnumCheck check = EnumCheck::Values);
 
 	/**
 	 * @brief Bind a C++ member function as a Lua method on T's metatable

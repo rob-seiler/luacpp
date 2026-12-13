@@ -47,6 +47,15 @@ public:
 		Bind::sharedConstructor<T, Args...>(m_state, name);
 	}
 
+	/// Bind an enum as the global table @p name (one integer per value);
+	/// E parameters/properties then accept only these values unless
+	/// @p check is EnumCheck::None (bit flags).
+	template <typename E>
+	void enumeration(const char* name, std::initializer_list<std::pair<const char*, E>> values,
+	                 EnumCheck check = EnumCheck::Values) {
+		Bind::enumeration<E>(m_state, name, values, check);
+	}
+
 	/// Bind a C++ member function as a Lua method on T's metatable.
 	/// Prerequisite: Metatable<T>::registerMetatable(state) must have run.
 	template <typename T, auto Method>

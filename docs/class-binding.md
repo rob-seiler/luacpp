@@ -154,6 +154,43 @@ print(Vec.EPSILON)          -- 1e-06
 local v = Vec.fromAngle(0)  -- Vec(1, 0)
 ```
 
+## Enums
+
+Enums travel as Lua integers — as parameters, results, properties, `std::optional`
+contents and variables — with no binding required. A Lua value converts only if it
+is a number with an integer value (`2` or `2.0`, not `"2"` or `2.5`).
+
+`binding.enumeration` additionally creates a global table with the names and makes
+`E` accept only the listed values:
+
+```c++
+enum class Color { Red = 1, Green = 2, Blue = 4 };
+void paint(Color c);
+
+lua.binding.enumeration<Color>("Color", {
+    {"Red", Color::Red}, {"Green", Color::Green}, {"Blue", Color::Blue}});
+lua.binding.staticFunction<&paint>("Color", "paint");
+```
+
+```lua
+Color.paint(Color.Green)
+Color.paint(3)      -- error: bad argument #1 to 'paint' (invalid Color value 3)
+print(Color.Rde)    -- error: Color has no value 'Rde'
+for name, value in pairs(Color) do print(name, value) end
+```
+
+For bit flags, whose combinations are not in the list, pass `EnumCheck::None`:
+the names are created, any integer is accepted.
+
+```c++
+lua.binding.enumeration<Perm>("Perm", {{"Read", Perm::Read}, {"Write", Perm::Write}},
+                              Lua::EnumCheck::None);
+// Lua: open(path, Perm.Read | Perm.Write)
+```
+
+Without a binding, any integer converts (as `static_cast` would), and error
+messages use the C++ type name.
+
 ## Inheritance
 
 Declare each direct base with `binding.base<Derived, Base>()`. Both classes

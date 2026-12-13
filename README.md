@@ -63,7 +63,7 @@ A fresh `Lua::State` opens no standard libraries — scripts run in a sealed san
 
 - [Embedding C++ functions in Lua](docs/embedding-functions.md) — `registerNativeFunction`, upvalues, `registerMethod` for `std::function` callbacks and lambdas with capture.
 - [Reading and writing values](docs/values-and-tables.md) — `variables.read` / `variables.write`, homogeneous and generic table reads, nested tables via `variables.withTableDo`.
-- [Binding C++ classes to Lua](docs/class-binding.md) — `Metatable<T>` auto-detection of operators, `binding.constructor` / `binding.method` / `binding.property`, static fields, inheritance via `binding.base`, ownership semantics, cross-compiler-stable metatable names.
+- [Binding C++ classes to Lua](docs/class-binding.md) — `Metatable<T>` auto-detection of operators, `binding.constructor` / `binding.method` / `binding.property`, static fields, enums, inheritance via `binding.base`, ownership semantics, cross-compiler-stable metatable names.
 - [Error handling and tracebacks](docs/error-handling.md) — `LuaError`, logger/handler slots, `LuaMessage` parsing, opt-in stack tracebacks via `setTracebackEnabled` with per-frame access.
 - [Lua standard libraries](docs/lua-libraries.md) — Library bits, eager opening vs `require()`-based preloading, extending `package.path` / `package.cpath`.
 - [Loading C modules at runtime](docs/c-modules.md) — `LUACPP_ENABLE_CMODULE_LOADING`, POSIX vs Windows deployment, LuaRocks-compatible C-API contract.
@@ -87,7 +87,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - ~~**`std::reference_wrapper<T>`** as an explicit non-owning reference from free functions and `variables.write` (caller guarantees the lifetime).~~ ✅
 - **Synchronized bindings** — opt-in per-class locking of bound methods/properties, plus a Lua `<close>` guard (`local g <close> = obj:locked()`) for multi-step atomic access.
 - ~~**Read-only and computed properties.**~~ ✅
-- **Enum binding.**
+- ~~**Enum binding.**~~ ✅
 - ~~**`std::optional`, multi-return, and tuple support** in `Stack<T>` / `pushResult`.~~ ✅
 - **Integer / double subtype distinction** in `Stack<T>` and `Generic`.
 - ~~**Bitwise operator auto-detection** in `Metatable<T>` — `__band`/`__bor`/`__bxor`/`__bnot`/`__shl`/`__shr`.~~ ✅

@@ -50,6 +50,7 @@ using ::Lua::TypeMismatchException;
 // Class binding
 using ::Lua::Metatable;
 using ::Lua::Bind;
+using ::Lua::EnumCheck;
 
 // Stack interface
 using ::Lua::Stack;
