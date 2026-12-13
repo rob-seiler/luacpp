@@ -107,11 +107,11 @@ int invokeMethod(lua_State* lvm, std::index_sequence<I...>) {
 		// to the original object; std::forward<R> keeps that distinction:
 		// class references/pointers become reference userdata anchored to
 		// `self` (stack index 1), owned values are moved into new userdata.
+		// A tuple/pair result becomes multiple Lua return values.
 		R result = (self->*Method)(
 			ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
 				::extract(L, 2 + static_cast<int>(I))...);
-		pushResultAnchored(L, std::forward<R>(result), 1);
-		return 1;
+		return pushResultAnchored(L, std::forward<R>(result), 1);
 	}
 }
 
@@ -131,15 +131,15 @@ int propertyGetter(lua_State* lvm) {
 	State L(lvm);
 	T* self = checkUserData<T>(lvm, 1);
 
-	using CleanField = std::remove_cv_t<FieldType>;
-	if constexpr (Basics::getTypeFor<CleanField>() == Type::None) {
-		// Class-typed field: hand out a reference that anchors `self`, so
-		// `obj.pos.x = 5` writes through to obj and `obj` outlives `pos`.
-		pushReference<CleanField>(
-			L, const_cast<CleanField*>(std::addressof(self->*Field)), 1);
-	} else {
-		L.pushToStack(self->*Field);
-	}
+	static_assert(!is_tuple_like_v<FieldType>,
+	              "luacpp: std::tuple/std::pair members cannot be bound as a "
+	              "property (a property reads as exactly one Lua value)");
+
+	// The field is an lvalue of `self`: a bound-class field (or the value of
+	// an engaged std::optional field) becomes a reference anchored to `self`
+	// (stack index 1), so `obj.pos.x = 5` writes through to obj and `obj`
+	// outlives `pos`. Everything else is pushed by value.
+	pushResultAnchored(L, self->*Field, 1);
 	return 1;
 }
 
@@ -179,8 +179,7 @@ int invokeFreeFunction(lua_State* lvm, std::index_sequence<I...>) {
 	} else {
 		R result = Fn(ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
 		                  ::extract(L, 1 + static_cast<int>(I))...);
-		pushResult(L, std::forward<R>(result));
-		return 1;
+		return pushResult(L, std::forward<R>(result));
 	}
 }
 
@@ -232,6 +231,8 @@ void Bind::property(State& state, const char* name) {
 
 template <typename V>
 void Bind::staticField(State& state, const char* tableName, const char* fieldName, V value) {
+	static_assert(!detail::is_tuple_like_v<V>,
+	              "luacpp: a static field holds exactly one Lua value");
 	detail::pushResult(state, std::forward<V>(value));
 	detail::assignTopToTableField(state.getState(), tableName, fieldName);
 }

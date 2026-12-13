@@ -64,6 +64,37 @@ v.x = 10                -- property write
 print(v.x)              -- property read
 ```
 
+### Optional values, multiple returns and strings
+
+Parameters, return values and properties understand a few standard types
+besides numbers, booleans and bound classes:
+
+| C++ type | Lua side |
+|---|---|
+| `std::string`, `const std::string&`, `std::string_view`, `const char*` | string |
+| `std::optional<T>` | `T` or `nil`; as a parameter, a missing argument is `nullopt` too |
+| `std::tuple<...>` / `std::pair<A, B>` as a return type | multiple return values |
+
+```c++
+struct Inventory {
+    std::optional<int> slot;                       // property: number or nil
+    int count(const std::string& item, std::optional<int> minQty) const;
+    std::tuple<bool, std::string> take(int index);  // two return values
+};
+```
+
+```lua
+inv.slot = nil
+local n = inv:count("arrow")            -- minQty = nullopt
+local ok, item = inv:take(3)
+```
+
+An optional parameter that is present but has the wrong type still raises a
+Lua error. Tuple elements follow the same rules as single return values: a
+`Vec&` element of a method result is a reference to that `Vec`, a `Vec`
+element a copy. Tuples cannot nest, and a property or static field cannot be
+a tuple, since each holds exactly one Lua value.
+
 ## Static fields and free functions
 
 `binding.staticField` and `binding.staticFunction` attach values or free functions to the constructor table, so calls like `Vec.EPSILON` or `Vec.fromAngle(pi)` work as well:

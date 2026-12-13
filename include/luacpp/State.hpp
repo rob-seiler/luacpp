@@ -16,8 +16,11 @@
 #include "detail/StateVariables.hpp"
 #include "detail/StateBinding.hpp"
 #include "detail/StateDiagnostics.hpp"
+#include "detail/TypeTraits.hpp"
 
+#include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 #include <functional>
 #include <memory>
@@ -333,18 +336,25 @@ public:
 	}
 
 	/**
-	 * @brief Call a Lua function expecting a single return value. Returns
+	 * @brief Call a Lua function and read its return value(s) as T. Returns
 	 *        nullopt when the call failed (in which case the handler was
-	 *        also invoked) or when the returned value's type does not match T.
+	 *        also invoked) or when a returned value's type does not match.
+	 *
+	 * T may be a std::tuple or std::pair to read multiple return values:
+	 * `executeFunctionReturning<std::tuple<int, std::string>>("f")`. Missing
+	 * trailing values read as nil, so declare an element std::optional<U> to
+	 * accept "U or nothing"; a plain element requires the value to be present.
 	 */
 	template <typename T, typename... Args>
 	[[nodiscard]] std::optional<T> executeFunctionReturning(std::string_view name, Args... args) {
-		if (executeFunction<1>(name, args...) != LuaError::Status::Ok) {
+		if (executeFunction<detail::resultCount<T>()>(name, args...) != LuaError::Status::Ok) {
 			return std::nullopt;
 		}
 		return popTypedReturn<T>();
 	}
 
+	/// Array-argument variant of executeFunctionReturning. The return type
+	/// equals the argument element type; it may not be a tuple.
 	template <typename T>
 	[[nodiscard]] std::optional<T> executeFunctionWithArgsArrayReturning(std::string_view name, const T* args, size_t numArgs) {
 		if (executeFunctionWithArgsArray<1>(name, args, numArgs) != LuaError::Status::Ok) {
@@ -633,11 +643,34 @@ private:
 	// gate was broken for class pointers — every T* mapped to LightUserData
 	// while bound objects live as full userdata, so the optional was always
 	// nullopt for bound returns.
+	//
+	// Tuple/pair T: the call reserved one slot per element; each is read with
+	// its own Stack<E>::tryGet and all slots are popped regardless of outcome.
 	template <typename T>
 	std::optional<T> popTypedReturn() {
-		std::optional<T> result = Stack<T>::tryGet(m_state, -1);
-		popStack(1);
-		return result;
+		if constexpr (detail::is_tuple_like_v<T>) {
+			constexpr int count = detail::resultCount<T>();
+			std::optional<T> result = readTupleFromTop<T>(
+				std::make_index_sequence<static_cast<std::size_t>(count)>{});
+			popStack(count);
+			return result;
+		} else {
+			std::optional<T> result = Stack<T>::tryGet(m_state, -1);
+			popStack(1);
+			return result;
+		}
+	}
+
+	template <typename T, std::size_t... I>
+	std::optional<T> readTupleFromTop(std::index_sequence<I...>) {
+		constexpr int count = static_cast<int>(sizeof...(I));
+		// Element I sits at stack index -(count - I).
+		std::tuple<std::optional<std::tuple_element_t<I, T>>...> parts{
+			Stack<std::tuple_element_t<I, T>>::tryGet(m_state, static_cast<int>(I) - count)...};
+		if (!(std::get<I>(parts).has_value() && ...)) {
+			return std::nullopt;
+		}
+		return T(std::move(*std::get<I>(parts))...);
 	}
 
 	/**

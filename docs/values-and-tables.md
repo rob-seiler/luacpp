@@ -25,6 +25,49 @@ if (x) {
 
 For interacting with function arguments and upvalues inside a callback there are dedicated helpers — `getArgument<T>(index)` and `getUpValue<T>(index)`.
 
+## Optional values
+
+`std::optional<T>` maps to "a `T` or `nil`" everywhere a value crosses the
+boundary: `pushToStack` turns `nullopt` into `nil`, and
+`getArgument<std::optional<T>>` turns `nil` or a missing argument into
+`nullopt`.
+
+```c++
+state.registerNativeFunction("double", [](lua_State* lvm) -> int {
+    Lua::State L(lvm);
+    auto v = L.getArgument<std::optional<int>>(1);   // double() and double(nil) → nullopt
+    L.pushToStack(v ? std::optional<int>(*v * 2) : std::nullopt);
+    return 1;
+});
+```
+
+Reading an optional with `variables.read` nests two optionals: the outer one
+says whether the read matched, the inner one whether the value was `nil`.
+
+## Calling Lua functions: one or several return values
+
+`executeFunctionReturning<T>` calls a global Lua function and reads its
+result. With a `std::tuple` or `std::pair` it reads several return values:
+
+```lua
+function divmod(a, b) return a // b, a % b end
+function lookup(key) if key == "a" then return true, "alpha" end return false end
+```
+
+```c++
+auto r = state.executeFunctionReturning<std::pair<int, int>>("divmod", 17, 5);
+// r == std::pair{3, 2}
+
+auto hit = state.executeFunctionReturning<
+    std::tuple<bool, std::optional<std::string>>>("lookup", "b");
+// hit == std::tuple{false, std::nullopt}
+```
+
+The result is `nullopt` when the call fails or any element has the wrong
+type. Return values the function does not produce read as `nil`: a plain
+element then fails the whole read, a `std::optional` element becomes
+`nullopt`.
+
 ## Tables
 
 Tables come in several flavors depending on how much you know about their contents at compile time.
