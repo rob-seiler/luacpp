@@ -82,13 +82,13 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 
 ### v0.4.0 — Class binding expansion
 
-- **Inheritance / base classes** for bound types.
+- ~~**Inheritance / base classes** for bound types.~~ ✅
 - **Smart pointer ownership** — `unique_ptr<T>` / `shared_ptr<T>` / `weak_ptr<T>`.
-- **Read-only and computed properties.**
+- ~~**Read-only and computed properties.**~~ ✅
 - **Enum binding.**
-- **`std::optional`, multi-return, and tuple support** in `Stack<T>` / `pushResult`.
+- ~~**`std::optional`, multi-return, and tuple support** in `Stack<T>` / `pushResult`.~~ ✅
 - **Integer / double subtype distinction** in `Stack<T>` and `Generic`.
-- **Bitwise operator auto-detection** in `Metatable<T>` — `__band`/`__bor`/`__bxor`/`__bnot`/`__shl`/`__shr`.
+- ~~**Bitwise operator auto-detection** in `Metatable<T>` — `__band`/`__bor`/`__bxor`/`__bnot`/`__shl`/`__shr`.~~ ✅
 
 ### v0.5.0 — Coroutines
 
@@ -105,7 +105,6 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - **Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.
 - **Custom Lua allocator support.**
 - **Improved debug hooks.**
-- **Faster member access on bound classes** — methods-only fast path via `__index` rawget.
 - **Reflection-based auto-binding** (C++26, P2996).
 - **Sequence container binding** — `std::vector` / `std::array` as array-style tables.
 - **`std::variant` and `std::any` conversion.**

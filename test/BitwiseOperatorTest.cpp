@@ -1,0 +1,111 @@
+#include <gtest/gtest.h>
+
+#include <luacpp/State.hpp>
+#include <luacpp/Metatable.hpp>
+#include <luacpp/Bind.hpp>
+
+#include "TestSupport.hpp"
+
+#include <cstdint>
+#include <string>
+
+// Auto-detected bitwise metamethods (__band/__bor/__bxor/__shl/__shr/__bnot).
+
+namespace Lua {
+namespace {
+
+struct Flags {
+	std::uint32_t bits = 0;
+	Flags() = default;
+	explicit Flags(std::uint32_t b) : bits(b) {}
+	std::uint32_t get() const { return bits; }
+
+	Flags operator&(const Flags& o) const { return Flags(bits & o.bits); }
+	Flags operator|(const Flags& o) const { return Flags(bits | o.bits); }
+	Flags operator^(const Flags& o) const { return Flags(bits ^ o.bits); }
+	Flags operator~() const { return Flags(~bits); }
+	Flags operator<<(std::int64_t n) const { return Flags(bits << n); }
+	Flags operator>>(std::int64_t n) const { return Flags(bits >> n); }
+	// Mixed operands: Flags & integer, integer | Flags.
+	std::int64_t operator&(std::int64_t mask) const { return bits & mask; }
+	friend Flags operator|(std::int64_t lhs, const Flags& f) {
+		return Flags(static_cast<std::uint32_t>(lhs) | f.bits);
+	}
+};
+
+struct Plain { int v = 0; }; // no operators: no metamethods
+
+class BitwiseOperatorTest : public ::testing::Test {
+protected:
+	static void bind(State& lua) {
+		Metatable<Flags>::registerMetatable(lua);
+		lua.binding.constructor<Flags, std::uint32_t>("Flags");
+		lua.binding.method<Flags, &Flags::get>("get");
+	}
+	static void run(State& lua, const char* src) {
+		ASSERT_EQ(lua.loadAndExecuteScript(src), LuaError::Status::Ok) << src;
+	}
+};
+
+TEST_F(BitwiseOperatorTest, ClassOperandsDispatchToCppOperators) {
+	State lua(State::LibBase);
+	bind(lua);
+	run(lua, R"(
+		a, b = Flags(12), Flags(10)
+		band = (a & b):get()
+		bor  = (a | b):get()
+		bxor = (a ~ b):get()
+		bnot = (~a):get()
+		shl  = (a << 2):get()
+		shr  = (a >> 2):get()
+	)");
+	EXPECT_EQ(readVar<std::int64_t>(lua, "band"), 8);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "bor"), 14);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "bxor"), 6);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "bnot"), static_cast<std::uint32_t>(~12u));
+	EXPECT_EQ(readVar<std::int64_t>(lua, "shl"), 48);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "shr"), 3);
+}
+
+TEST_F(BitwiseOperatorTest, MixedIntegerOperands) {
+	State lua(State::LibBase);
+	bind(lua);
+	run(lua, R"(
+		a = Flags(12)
+		masked = a & 4            -- Flags & integer -> integer
+		widened = (1 | a):get()   -- integer | Flags -> Flags
+		fromFloat = a & 4.0       -- float with exact integer value converts
+	)");
+	EXPECT_EQ(readVar<std::int64_t>(lua, "masked"), 4);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "widened"), 13);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "fromFloat"), 4);
+}
+
+TEST_F(BitwiseOperatorTest, ErrorsForUnsupportedOperands) {
+	State lua(State::LibBase);
+	bind(lua);
+	run(lua, R"(
+		a = Flags(12)
+		ok1, e1 = pcall(function() return a & 1.5 end)
+		ok2, e2 = pcall(function() return 1 & a end)   -- no integer & Flags
+	)");
+	EXPECT_FALSE(readVar<bool>(lua, "ok1"));
+	EXPECT_NE(readVar<std::string>(lua, "e1").find("no integer representation"), std::string::npos);
+	EXPECT_FALSE(readVar<bool>(lua, "ok2"));
+	EXPECT_NE(readVar<std::string>(lua, "e2").find("operator&"), std::string::npos);
+}
+
+TEST_F(BitwiseOperatorTest, TypesWithoutOperatorsGetNoMetamethods) {
+	State lua(State::LibBase);
+	Metatable<Plain>::registerMetatable(lua);
+	lua.binding.constructor<Plain>("Plain");
+	run(lua, R"(
+		mt = getmetatable(Plain())
+		none = mt.__band == nil and mt.__bor == nil and mt.__bxor == nil
+		   and mt.__shl == nil and mt.__shr == nil and mt.__bnot == nil
+	)");
+	EXPECT_TRUE(readVar<bool>(lua, "none"));
+}
+
+} // namespace
+} // namespace Lua

@@ -56,21 +56,41 @@ public:
 	static void method(State& state, const char* name);
 
 	/**
-	 * @brief Bind a C++ data member as a Lua property on T's metatable
+	 * @brief Bind a Lua property on T's metatable
 	 *
-	 * Field is exposed as a read/write property: `v.name` reads it, `v.name = x`
-	 * writes it. Uses __index/__newindex dispatchers; Lua errors on assignment to
-	 * unknown properties.
+	 * Either a data member or a computed property:
+	 *   - `property<T, &T::field>`: `v.name` reads the field, `v.name = x`
+	 *     writes it. A `const` field is bound read-only automatically.
+	 *   - `property<T, &T::getX, &T::setX>`: reads call `getX()` (no
+	 *     parameters), writes call `setX(value)` (one parameter).
+	 *   - `property<T, &T::getX>`: computed and read-only.
+	 *
+	 * Writing a read-only property raises "property 'name' is read-only";
+	 * writing an unknown key raises "attempt to set unknown property". See
+	 * readOnlyProperty to expose a writable field read-only.
 	 *
 	 * @throws std::runtime_error if T's metatable has not been registered.
 	 *
 	 * @code
 	 * Bind::property<Vec, &Vec::x>(lua, "x");
-	 * // Lua: print(v.x); v.x = 10
+	 * Bind::property<Vec, &Vec::length, &Vec::setLength>(lua, "len");
+	 * // Lua: print(v.x); v.x = 10; v.len = 1
 	 * @endcode
 	 */
-	template <typename T, auto Field>
+	template <typename T, auto Getter, auto Setter = nullptr>
 	static void property(State& state, const char* name);
+
+	/**
+	 * @brief Bind a read-only Lua property: a data member or a getter
+	 *        (member function without parameters). Writing it from Lua raises
+	 *        "property 'name' is read-only"; C++ can still change the field.
+	 *
+	 * @code
+	 * Bind::readOnlyProperty<Vec, &Vec::id>(lua, "id");
+	 * @endcode
+	 */
+	template <typename T, auto Getter>
+	static void readOnlyProperty(State& state, const char* name);
 
 	/**
 	 * @brief Declare Base as a base class of Derived.

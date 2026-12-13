@@ -1,6 +1,6 @@
 # Binding C++ classes to Lua
 
-luacpp can expose entire C++ classes to Lua as userdata with their own metatable. The `Metatable<T>` template inspects `T` at compile time and registers a default set of metamethods for whichever operators `T` actually provides — `+`, `-`, `*`, `/`, unary `-`, `==`, `<`, `<=`, a `toString()` method and (if `T` is not trivially destructible) a `__gc` handler that calls the destructor.
+luacpp can expose entire C++ classes to Lua as userdata with their own metatable. The `Metatable<T>` template inspects `T` at compile time and registers a default set of metamethods for whichever operators `T` actually provides — `+`, `-`, `*`, `/`, unary `-`, the bitwise operators `&`, `|`, `^` (Lua `~`), `~`, `<<`, `>>`, `==`, `<`, `<=`, a `toString()` method and (if `T` is not trivially destructible) a `__gc` handler that calls the destructor.
 
 ## Minimal binding
 
@@ -63,6 +63,43 @@ v2 = v:scaled(2)
 v.x = 10                -- property write
 print(v.x)              -- property read
 ```
+
+### Read-only and computed properties
+
+A `const` data member is bound read-only automatically. `readOnlyProperty`
+exposes a writable member read-only to scripts. A property can also be
+computed from a getter (no parameters) and an optional setter (one
+parameter); without a setter it is read-only:
+
+```c++
+struct Account {
+    const int id;
+    int balance;
+    int audits = 0;
+    int getBalance() const { return balance; }
+    void setBalance(int b) { balance = b; ++audits; }
+    int doubled() const { return balance * 2; }
+};
+
+lua.binding.property<Account, &Account::id>("id");                  // read-only (const)
+lua.binding.readOnlyProperty<Account, &Account::audits>("audits");  // read-only
+lua.binding.property<Account, &Account::getBalance, &Account::setBalance>("balance");
+lua.binding.property<Account, &Account::doubled>("doubled");        // computed, read-only
+```
+
+Writing a read-only property raises `property 'id' is read-only`; writing an
+unknown key raises `attempt to set unknown property`. A getter returning a
+class reference aliases like a class-typed field (see
+[Ownership and references](#ownership-and-references)).
+
+### Bitwise operators
+
+`&`, `|`, `^`, `~` (unary), `<<` and `>>` are registered as `__band`, `__bor`,
+`__bxor`, `__bnot`, `__shl` and `__shr` when `T` provides them. A Lua number
+operand is passed as `int64_t`; a float with an exact integer value converts,
+any other float raises `number has no integer representation`. As with the
+arithmetic operators, `T op int64_t` and `int64_t op T` are dispatched only if
+that C++ expression exists.
 
 ### Optional values, multiple returns and strings
 
