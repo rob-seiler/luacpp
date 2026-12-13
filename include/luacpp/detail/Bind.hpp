@@ -32,6 +32,20 @@ public:
 	static void constructor(State& state, const char* name);
 
 	/**
+	 * @brief Like constructor, but `Name(args)` creates T with
+	 *        std::make_shared: the object is shared-owned, can be passed to
+	 *        C++ as std::shared_ptr<T> / std::weak_ptr<T>, and
+	 *        enable_shared_from_this works.
+	 *
+	 * @code
+	 * Bind::sharedConstructor<Enemy, std::string>(lua, "Enemy");
+	 * // Lua: e = Enemy("orc"); track(e)   -- void track(std::shared_ptr<Enemy>)
+	 * @endcode
+	 */
+	template <typename T, typename... Args>
+	static void sharedConstructor(State& state, const char* name);
+
+	/**
 	 * @brief Bind a C++ member function as a Lua method on T's metatable
 	 *
 	 * Method goes into the metatable's __index table, dispatched via Lua's

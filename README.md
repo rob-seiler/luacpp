@@ -83,7 +83,9 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 ### v0.4.0 — Class binding expansion
 
 - ~~**Inheritance / base classes** for bound types.~~ ✅
-- **Smart pointer ownership** — `unique_ptr<T>` / `shared_ptr<T>` / `weak_ptr<T>`.
+- ~~**Smart pointer ownership** — `unique_ptr<T>` / `shared_ptr<T>` / `weak_ptr<T>`.~~ ✅
+- **`std::reference_wrapper<T>`** as an explicit non-owning reference from free functions and `variables.write` (caller guarantees the lifetime).
+- **Synchronized bindings** — opt-in per-class locking of bound methods/properties, plus a Lua `<close>` guard (`local g <close> = obj:locked()`) for multi-step atomic access.
 - ~~**Read-only and computed properties.**~~ ✅
 - **Enum binding.**
 - ~~**`std::optional`, multi-return, and tuple support** in `Stack<T>` / `pushResult`.~~ ✅
@@ -94,6 +96,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 
 - **Coroutine creation / resume / yield** from C++.
 - **Yieldable native functions** via `lua_yieldk` continuations.
+- **Multi-threaded host access** — per-`State` lock guard and/or posting work to the thread that owns the VM.
 
 ### v0.6.0 — Lua values from C++
 

@@ -164,6 +164,13 @@ TEST(TypeNameTest, tostringUsesTheStableName) {
 	EXPECT_EQ(result->rfind("luacpp.", 0), 0u) << *result;
 }
 
+TEST(TypeNameTest, typeKeysAreDistinctPerType) {
+	// Guards against linker folding of identical constants (MSVC /OPT:ICF).
+	EXPECT_NE(detail::typeKey<LuaTypeNameTest::Widget>(), detail::typeKey<LuaTypeNameTest::Gadget>());
+	EXPECT_NE(detail::typeKey<LuaTypeNameTest::Box<int>>(), detail::typeKey<LuaTypeNameTest::Box<float>>());
+	EXPECT_EQ(detail::typeKey<LuaTypeNameTest::Widget>(), detail::typeKey<const LuaTypeNameTest::Widget>());
+}
+
 TEST(TypeNameTest, customMetatableNameWorksOnTypedPaths) {
 	State lua(State::LibBase);
 	Metatable<LuaTypeNameTest::Tagged>::registerMetatable(lua);

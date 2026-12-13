@@ -19,6 +19,7 @@
 #include "../Basics.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <type_traits>
 
 struct lua_State;
@@ -38,11 +39,13 @@ namespace detail {
 // specializations work unchanged, and each binary (host, plugin DLL) that
 // instantiates its own key simply fills its own entry. luaL_newmetatable never
 // replaces an existing metatable, so the keyed entry cannot go stale.
+// `value` is deliberately non-const: linkers may fold identical read-only
+// data (MSVC /OPT:ICF), which would give different types the same key.
 template <typename T>
-struct TypeKeyHolder { static constexpr char value = 0; };
+struct TypeKeyHolder { static inline char value = 0; };
 
 template <typename T>
-constexpr const void* typeKey() noexcept {
+const void* typeKey() noexcept {
 	return &TypeKeyHolder<std::remove_cv_t<T>>::value;
 }
 
@@ -146,6 +149,35 @@ T* checkUserDataAs(lua_State* state, int index, const char* metatableName) {
 // as its user value. Defined in src/UserDataRef.cpp.
 void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize,
                            const void* key, const char* metatableName, int anchorIndex);
+
+// ---------------------------------------------------------------------------
+// Shared ownership (std::shared_ptr / std::unique_ptr handed to Lua)
+// ---------------------------------------------------------------------------
+// A shared object is pushed as a reference userdata (layout above) whose
+// anchor is an internal "owner box": a small userdata holding a
+// std::shared_ptr<void> with its own __gc. So the class metatable needs no
+// extra __gc (custom Metatable specializations work unchanged), and the
+// original control block can be recovered for C++ (aliasing constructor).
+// Pushing the same object (same type, same address) again yields the same
+// Lua userdata while it is alive, so it works as a Lua table key.
+
+// Pushes @p object as a shared-owned reference of the class registered under
+// @p metatableName (looked up via @p key), keeping @p owner alive until Lua
+// collects it. Defined in src/UserDataRef.cpp.
+void pushSharedReference(lua_State* state, void* object, std::shared_ptr<void> owner,
+                         std::size_t blockSize, const void* key, const char* metatableName);
+
+// The owner of a shared-owned reference userdata at @p index; empty for
+// anything else (owned objects, plain references, non-userdata).
+std::shared_ptr<void> sharedOwnerAt(lua_State* state, int index);
+
+// Raises the Lua error for a bound function returning a shared_ptr that owns
+// nothing. Never returns. Defined in src/UserDataRef.cpp.
+[[noreturn]] void raiseNotOwning(lua_State* state);
+
+// Raises the argument error for a value that is a @p typeName but not shared-
+// owned. Never returns. Defined in src/UserDataRef.cpp.
+[[noreturn]] void raiseNotShared(lua_State* state, int index, const char* typeName);
 
 } // namespace detail
 } // namespace Lua

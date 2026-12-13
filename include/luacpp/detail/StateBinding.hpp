@@ -40,6 +40,13 @@ public:
 		Bind::constructor<T, Args...>(m_state, name);
 	}
 
+	/// Like constructor, but objects are created with std::make_shared and
+	/// can be passed to C++ as std::shared_ptr<T> / std::weak_ptr<T>.
+	template <typename T, typename... Args>
+	void sharedConstructor(const char* name) {
+		Bind::sharedConstructor<T, Args...>(m_state, name);
+	}
+
 	/// Bind a C++ member function as a Lua method on T's metatable.
 	/// Prerequisite: Metatable<T>::registerMetatable(state) must have run.
 	template <typename T, auto Method>

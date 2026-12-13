@@ -3,7 +3,11 @@
 
 #include <lua/lua.hpp>
 
+#include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <new>
+#include <utility>
 
 namespace Lua {
 namespace detail {
@@ -53,6 +57,57 @@ void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize
 }
 
 namespace {
+
+// --- Shared ownership ------------------------------------------------------
+
+struct OwnerBox {
+	std::shared_ptr<void> owner;
+};
+
+// Registry keys. Writable so the linker cannot fold them into one address.
+char kOwnerBoxKey = 0;     // metatable of owner boxes
+char kSharedCacheKey = 0;  // { [typeKey] = weak { [ptr] = userdata } }
+
+int ownerBoxGc(lua_State* L) {
+	static_cast<OwnerBox*>(lua_touserdata(L, 1))->~OwnerBox();
+	return 0;
+}
+
+// Pushes the owner-box metatable, creating it on first use.
+void pushOwnerBoxMetatable(lua_State* L) {
+	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kOwnerBoxKey) == LUA_TTABLE) return;
+	lua_pop(L, 1);
+	lua_createtable(L, 0, 3);
+	lua_pushcfunction(L, ownerBoxGc);
+	lua_setfield(L, -2, "__gc");
+	lua_pushliteral(L, "luacpp.owner");
+	lua_setfield(L, -2, "__name");
+	lua_pushboolean(L, 0);
+	lua_setfield(L, -2, "__metatable"); // not reachable/replaceable from Lua
+	lua_pushvalue(L, -1);
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &kOwnerBoxKey);
+}
+
+// Pushes the per-type identity cache (weak-valued { [ptr] = userdata }).
+void pushSharedCache(lua_State* L, const void* typeKey) {
+	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kSharedCacheKey) != LUA_TTABLE) {
+		lua_pop(L, 1);
+		lua_newtable(L);
+		lua_pushvalue(L, -1);
+		lua_rawsetp(L, LUA_REGISTRYINDEX, &kSharedCacheKey);
+	}
+	if (lua_rawgetp(L, -1, typeKey) != LUA_TTABLE) {
+		lua_pop(L, 1);
+		lua_newtable(L);
+		lua_createtable(L, 0, 1);
+		lua_pushliteral(L, "v");
+		lua_setfield(L, -2, "__mode");
+		lua_setmetatable(L, -2);
+		lua_pushvalue(L, -1);
+		lua_rawsetp(L, -3, typeKey);
+	}
+	lua_remove(L, -2); // outer cache
+}
 
 constexpr int kMaxPath = kMaxInheritanceDepth + 1;
 
@@ -160,6 +215,66 @@ void* castUserDataTo(lua_State* L, int index, const char* targetName,
 	}
 	lua_settop(L, mt - 1);
 	return search.ambiguous ? nullptr : search.found;
+}
+
+void pushSharedReference(lua_State* L, void* object, std::shared_ptr<void> owner,
+                         std::size_t blockSize, const void* key, const char* metatableName) {
+	luaL_checkstack(L, 6, "luacpp: pushSharedReference");
+	pushSharedCache(L, key);
+	const int cache = lua_gettop(L);
+	if (lua_rawgetp(L, cache, object) == LUA_TUSERDATA) {
+		lua_remove(L, cache); // the cached userdata stays
+		return;
+	}
+	lua_pop(L, 1);
+
+	// Metatable first: from the moment the box holds the owner it must carry
+	// its __gc, or a failing allocation would leak the owner. Until then a
+	// raised error unwinds `owner` as a normal C++ local.
+	pushOwnerBoxMetatable(L);
+	void* mem = lua_newuserdatauv(L, sizeof(OwnerBox), 0);
+	new (mem) OwnerBox{std::move(owner)};
+	lua_insert(L, -2);       // [cache, box, mt]
+	lua_setmetatable(L, -2); // no allocation
+	const int box = lua_gettop(L);
+
+	pushUserDataReference(L, object, blockSize, key, metatableName, box);
+	lua_pushvalue(L, -1);
+	lua_rawsetp(L, cache, object);
+	// [cache, box, ref] -> [ref]
+	lua_replace(L, cache);
+	lua_settop(L, cache);
+}
+
+std::shared_ptr<void> sharedOwnerAt(lua_State* L, int index) {
+	if (lua_type(L, index) != LUA_TUSERDATA) return {};
+	if (lua_getiuservalue(L, index, 1) != LUA_TUSERDATA || !lua_getmetatable(L, -1)) {
+		lua_pop(L, 1);
+		return {};
+	}
+	// Look up only: no box metatable means no shared object exists yet, and
+	// this path must not allocate (it backs non-raising reads).
+	lua_rawgetp(L, LUA_REGISTRYINDEX, &kOwnerBoxKey);
+	const bool isBox = lua_rawequal(L, -1, -2);
+	lua_pop(L, 2); // both metatables
+	std::shared_ptr<void> owner;
+	if (isBox) owner = static_cast<OwnerBox*>(lua_touserdata(L, -1))->owner;
+	lua_pop(L, 1); // the anchor
+	return owner;
+}
+
+void raiseNotOwning(lua_State* L) {
+	luaL_error(L, "std::shared_ptr result does not own its object (empty control "
+	              "block); return T& or T* instead");
+	std::abort();
+}
+
+void raiseNotShared(lua_State* L, int index, const char* typeName) {
+	luaL_argerror(L, index, lua_pushfstring(L,
+		"%s is not shared-owned (expected an object from std::shared_ptr, "
+		"std::unique_ptr or binding.sharedConstructor)", typeName));
+	// luaL_argerror never returns (lua_error throws / longjmps).
+	std::abort();
 }
 
 } // namespace detail

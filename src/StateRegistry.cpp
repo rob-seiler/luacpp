@@ -10,7 +10,9 @@ namespace {
 // Registry key: only its address matters (lua_rawgetp/rawsetp). Light
 // userdata keys cannot collide with anything a script or another library
 // stores under string or integer keys.
-const char kContextKey = 0;
+// Writable on purpose: the linker may fold identical read-only constants
+// (MSVC /OPT:ICF), which would give two registry keys the same address.
+char kContextKey = 0;
 
 // All threads of a VM share the registry, so the context is found from any
 // coroutine. The main thread is still needed once, at creation: it is the
