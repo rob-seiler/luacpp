@@ -84,7 +84,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 
 - ~~**Inheritance / base classes** for bound types.~~ ✅
 - ~~**Smart pointer ownership** — `unique_ptr<T>` / `shared_ptr<T>` / `weak_ptr<T>`.~~ ✅
-- **`std::reference_wrapper<T>`** as an explicit non-owning reference from free functions and `variables.write` (caller guarantees the lifetime).
+- ~~**`std::reference_wrapper<T>`** as an explicit non-owning reference from free functions and `variables.write` (caller guarantees the lifetime).~~ ✅
 - **Synchronized bindings** — opt-in per-class locking of bound methods/properties, plus a Lua `<close>` guard (`local g <close> = obj:locked()`) for multi-step atomic access.
 - ~~**Read-only and computed properties.**~~ ✅
 - **Enum binding.**

@@ -41,7 +41,7 @@ void* testUserDataKeyed(lua_State* state, int index, const void* key, const char
 void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize,
                            const void* key, const char* metatableName, int anchorIndex) {
 	// Resolve before pushing: a relative anchor index would shift.
-	const int anchor = lua_absindex(state, anchorIndex);
+	const int anchor = anchorIndex == kNoAnchor ? kNoAnchor : lua_absindex(state, anchorIndex);
 
 	void** slot = static_cast<void**>(lua_newuserdatauv(state, blockSize, 1));
 	*slot = object;
@@ -52,8 +52,10 @@ void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize
 		lua_pop(state, 1);
 	}
 
-	lua_pushvalue(state, anchor);
-	lua_setiuservalue(state, -2, 1);
+	if (anchor != kNoAnchor) {
+		lua_pushvalue(state, anchor);
+		lua_setiuservalue(state, -2, 1);
+	}
 }
 
 namespace {
@@ -265,7 +267,7 @@ std::shared_ptr<void> sharedOwnerAt(lua_State* L, int index) {
 
 void raiseNotOwning(lua_State* L) {
 	luaL_error(L, "std::shared_ptr result does not own its object (empty control "
-	              "block); return T& or T* instead");
+	              "block); return std::ref(object) for a non-owning reference");
 	std::abort();
 }
 

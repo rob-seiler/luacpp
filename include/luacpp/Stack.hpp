@@ -205,7 +205,8 @@ inline bool isNilOrNone(lua_State* state, int index) {
  * A shared_ptr must own its object: a non-null shared_ptr with an empty
  * control block (aliasing constructor with an empty owner) keeps nothing
  * alive and is rejected — push throws std::invalid_argument; a bound function
- * returning one raises a Lua error. Pass T& / T* instead. A shared_ptr with a
+ * returning one raises a Lua error. Use std::reference_wrapper (std::ref) for
+ * a non-owning reference. A shared_ptr with a
  * no-op deleter cannot be detected and carries no lifetime guarantee either.
  *
  * Only the reference count is thread-safe, not T itself, and a Lua state must
@@ -225,7 +226,7 @@ struct Stack<std::shared_ptr<T>> {
 		if (!ownsObject(value)) {
 			throw std::invalid_argument(
 				"luacpp: std::shared_ptr does not own its object (empty control "
-				"block); pass T& or T* instead");
+				"block); pass std::ref(object) for a non-owning reference");
 		}
 		std::shared_ptr<Class> object = std::const_pointer_cast<Class>(value);
 		Class* raw = object.get();
@@ -314,6 +315,52 @@ struct Stack<std::unique_ptr<T, D>> {
 	template <typename U = T>
 	static std::optional<std::unique_ptr<U, D>> tryGet(lua_State* state, int index) {
 		return get<U>(state, index);
+	}
+};
+
+/**
+ * @brief std::reference_wrapper<T> of a bound class T: an explicit
+ *        non-owning reference.
+ *
+ * push: Lua gets a reference to the object (writes go through to it) that
+ *       keeps nothing alive — the caller guarantees the object outlives every
+ *       Lua use. The way to hand a global or long-lived object to Lua by
+ *       reference from a free function or variables.write (a plain T& / T*
+ *       result of a free function is copied). From a bound method or property
+ *       the reference is additionally anchored to `self`, like T&.
+ * get:  any T (or derived) value; the wrapper refers to the Lua-side object.
+ *       Lua has no const: a reference_wrapper<const T> is writable from Lua.
+ */
+template <typename T>
+struct Stack<std::reference_wrapper<T>> {
+	using Class = std::remove_cv_t<T>;
+
+	static void push(lua_State* state, std::reference_wrapper<T> value) {
+		assertBound();
+		detail::pushUserDataReference(state, const_cast<Class*>(&value.get()),
+		                              detail::referenceBlockSize<Class>(), detail::typeKey<Class>(),
+		                              Metatable<Class>::metatableName(), detail::kNoAnchor);
+	}
+
+	static std::reference_wrapper<T> get(lua_State* state, int index) {
+		assertBound();
+		return std::ref(*static_cast<T*>(detail::checkUserDataAs<Class>(
+			state, index, Metatable<Class>::metatableName())));
+	}
+
+	static std::optional<std::reference_wrapper<T>> tryGet(lua_State* state, int index) {
+		assertBound();
+		Class* object = detail::testUserDataAs<Class>(state, index, Metatable<Class>::metatableName());
+		if (object == nullptr) return std::nullopt;
+		return std::ref(*static_cast<T*>(object));
+	}
+
+private:
+	static constexpr void assertBound() {
+		static_assert(detail::is_bound_class_v<Class>,
+		              "luacpp: std::reference_wrapper<T> needs a bound class T");
+		static_assert(detail::metatable_visible<Class>::value,
+		              "luacpp: std::reference_wrapper<T> requires <luacpp/Metatable.hpp>");
 	}
 };
 

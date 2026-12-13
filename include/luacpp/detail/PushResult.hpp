@@ -215,6 +215,11 @@ int pushResultAnchored(Ctx& state, R&& result, int anchorIndex) {
 				state.getState(), const_cast<Pointee*>(result), anchorIndex);
 		}
 		return 1;
+	} else if constexpr (is_reference_wrapper_v<Clean>) {
+		// Explicit reference from a method/property: anchored like T&.
+		using Pointee = std::remove_cv_t<typename Clean::type>;
+		pushReference<Pointee>(state.getState(), const_cast<Pointee*>(&result.get()), anchorIndex);
+		return 1;
 	} else if constexpr (std::is_lvalue_reference_v<R> && is_unique_ptr_v<Clean>) {
 		// A unique_ptr member (or a reference to one): ownership stays with
 		// `self`, Lua gets a reference to the pointee anchored to `self`.
