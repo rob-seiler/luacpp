@@ -59,6 +59,23 @@ struct Widget : Padding, Tagged {
 
 struct Unrelated { int v = 0; };
 
+// Own property vs. inherited method of the same name.
+struct Sized { int size() const { return 1; } };
+struct SizedBox : Sized { int boxSize = 42; };
+
+// Non-virtual diamond: two distinct A subobjects in D.
+struct DA { int a = 1; int getA() const { return a; } };
+struct DB1 : DA { int b1 = 2; };
+struct DB2 : DA { int b2 = 3; };
+struct DD : DB1, DB2 {};
+int readB1(const DB1& b) { return b.b1; }
+
+// Virtual diamond: one shared VA subobject.
+struct VA { int a = 5; int getA() const { return a; } };
+struct VB1 : virtual VA {};
+struct VB2 : virtual VA {};
+struct VD : VB1, VB2 {};
+
 struct Holder { Circle circle{2.0f}; };
 
 // A plain Shape* parameter rejects nil (raises); std::optional<Shape*> is the
@@ -244,6 +261,63 @@ TEST_F(InheritanceTest, DerivedObjectsAreDestroyedAsDerived) {
 		EXPECT_EQ(Shape::alive, 1);
 	}
 	EXPECT_EQ(Shape::alive, 0);
+}
+
+TEST_F(InheritanceTest, OwnPropertyBeatsInheritedMethodOfSameName) {
+	State lua(State::LibBase);
+	Metatable<Sized>::registerMetatable(lua);
+	Metatable<SizedBox>::registerMetatable(lua);
+	lua.binding.base<SizedBox, Sized>();
+	lua.binding.method<Sized, &Sized::size>("size");
+	lua.binding.property<SizedBox, &SizedBox::boxSize>("size");
+	lua.binding.constructor<SizedBox>("SizedBox");
+	run(lua, "b = SizedBox(); t = type(b.size); v = b.size; t2 = type(b.size)");
+	EXPECT_EQ(readVar<std::string>(lua, "t"), "number");
+	EXPECT_EQ(readVar<int>(lua, "v"), 42);
+	EXPECT_EQ(readVar<std::string>(lua, "t2"), "number");
+}
+
+TEST_F(InheritanceTest, NonVirtualDiamondIsRejectedAsAmbiguous) {
+	State lua(State::LibBase);
+	Metatable<DA>::registerMetatable(lua);
+	Metatable<DB1>::registerMetatable(lua);
+	Metatable<DB2>::registerMetatable(lua);
+	Metatable<DD>::registerMetatable(lua);
+	lua.binding.base<DB1, DA>();
+	lua.binding.base<DB2, DA>();
+	lua.binding.base<DD, DB1>();
+	lua.binding.base<DD, DB2>();
+	lua.binding.method<DA, &DA::getA>("getA");
+	lua.binding.constructor<DD>("DD");
+	lua.binding.staticFunction<&readB1>("DD", "readB1");
+	run(lua, R"(
+		d = DD()
+		ok, err = pcall(function() return d:getA() end)
+		viaB1 = DD.readB1(d)          -- unambiguous base still works
+	)");
+	EXPECT_FALSE(readVar<bool>(lua, "ok"));
+	EXPECT_NE(readVar<std::string>(lua, "err").find("ambiguous"), std::string::npos)
+		<< readVar<std::string>(lua, "err");
+	EXPECT_EQ(readVar<int>(lua, "viaB1"), 2);
+	EXPECT_EQ(lua.variables.read<DA*>("d"), std::nullopt) << "host read is ambiguous too";
+}
+
+TEST_F(InheritanceTest, VirtualDiamondIsAccepted) {
+	State lua(State::LibBase);
+	Metatable<VA>::registerMetatable(lua);
+	Metatable<VB1>::registerMetatable(lua);
+	Metatable<VB2>::registerMetatable(lua);
+	Metatable<VD>::registerMetatable(lua);
+	lua.binding.base<VB1, VA>();
+	lua.binding.base<VB2, VA>();
+	lua.binding.base<VD, VB1>();
+	lua.binding.base<VD, VB2>();
+	lua.binding.method<VA, &VA::getA>("getA");
+	lua.binding.constructor<VD>("VD");
+	run(lua, "v = VD(); a = v:getA()");
+	EXPECT_EQ(readVar<int>(lua, "a"), 5);
+	VD* vd = *lua.variables.read<VD*>("v");
+	EXPECT_EQ(lua.variables.read<VA*>("v"), std::optional<VA*>(static_cast<VA*>(vd)));
 }
 
 TEST_F(InheritanceTest, BaseRequiresRegisteredMetatables) {

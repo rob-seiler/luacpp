@@ -57,31 +57,38 @@ bool findMember(lua_State* L, int mtIdx, const char* sub, int keyIdx, int depth)
 	return findInBases(L, mtIdx, sub, keyIdx, depth);
 }
 
-// findMember for the value's own metatable: an own hit costs one rawget; a
-// hit found in a base is copied into the own sub-table, so the next lookup of
-// that key is an own hit.
-bool findMemberCached(lua_State* L, int mtIdx, const char* sub, int keyIdx) {
-	if (lua_getfield(L, mtIdx, sub) != LUA_TTABLE) {
+// Own sub-table only: one getfield + one rawget. Pushes the value on a hit.
+bool findOwn(lua_State* L, int mtIdx, const char* sub, int keyIdx) {
+	if (lua_getfield(L, mtIdx, sub) == LUA_TTABLE) {
+		lua_pushvalue(L, keyIdx);
+		if (lua_rawget(L, -2) != LUA_TNIL) {
+			lua_remove(L, -2);
+			return true;
+		}
 		lua_pop(L, 1);
-		return findInBases(L, mtIdx, sub, keyIdx, 0);
-	}
-	const int own = lua_gettop(L);
-	lua_pushvalue(L, keyIdx);
-	if (lua_rawget(L, own) != LUA_TNIL) {
-		lua_remove(L, own);
-		return true;
 	}
 	lua_pop(L, 1);
-	if (!findInBases(L, mtIdx, sub, keyIdx, 0)) {
-		lua_pop(L, 1); // own sub-table
-		return false;
+	return false;
+}
+
+// Bases only. A hit is copied into the own sub-table, so the next lookup of
+// that key is an own hit. Pushes the value on a hit.
+bool findInheritedCached(lua_State* L, int mtIdx, const char* sub, int keyIdx) {
+	if (!findInBases(L, mtIdx, sub, keyIdx, 0)) return false;
+	if (lua_getfield(L, mtIdx, sub) == LUA_TTABLE) {
+		lua_pushvalue(L, keyIdx);
+		lua_pushvalue(L, -3);
+		lua_rawset(L, -3);
 	}
-	// [own, value]
-	lua_pushvalue(L, keyIdx);
-	lua_pushvalue(L, -2);
-	lua_rawset(L, own);
-	lua_remove(L, own);
+	lua_pop(L, 1); // own sub-table (or non-table)
 	return true;
+}
+
+int callGetter(lua_State* L) {
+	// Stack: [self, key, ..., getter]
+	lua_pushvalue(L, 1);
+	lua_call(L, 1, 1);
+	return 1;
 }
 
 int propertyIndexDispatcher(lua_State* L) {
@@ -92,14 +99,13 @@ int propertyIndexDispatcher(lua_State* L) {
 	}
 	const int mt = lua_gettop(L);
 
-	if (findMemberCached(L, mt, "__methods", 2)) {
-		return 1;
-	}
-	if (findMemberCached(L, mt, "__getters", 2) && lua_isfunction(L, -1)) {
-		lua_pushvalue(L, 1);
-		lua_call(L, 1, 1);
-		return 1;
-	}
+	// All own members (methods, then properties) before anything inherited:
+	// a derived class's own property must not be hidden by a base method of
+	// the same name.
+	if (findOwn(L, mt, "__methods", 2)) return 1;
+	if (findOwn(L, mt, "__getters", 2)) return callGetter(L);
+	if (findInheritedCached(L, mt, "__methods", 2)) return 1;
+	if (findInheritedCached(L, mt, "__getters", 2)) return callGetter(L);
 
 	lua_pushnil(L);
 	return 1;
@@ -112,7 +118,7 @@ int propertyNewindexDispatcher(lua_State* L) {
 	}
 	const int mt = lua_gettop(L);
 
-	if (findMemberCached(L, mt, "__setters", 2) && lua_isfunction(L, -1)) {
+	if (findOwn(L, mt, "__setters", 2) || findInheritedCached(L, mt, "__setters", 2)) {
 		lua_pushvalue(L, 1);
 		lua_pushvalue(L, 3);
 		lua_call(L, 2, 0);

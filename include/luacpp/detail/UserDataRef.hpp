@@ -72,9 +72,12 @@ void* upcastErased(void* derived) noexcept {
 
 // Returns the value at @p index converted to the class registered under
 // @p targetName via declared base relationships, or nullptr if it is not a
-// userdata of a class derived from it. Never raises. Defined in
-// src/UserDataRef.cpp.
-void* castUserDataTo(lua_State* state, int index, const char* targetName);
+// userdata of a class derived from it. A conversion that reaches the target
+// through two different subobjects (non-virtual diamond) is ambiguous: it
+// yields nullptr, or raises a Lua argument error when @p raiseIfAmbiguous.
+// Defined in src/UserDataRef.cpp.
+void* castUserDataTo(lua_State* state, int index, const char* targetName,
+                     bool raiseIfAmbiguous);
 
 /// Non-raising typed access: exact type or a registered derived type.
 template <typename T>
@@ -82,15 +85,19 @@ T* testUserDataAs(lua_State* state, int index, const char* metatableName) {
 	if (void* block = Basics::testUserData(state, index, metatableName)) {
 		return resolveUserData<T>(state, index, block);
 	}
-	return static_cast<T*>(castUserDataTo(state, index, metatableName));
+	return static_cast<T*>(castUserDataTo(state, index, metatableName, false));
 }
 
 /// Raising typed access: like testUserDataAs, but a mismatch raises Lua's
-/// standard "bad argument (X expected, got Y)" error.
+/// standard "bad argument (X expected, got Y)" error, and an ambiguous base
+/// conversion raises a dedicated message.
 template <typename T>
 T* checkUserDataAs(lua_State* state, int index, const char* metatableName) {
-	if (T* obj = testUserDataAs<T>(state, index, metatableName)) {
-		return obj;
+	if (void* block = Basics::testUserData(state, index, metatableName)) {
+		return resolveUserData<T>(state, index, block);
+	}
+	if (void* obj = castUserDataTo(state, index, metatableName, true)) {
+		return static_cast<T*>(obj);
 	}
 	// Not a T and not derived from one: let luaL_checkudata raise its
 	// standard error message. It never returns here.
