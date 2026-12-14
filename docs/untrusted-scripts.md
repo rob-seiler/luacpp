@@ -1,0 +1,137 @@
+# Limits, policies and untrusted scripts
+
+Scripts written by users of your application — a plant operator, a modder,
+a customer — have to be stoppable, bounded in time and memory, and kept
+away from what the host does not want to expose. luacpp provides the
+building blocks: execution limits (`state.limits`), construction-time rules
+(`State::Policy`) and a custom allocator. None of them is a sandbox on its
+own; [the checklist below](#running-untrusted-scripts) shows how they fit
+together.
+
+## Execution limits
+
+```c++
+Lua::State lua(Lua::State::LibBase | Lua::State::LibString);
+
+lua.limits.setInstructionBudget(1'000'000); // per call, 0 = off
+lua.limits.setMemoryLimit(8 << 20);         // bytes, 0 = unlimited
+lua.limits.memoryUsed();
+
+// From a UI thread, a watchdog, ...:
+lua.limits.interrupt();
+```
+
+A call stopped by a limit fails like any other: the status is returned and
+the error goes to the logger and handler (see
+[error handling](error-handling.md)).
+
+| Limit | Status | Message |
+|---|---|---|
+| `interrupt()` | `Interrupted` | `script interrupted` |
+| instruction budget | `BudgetExceeded` | `instruction budget exceeded` |
+| memory limit | `MemoryError` | `not enough memory` |
+
+The limits apply to protected execution: `loadAndExecuteScript`,
+`executeScript`, `executeFunction` and everything a script calls from
+there, including bound C++ functions that call back into Lua. The budget
+and the interrupt flag are reset at the start of each outermost call.
+
+### Instruction budget
+
+The budget counts VM instructions of the outermost call, nested calls and
+coroutines included. It is checked every 1000 instructions (or fewer for a
+smaller budget), so a call may run up to one step past it. Once exceeded,
+the call keeps failing at the next instruction — a script cannot catch the
+error with `pcall` and carry on.
+
+### Memory limit
+
+luacpp counts every allocation of a `State` it created, including the
+buffers of long strings that Lua's own `collectgarbage("count")` leaves out.
+An allocation that would exceed the limit fails after an emergency garbage
+collection, and the call ends with `MemoryError`. The state stays usable.
+
+Host-side API calls (`variables.write`, bindings, ...) are counted but
+never refused: Lua cannot report a failed allocation outside a protected
+call except by aborting the process. Usage can therefore exceed the limit
+while the host works on the state; the next script call is limited again.
+
+### Interrupt
+
+`interrupt()` is the one member of `State` that may be called from another
+thread (the `State` must outlive the call). It stops the running call at
+its next Lua instruction — also inside `pcall` — with `Interrupted`. When no
+call is running it does nothing: the next call starts normally, so a "Stop"
+button pressed a moment too late does not cancel the next script.
+
+The interrupt reaches the main thread directly. A coroutine stuck in a loop
+without yielding is reached only if it was created while an instruction
+budget or a count hook was active (coroutines inherit the hook of the
+thread that created them) — set a budget when scripts use coroutines.
+Conversely, a coroutine keeps that hook for its whole life, also after the
+budget is switched off; it then costs a little time on every instruction.
+
+### Debug hooks
+
+Lua has a single hook per state. luacpp installs one internal hook that
+serves `diagnostics.registerDebugHook`, the instruction budget and the
+interrupt together, and removes it when none is needed — any active hook
+slows down every instruction. A user count hook keeps its interval.
+
+## Policies
+
+```c++
+Lua::State::Policy policy;
+policy.binaryChunks = false;          // text chunks only
+policy.restrictedBaseLibrary = true;  // no dofile/loadfile
+
+Lua::State lua(Lua::State::LibBase | Lua::State::LibString, policy);
+```
+
+The policy is fixed for the life of the state and also applies to
+libraries opened later with `openLibrary`. `preloadLibrary` leaves the base
+library out under either restriction, since `require("_G")` would open it
+without the policy.
+
+- **`binaryChunks = false`**: precompiled chunks are rejected with a
+  `SyntaxError` ("attempt to load a binary chunk"). Crafted bytecode can
+  crash the VM; Lua does not verify it. Covered are luacpp's loaders
+  (`loadAndExecuteScript`, `loadScript`, `Registry`) and the base library's
+  `load`, `loadfile` and `dofile`. Not covered: `require` (package
+  searchers) — do not open `LibPackage` for untrusted scripts.
+- **`restrictedBaseLibrary = true`**: `dofile` and `loadfile` (file access)
+  are removed, `load` accepts text chunks only. `print`, `pcall`, `pairs`,
+  `setmetatable`, ... stay.
+
+## Custom allocator
+
+```c++
+void* poolAlloc(void* ud, void* ptr, size_t osize, size_t nsize); // a lua_Alloc
+
+Lua::State lua(Lua::State::LibBase, &poolAlloc, &myPool);
+Lua::State lua(Lua::State::LibBase, &poolAlloc, &myPool, policy);
+```
+
+The allocator follows the [`lua_Alloc`](https://www.lua.org/manual/5.5/manual.html#lua_Alloc)
+contract; its user data must stay valid until the state is closed. The
+memory limit works on top of it. A state with a custom allocator gets the
+same panic handler and default warning output as one from `luaL_newstate`.
+
+## Running untrusted scripts
+
+A reasonable starting point:
+
+- **Libraries:** open only what scripts need. Never `LibDebug` (reaches
+  into everything), `LibIO`/`LibOS` (files, processes, exit) or
+  `LibPackage` (native modules, files). `LibString`, `LibTable`, `LibMath`,
+  `LibUTF8` and `LibCoroutine` are fine.
+- **Policy:** `binaryChunks = false`, `restrictedBaseLibrary = true`.
+- **Limits:** an instruction budget and a memory limit for every call, and
+  `interrupt()` wired to the host's stop button or watchdog.
+- **Bindings:** a script can call everything you bind. Bind a narrow API,
+  check arguments, and treat values coming from scripts as untrusted.
+- **Globals:** scripts share the state's globals. Give each script its own
+  environment table (`_ENV`) if scripts must not see or change each
+  other's globals.
+- **Errors:** messages and tracebacks show script source and names; decide
+  what reaches the user.

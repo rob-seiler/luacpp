@@ -40,6 +40,8 @@ using ::Lua::Registry;
 using ::Lua::Variables;
 using ::Lua::Binding;
 using ::Lua::Diagnostics;
+using ::Lua::Limits;
+using ::Lua::StatePolicy;
 
 // Value / type machinery
 using ::Lua::Generic;

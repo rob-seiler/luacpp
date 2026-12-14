@@ -1,6 +1,8 @@
 #include <Registry.hpp>
 #include <lua/lua.hpp>
 
+#include "Limits.hpp" // detail::chunkMode
+
 #include <cerrno>
 #include <cstring>
 #include <fstream>
@@ -88,7 +90,9 @@ bool Registry::copyContent(Registry& other) {
 }
 
 LuaError::Status Registry::loadString(lua_State* state, const char* src) {
-	return static_cast<LuaError::Status>(luaL_loadstring(state, src));
+	// luaL_loadstring plus the VM's StatePolicy load mode.
+	return static_cast<LuaError::Status>(
+		luaL_loadbufferx(state, src, std::strlen(src), src, detail::chunkMode(state)));
 }
 
 LuaError::Status Registry::loadFile(lua_State* state, const std::filesystem::path& path) {
@@ -134,7 +138,8 @@ LuaError::Status Registry::loadFile(lua_State* state, const std::filesystem::pat
 	}
 
 	return static_cast<LuaError::Status>(
-		luaL_loadbufferx(state, contents.data(), contents.size(), chunkname.c_str(), nullptr));
+		luaL_loadbufferx(state, contents.data(), contents.size(), chunkname.c_str(),
+		                 detail::chunkMode(state)));
 }
 
 bool Registry::isUserDefinedEntry(const Registry& registry) {
@@ -183,4 +188,4 @@ void Registry::copyEntry(lua_State* src, lua_State* dst) {
 	lua_rawset(dst, LUA_REGISTRYINDEX);
 }
 
-} // namespace Lua
+} // namespace Lua

@@ -33,6 +33,8 @@ const char* describe(LuaError::Status status) noexcept {
 		case LuaError::Status::FunctionNotFound:    return "FunctionNotFound";
 		case LuaError::Status::RegistryKeyNotFound: return "RegistryKeyNotFound";
 		case LuaError::Status::InvalidKey:          return "InvalidKey";
+		case LuaError::Status::Interrupted:         return "Interrupted";
+		case LuaError::Status::BudgetExceeded:      return "BudgetExceeded";
 	}
 	return "Unknown";
 }

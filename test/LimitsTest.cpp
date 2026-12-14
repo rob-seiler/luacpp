@@ -1,0 +1,289 @@
+#include <gtest/gtest.h>
+
+#include <luacpp/State.hpp>
+#include <luacpp/Bind.hpp>
+
+#include "TestSupport.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <string>
+#include <thread>
+
+// state.limits (instruction budget, memory limit, interrupt), StatePolicy
+// and the custom-allocator constructor.
+
+namespace Lua {
+namespace {
+
+using Status = LuaError::Status;
+
+std::string lastMessage(MemoryLogger& log) {
+	return log.entries().empty() ? std::string{} : log.entries().back().message.raw();
+}
+
+// ---- instruction budget ---------------------------------------------------
+
+TEST(LimitsTest, BudgetStopsAnEndlessLoop) {
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.limits.setInstructionBudget(10000);
+	EXPECT_EQ(lua.loadAndExecuteScript("while true do end"), Status::BudgetExceeded);
+	EXPECT_NE(lastMessage(log).find("instruction budget exceeded"), std::string::npos);
+	EXPECT_EQ(log.entries().back().status, Status::BudgetExceeded);
+}
+
+TEST(LimitsTest, BudgetCannotBeEscapedWithPcall) {
+	State lua(State::LibBase);
+	lua.limits.setInstructionBudget(10000);
+	EXPECT_EQ(lua.loadAndExecuteScript(R"(
+		while true do pcall(function() while true do end end) end
+	)"), Status::BudgetExceeded);
+}
+
+TEST(LimitsTest, BudgetIsPerOutermostCall) {
+	State lua(State::LibBase);
+	lua.limits.setInstructionBudget(50000);
+	// Each call alone fits; together they would not.
+	for (int i = 0; i < 5; ++i) {
+		EXPECT_EQ(lua.loadAndExecuteScript("for i = 1, 5000 do end"), Status::Ok);
+	}
+	lua.limits.setInstructionBudget(0);
+	EXPECT_EQ(lua.loadAndExecuteScript("for i = 1, 200000 do end"), Status::Ok);
+}
+
+TEST(LimitsTest, BudgetCoversCoroutines) {
+	State lua(State::LibBase | State::LibCoroutine);
+	lua.limits.setInstructionBudget(10000);
+	EXPECT_EQ(lua.loadAndExecuteScript(R"(
+		local co = coroutine.wrap(function() while true do end end)
+		co()
+	)"), Status::BudgetExceeded);
+}
+
+TEST(LimitsTest, BudgetCoexistsWithTheDebugHook) {
+	State lua(State::LibBase);
+	int lines = 0;
+	lua.diagnostics.registerDebugHook([&](State&, const DebugInfo&) { ++lines; }, MaskLine);
+	lua.limits.setInstructionBudget(10000);
+	EXPECT_EQ(lua.loadAndExecuteScript("x = 1\ny = 2\nz = 3"), Status::Ok);
+	EXPECT_EQ(lines, 3);
+	EXPECT_EQ(lua.loadAndExecuteScript("while true do end"), Status::BudgetExceeded);
+}
+
+TEST(LimitsTest, UserCountHookKeepsItsInterval) {
+	State lua(State::LibBase);
+	int counts = 0;
+	lua.diagnostics.registerDebugHook([&](State&, const DebugInfo&) { ++counts; }, MaskCount, 100);
+	lua.limits.setInstructionBudget(1'000'000); // step 1000, gcd with 100 = 100
+	ASSERT_EQ(lua.loadAndExecuteScript("for i = 1, 10000 do end"), Status::Ok);
+	const int withBudget = counts;
+	lua.limits.setInstructionBudget(0);
+	counts = 0;
+	ASSERT_EQ(lua.loadAndExecuteScript("for i = 1, 10000 do end"), Status::Ok);
+	EXPECT_GT(counts, 50);
+	EXPECT_EQ(withBudget, counts);
+}
+
+// ---- interrupt --------------------------------------------------------------
+
+TEST(LimitsTest, InterruptFromAnotherThread) {
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	// Interrupt only once the call runs: an interrupt before it would be
+	// discarded by design (and the loop below would never end).
+	static std::atomic<bool> running;
+	running = false;
+	lua.registerNativeFunction("started", [](lua_State*) -> int {
+		running = true;
+		return 0;
+	});
+	std::thread stopper([&] {
+		while (!running) std::this_thread::yield();
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		lua.limits.interrupt();
+	});
+	const Status rc = lua.loadAndExecuteScript(R"(
+		started()
+		while true do pcall(function() while true do end end) end
+	)");
+	stopper.join();
+	EXPECT_EQ(rc, Status::Interrupted);
+	EXPECT_NE(lastMessage(log).find("script interrupted"), std::string::npos);
+	// The next call runs normally.
+	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok);
+}
+
+TEST(LimitsTest, InterruptWithoutRunningCallDoesNotStopTheNextOne) {
+	State lua(State::LibBase);
+	lua.limits.interrupt();
+	EXPECT_EQ(lua.loadAndExecuteScript("for i = 1, 10000 do end x = 1"), Status::Ok);
+	EXPECT_EQ(readVar<int>(lua, "x"), 1);
+}
+
+int interruptSelf(State& lua) {
+	lua.limits.interrupt();
+	return 0;
+}
+
+TEST(LimitsTest, InterruptFromABoundFunction) {
+	State lua(State::LibBase);
+	lua.registerMethod("stop", [](State& s) { return interruptSelf(s); });
+	EXPECT_EQ(lua.loadAndExecuteScript("stop() while true do end"), Status::Interrupted);
+}
+
+// ---- memory limit -----------------------------------------------------------
+
+TEST(LimitsTest, MemoryLimitFailsTheScript) {
+	State lua(State::LibBase | State::LibString);
+	lua.limits.setMemoryLimit(lua.limits.memoryUsed() + 256 * 1024);
+	EXPECT_EQ(lua.loadAndExecuteScript(R"(
+		t = {}
+		for i = 1, 1e7 do t[i] = string.rep("x", 100) .. i end
+	)"), Status::MemoryError);
+	// The state stays usable; dropping the data frees memory again.
+	EXPECT_EQ(lua.loadAndExecuteScript("t = nil collectgarbage() x = 1"), Status::Ok);
+	EXPECT_LE(lua.limits.memoryUsed(), lua.limits.memoryLimit());
+}
+
+TEST(LimitsTest, MemoryLimitNeverRefusesTheHost) {
+	State lua(State::LibBase);
+	lua.limits.setMemoryLimit(1); // below current usage
+	const std::string big(100000, 'x');
+	lua.variables.write("big", big); // unprotected: must not abort
+	EXPECT_EQ(readVar<std::string>(lua, "big").size(), big.size());
+	EXPECT_GT(lua.limits.memoryUsed(), 100000u);
+	lua.limits.setMemoryLimit(0);
+	EXPECT_EQ(lua.loadAndExecuteScript("x = #big"), Status::Ok);
+}
+
+TEST(LimitsTest, MemoryUsedTracksAllocations) {
+	State lua(State::LibBase | State::LibString);
+	const std::size_t before = lua.limits.memoryUsed();
+	ASSERT_EQ(lua.loadAndExecuteScript("s = string.rep('x', 1000000)"), Status::Ok);
+	EXPECT_GT(lua.limits.memoryUsed(), before + 1000000);
+}
+
+// ---- custom allocator -------------------------------------------------------
+
+struct CountingAllocator {
+	std::size_t calls = 0;
+	std::size_t live = 0;
+	static void* alloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize) {
+		auto* self = static_cast<CountingAllocator*>(ud);
+		++self->calls;
+		if (ptr != nullptr) self->live -= osize;
+		if (nsize == 0) {
+			std::free(ptr);
+			return nullptr;
+		}
+		void* result = std::realloc(ptr, nsize);
+		if (result != nullptr) self->live += nsize;
+		else if (ptr != nullptr) self->live += osize;
+		return result;
+	}
+};
+
+TEST(LimitsTest, CustomAllocator) {
+	CountingAllocator counter;
+	{
+		State lua(State::LibBase | State::LibString, &CountingAllocator::alloc, &counter);
+		ASSERT_EQ(lua.loadAndExecuteScript("s = string.rep('x', 10000)"), Status::Ok);
+		EXPECT_GT(counter.calls, 0u);
+		EXPECT_EQ(counter.live, lua.limits.memoryUsed());
+
+		// A memory limit wraps the custom allocator.
+		lua.limits.setMemoryLimit(lua.limits.memoryUsed() + 64 * 1024);
+		EXPECT_EQ(lua.loadAndExecuteScript("s2 = string.rep('x', 1000000)"), Status::MemoryError);
+		EXPECT_EQ(counter.live, lua.limits.memoryUsed());
+	}
+	EXPECT_EQ(counter.live, 0u); // everything freed through it at close
+}
+
+// ---- StatePolicy ------------------------------------------------------------
+
+// A binary chunk, produced by string.dump in a default state.
+std::string binaryChunk() {
+	State lua(State::LibBase | State::LibString);
+	EXPECT_EQ(lua.loadAndExecuteScript("b = string.dump(function() x = 42 end)"), Status::Ok);
+	return readVar<std::string>(lua, "b");
+}
+
+TEST(LimitsTest, BinaryChunksAllowedByDefault) {
+	State lua(State::LibBase);
+	lua.variables.write("b", binaryChunk());
+	EXPECT_EQ(lua.loadAndExecuteScript("load(b)() y = x"), Status::Ok);
+	EXPECT_EQ(readVar<int>(lua, "y"), 42);
+}
+
+TEST(LimitsTest, TextOnlyPolicy) {
+	State::Policy policy;
+	policy.binaryChunks = false;
+	State lua(State::LibBase, policy);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	const std::string chunk = binaryChunk();
+	lua.variables.write("b", chunk);
+
+	// Base library: load (also with an explicit "b" mode) and loadfile.
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		f1, e1 = load(b)
+		f2, e2 = load(b, "chunk", "b")
+		f3 = load("return 7")
+	)"), Status::Ok);
+	EXPECT_NE(readVar<std::string>(lua, "e1").find("binary"), std::string::npos);
+	EXPECT_NE(readVar<std::string>(lua, "e2").find("binary"), std::string::npos);
+	EXPECT_EQ(lua.loadAndExecuteScript("seven = f3()"), Status::Ok);
+	EXPECT_EQ(readVar<int>(lua, "seven"), 7);
+
+	// load keeps an explicit env (and its absence).
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		env = {}
+		load("v = 1", "c", "t", env)()
+		load("w = 2")()
+	)"), Status::Ok);
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(env.v == 1 and v == nil and w == 2)"), Status::Ok);
+
+	// luacpp's loaders.
+	EXPECT_EQ(lua.loadAndExecuteScript(chunk.c_str()), Status::SyntaxError);
+	EXPECT_NE(lastMessage(log).find("binary"), std::string::npos);
+	EXPECT_EQ(lua.loadScript("key", chunk.c_str()), Status::SyntaxError);
+
+	// loadfile/dofile stay, text only.
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(loadfile and dofile)"), Status::Ok);
+}
+
+TEST(LimitsTest, RestrictedBaseLibrary) {
+	State::Policy policy;
+	policy.restrictedBaseLibrary = true;
+	State lua(State::LibBase, policy);
+	lua.variables.write("b", binaryChunk());
+	EXPECT_EQ(lua.loadAndExecuteScript(R"(
+		assert(dofile == nil and loadfile == nil)
+		assert(load(b) == nil)
+		assert(load("return 1")() == 1)
+		assert(print and pcall)
+	)"), Status::Ok);
+}
+
+TEST(LimitsTest, RestrictivePolicyDoesNotPreloadTheBaseLibrary) {
+	State::Policy policy;
+	policy.restrictedBaseLibrary = true;
+	State lua(State::LibPackage, policy);
+	lua.preloadLibrary(State::LibBase | State::LibString);
+	EXPECT_EQ(lua.loadAndExecuteScript("require('_G')"), Status::RuntimeError);
+	EXPECT_EQ(lua.loadAndExecuteScript("s = require('string').rep('x', 2)"), Status::Ok);
+	EXPECT_EQ(lua.loadAndExecuteScript("noDofile = dofile == nil"), Status::Ok);
+	EXPECT_TRUE(readVar<bool>(lua, "noDofile"));
+}
+
+TEST(LimitsTest, PolicyAppliesToLaterOpenedBaseLibrary) {
+	State::Policy policy;
+	policy.restrictedBaseLibrary = true;
+	State lua(State::LibNone, policy);
+	lua.openLibrary(State::LibBase);
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(dofile == nil)"), Status::Ok);
+}
+
+} // namespace
+} // namespace Lua

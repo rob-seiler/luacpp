@@ -16,6 +16,7 @@
 #include "detail/StateVariables.hpp"
 #include "detail/StateBinding.hpp"
 #include "detail/StateDiagnostics.hpp"
+#include "detail/StateLimits.hpp"
 #include "detail/TypeTraits.hpp"
 
 #include <optional>
@@ -34,8 +35,13 @@
 #endif
 
 struct lua_State;
+struct lua_Debug;
 
 namespace Lua {
+
+namespace detail {
+void masterHook(lua_State* L, lua_Debug* ar); // src/Limits.cpp
+}
 
 constexpr uint32_t bit(uint32_t n) { return 1 << n; }
 
@@ -52,6 +58,11 @@ public:
 
 	typedef std::function<void(Table&)> TableFunction;
 	typedef uint32_t Library;
+
+	/// Construction-time rules (binary chunks, restricted base library).
+	using Policy = StatePolicy;
+	/// Signature of lua_Alloc, for the custom-allocator constructor.
+	using Allocator = void* (*)(void* ud, void* ptr, std::size_t osize, std::size_t nsize);
 
 	// Library bits intentionally match Lua 5.5's LUA_*K constants (lualib.h)
 	// so that the enum value can be passed directly to luaL_openselectedlibs.
@@ -101,7 +112,21 @@ public:
 		constexpr static const char* const Close = "__close"; ///< close operator (close())
 	};
 
-	State(Library libraries = LibNone);
+	/**
+	 * @brief Create a VM, open @p libraries and apply @p policy.
+	 *
+	 * The policy applies to libraries opened now and later (openLibrary).
+	 */
+	State(Library libraries = LibNone, const Policy& policy = {});
+
+	/**
+	 * @brief Create a VM that allocates through @p allocator (a lua_Alloc)
+	 *        with user data @p allocatorData, e.g. a fixed memory pool.
+	 *
+	 * @p allocatorData must stay valid until the VM is closed (the last
+	 * State for it is destroyed). A null @p allocator uses Lua's default.
+	 */
+	State(Library libraries, Allocator allocator, void* allocatorData, const Policy& policy = {});
 
 	/**
 	 * @brief Wrap an existing lua_State, joining its shared per-VM context
@@ -157,6 +182,9 @@ public:
 	 *
 	 * @note Requires LibPackage to be open (otherwise require() is not
 	 *       reachable from scripts).
+	 * @note With a restrictive Policy (binaryChunks false or
+	 *       restrictedBaseLibrary) LibBase is never preloaded: require("_G")
+	 *       would open it without the policy. Use openLibrary for it.
 	 */
 	void preloadLibrary(Library library);
 
@@ -585,6 +613,11 @@ public:
 	 */
 
 	/**
+	 * @brief Limits — instruction budget, memory limit, interrupt: reach via
+	 *        the @ref limits member. See detail/StateLimits.hpp.
+	 */
+
+	/**
 	 * @brief Diagnostics — error logger / handler, warning sink, debug hook.
 	 *
 	 * Reach via the @ref diagnostics member: `state.diagnostics.setLogger(...)`,
@@ -598,6 +631,11 @@ public:
 
 private:
 	friend class Diagnostics; // reaches m_context and installDebugHook
+	friend class Limits;      // reaches m_context
+	friend void detail::masterHook(lua_State*, lua_Debug*); // borrowed-view ctor for the debug hook
+
+	// Shared body of the VM-creating constructors.
+	void initOwned(Library libraries, const Policy& policy);
 	constexpr static const char* const HandleName = "StateHandle";
 	constexpr static const char* const GlobalScope = "_G";
 
@@ -714,6 +752,7 @@ public:
 	Variables   variables{m_state};
 	Binding     binding{*this};
 	Diagnostics diagnostics{*this};
+	Limits      limits{*this};
 };
 
 } // namespace Lua

@@ -1,6 +1,8 @@
 #include <detail/StateRegistry.hpp>
 #include <lua/lua.hpp>
 
+#include <cstdio>
+#include <cstring>
 #include <new>
 
 namespace Lua {
@@ -29,11 +31,64 @@ int storeContext(lua_State* state) {
 	lua_rawsetp(state, LUA_REGISTRYINDEX, &kContextKey);
 	return 0;
 }
+// luaL_newstate's panic handler and warning functions are static in
+// lauxlib.c; a VM made with lua_newstate (custom allocator) gets these
+// equivalents so it behaves the same.
+int panicHandler(lua_State* L) {
+	const char* msg = (lua_type(L, -1) == LUA_TSTRING) ? lua_tostring(L, -1)
+	                                                    : "error object is not a string";
+	std::fprintf(stderr, "PANIC: unprotected error in call to Lua API (%s)\n", msg);
+	std::fflush(stderr);
+	return 0; // back to Lua, which aborts
+}
+
+void warnOn(void* ud, const char* message, int tocont);
+void warnCont(void* ud, const char* message, int tocont);
+
+// "@on"/"@off" control messages; true if @p message was one.
+bool warnControl(lua_State* L, const char* message, int tocont) {
+	if (tocont || *message != '@') return false;
+	if (std::strcmp(message + 1, "off") == 0) {
+		lua_setwarnf(L, [](void* ud, const char* m, int c) {
+			warnControl(static_cast<lua_State*>(ud), m, c);
+		}, L);
+	} else if (std::strcmp(message + 1, "on") == 0) {
+		lua_setwarnf(L, warnOn, L);
+	}
+	return true;
+}
+
+void warnCont(void* ud, const char* message, int tocont) {
+	auto* L = static_cast<lua_State*>(ud);
+	std::fputs(message, stderr);
+	if (tocont) {
+		lua_setwarnf(L, warnCont, L);
+	} else {
+		std::fputs("\n", stderr);
+		std::fflush(stderr);
+		lua_setwarnf(L, warnOn, L);
+	}
+}
+
+void warnOn(void* ud, const char* message, int tocont) {
+	if (warnControl(static_cast<lua_State*>(ud), message, tocont)) return;
+	std::fputs("Lua warning: ", stderr);
+	warnCont(ud, message, tocont);
+}
 } // namespace
 
 lua_State* StateRegistry::newVM() {
 	lua_State* state = luaL_newstate();
 	if (!state) throw std::bad_alloc{};
+	return state;
+}
+
+lua_State* StateRegistry::newVM(void* (*alloc)(void*, void*, std::size_t, std::size_t), void* ud) {
+	if (alloc == nullptr) return newVM();
+	lua_State* state = lua_newstate(alloc, ud, luaL_makeseed(nullptr));
+	if (!state) throw std::bad_alloc{};
+	lua_atpanic(state, &panicHandler);
+	lua_setwarnf(state, &warnOn, state);
 	return state;
 }
 
