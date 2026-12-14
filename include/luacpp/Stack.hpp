@@ -7,6 +7,8 @@
 #include "detail/TypeTraits.hpp"
 #include "detail/UserDataRef.hpp"
 
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -28,6 +30,19 @@ namespace detail {
 template <typename E>
 const char* enumFallbackName() noexcept {
 	return metatableNameFor<E>() + MetatableNamePrefix.size();
+}
+
+// Values of E's underlying type, so a Lua integer never truncates silently
+// (300 into a uint8_t-based enum). 64-bit types take every Lua integer.
+template <typename E>
+constexpr EnumRange enumRange() noexcept {
+	using U = std::underlying_type_t<E>;
+	if constexpr (sizeof(U) >= sizeof(std::int64_t)) {
+		return {std::numeric_limits<std::int64_t>::min(), std::numeric_limits<std::int64_t>::max()};
+	} else {
+		return {static_cast<std::int64_t>(std::numeric_limits<U>::min()),
+		        static_cast<std::int64_t>(std::numeric_limits<U>::max())};
+	}
 }
 
 // Marker trait: detects whether <luacpp/Metatable.hpp> is included at the
@@ -104,7 +119,7 @@ struct Stack {
 			// with value checking (Bind::enumeration); raises otherwise.
 			return static_cast<T>(static_cast<std::underlying_type_t<T>>(
 				detail::checkEnumValue(state, index, detail::typeKey<T>(),
-				                       detail::enumFallbackName<T>())));
+				                       detail::enumFallbackName<T>(), detail::enumRange<T>())));
 		} else {
 			static_assert(sizeof(T) != sizeof(T), "Unsupported type");
 		}
@@ -129,7 +144,8 @@ struct Stack {
 	static std::optional<T> tryGet(lua_State* state, int index) {
 		if constexpr (std::is_enum_v<T>) {
 			std::int64_t value = 0;
-			if (!detail::testEnumValue(state, index, detail::typeKey<T>(), value)) {
+			if (!detail::testEnumValue(state, index, detail::typeKey<T>(),
+			                           detail::enumRange<T>(), value)) {
 				return std::nullopt;
 			}
 			return static_cast<T>(static_cast<std::underlying_type_t<T>>(value));

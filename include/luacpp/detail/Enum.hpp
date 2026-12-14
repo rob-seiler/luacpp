@@ -14,13 +14,21 @@ struct lua_State;
 namespace Lua {
 namespace detail {
 
+// Range of an enum's underlying type, as int64 (64-bit types: everything).
+struct EnumRange {
+	std::int64_t min;
+	std::int64_t max;
+};
+
 // Reads the integer at @p index for the enum identified by @p key. Raises a
 // Lua argument error naming @p fallbackName (or the bound Lua name) if the
-// value is not an integer or not one of the bound values.
-std::int64_t checkEnumValue(lua_State* state, int index, const void* key, const char* fallbackName);
+// value is not an integer, outside @p range, or not one of the bound values.
+std::int64_t checkEnumValue(lua_State* state, int index, const void* key,
+                            const char* fallbackName, EnumRange range);
 
 // Non-raising variant: false if the value does not convert.
-bool testEnumValue(lua_State* state, int index, const void* key, std::int64_t& out);
+bool testEnumValue(lua_State* state, int index, const void* key, EnumRange range,
+                   std::int64_t& out);
 
 // Records the bound values of an enum (see Bind::enumeration) and creates the
 // global table @p luaName with one field per name. With @p checked false only

@@ -66,11 +66,16 @@ int enumNoNewName(lua_State* L) {
 
 } // namespace
 
-std::int64_t checkEnumValue(lua_State* L, int index, const void* key, const char* fallbackName) {
+std::int64_t checkEnumValue(lua_State* L, int index, const void* key,
+                            const char* fallbackName, EnumRange range) {
 	lua_Integer value = 0;
 	if (!readInteger(L, index, value)) {
 		const char* name = pushEnumName(L, key, fallbackName);
 		luaL_typeerror(L, index, name);
+	}
+	if (value < range.min || value > range.max) {
+		const char* name = pushEnumName(L, key, fallbackName);
+		luaL_argerror(L, index, lua_pushfstring(L, "%I is out of range for %s", value, name));
 	}
 	if (!isAllowed(L, key, value)) {
 		const char* name = pushEnumName(L, key, fallbackName);
@@ -79,9 +84,13 @@ std::int64_t checkEnumValue(lua_State* L, int index, const void* key, const char
 	return value;
 }
 
-bool testEnumValue(lua_State* L, int index, const void* key, std::int64_t& out) {
+bool testEnumValue(lua_State* L, int index, const void* key, EnumRange range,
+                   std::int64_t& out) {
 	lua_Integer value = 0;
-	if (!readInteger(L, index, value) || !isAllowed(L, key, value)) return false;
+	if (!readInteger(L, index, value) || value < range.min || value > range.max ||
+	    !isAllowed(L, key, value)) {
+		return false;
+	}
 	out = value;
 	return true;
 }

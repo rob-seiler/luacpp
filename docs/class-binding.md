@@ -157,8 +157,10 @@ local v = Vec.fromAngle(0)  -- Vec(1, 0)
 ## Enums
 
 Enums travel as Lua integers — as parameters, results, properties, `std::optional`
-contents and variables — with no binding required. A Lua value converts only if it
-is a number with an integer value (`2` or `2.0`, not `"2"` or `2.5`).
+contents, variables and table reads — with no binding required. A Lua value
+converts only if it is a number with an integer value (`2` or `2.0`, not `"2"` or
+`2.5`) that fits the enum's underlying type (`257` into a `std::uint8_t`-based enum
+raises instead of truncating).
 
 `binding.enumeration` additionally creates a global table with the names and makes
 `E` accept only the listed values:

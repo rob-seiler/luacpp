@@ -135,5 +135,33 @@ TEST_F(EnumTest, VariablesReadAndWrite) {
 	EXPECT_EQ(lua.variables.read<Color>("str"), std::nullopt);
 }
 
+TEST_F(EnumTest, ValuesOutsideTheUnderlyingTypeAreRejected) {
+	State lua(State::LibBase);
+	bind(lua);
+	// Color is uint8_t-based: 257 must not truncate to 1 (Red).
+	EXPECT_NE(runError(lua, "Color.paint(257)").find("out of range"), std::string::npos);
+	EXPECT_NE(runError(lua, "Perm.bits(-1)").find("out of range"), std::string::npos);
+	run(lua, "big = 257");
+	EXPECT_EQ(lua.variables.read<Color>("big"), std::nullopt);
+}
+
+TEST_F(EnumTest, TableReadsCheckEnumValues) {
+	State lua(State::LibBase);
+	bind(lua);
+	run(lua, R"(
+		good = { a = Color.Red, b = Color.Blue }
+		mixed = { a = Color.Red, b = 3, c = 'x' }
+	)");
+	const auto good = lua.variables.readTable<std::string, Color>("good");
+	ASSERT_EQ(good.size(), 2u);
+	EXPECT_EQ(good.at("a"), Color::Red);
+	EXPECT_EQ(good.at("b"), Color::Blue);
+
+	EXPECT_THROW(((void)lua.variables.readTable<std::string, Color>("mixed")), TypeMismatchException);
+	const auto matching = lua.variables.readTableIfMatching<std::string, Color>("mixed");
+	ASSERT_EQ(matching.size(), 1u);
+	EXPECT_EQ(matching.at("a"), Color::Red);
+}
+
 } // namespace
 } // namespace Lua
