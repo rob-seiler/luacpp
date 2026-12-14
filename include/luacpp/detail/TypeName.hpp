@@ -14,10 +14,18 @@
 // Always-defined capability macro in the spirit of Config.hpp: 0 only on
 // exotic compilers, where the old typeid behavior is kept (per-compiler
 // stable) instead of hard-failing the C++17 baseline promise.
-#if defined(__clang__) || defined(__GNUC__) || defined(_MSC_VER)
-#	define LUACPP_HAS_STABLE_TYPENAME 1
-#else
-#	define LUACPP_HAS_STABLE_TYPENAME 0
+//
+// GCC < 9 does not allow __PRETTY_FUNCTION__ in constant expressions, so it
+// takes the typeid path too (metatable names are then GCC-specific, which
+// only matters when mixing compilers around one lua_State).
+#ifndef LUACPP_HAS_STABLE_TYPENAME
+#	if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 9
+#		define LUACPP_HAS_STABLE_TYPENAME 0
+#	elif defined(__clang__) || defined(__GNUC__) || defined(_MSC_VER)
+#		define LUACPP_HAS_STABLE_TYPENAME 1
+#	else
+#		define LUACPP_HAS_STABLE_TYPENAME 0
+#	endif
 #endif
 
 #include <array>
@@ -27,6 +35,10 @@
 #if !LUACPP_HAS_STABLE_TYPENAME
 #	include <string>
 #	include <typeinfo>
+#	if defined(__GNUC__) || defined(__clang__)
+#		include <cstdlib>
+#		include <cxxabi.h>
+#	endif
 #endif
 
 namespace Lua {
@@ -133,12 +145,35 @@ constexpr const char* metatableNameFor() noexcept {
 
 #else // !LUACPP_HAS_STABLE_TYPENAME
 
-// Exotic compiler: keep the old typeid behavior (stable per compiler, not
-// across compilers), prefixed the same way so observable behavior is uniform.
+// typeid name, made readable (it also appears in error messages): demangled
+// on GCC/Clang, MSVC's "struct "/"class "/"enum " prefix dropped. Stable per
+// compiler, not across compilers.
+inline std::string readableTypeName(const char* raw) {
+#if defined(__GNUC__) || defined(__clang__)
+	int status = 0;
+	char* demangled = abi::__cxa_demangle(raw, nullptr, nullptr, &status);
+	if (status == 0 && demangled != nullptr) {
+		std::string result(demangled);
+		std::free(demangled);
+		return result;
+	}
+#endif
+	std::string_view name(raw);
+	for (std::string_view prefix : {"class ", "struct ", "enum ", "union "}) {
+		if (name.substr(0, prefix.size()) == prefix) {
+			name.remove_prefix(prefix.size());
+			break;
+		}
+	}
+	return std::string(name);
+}
+
+// Compilers without a constexpr function signature (GCC < 9, exotic ones):
+// typeid-based, prefixed the same way so observable behavior is uniform.
 template <typename T>
 const char* metatableNameFor() {
 	static const std::string name =
-	    std::string(MetatableNamePrefix) + typeid(T).name();
+	    std::string(MetatableNamePrefix) + readableTypeName(typeid(T).name());
 	return name.c_str();
 }
 

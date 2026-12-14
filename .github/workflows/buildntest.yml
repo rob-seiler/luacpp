@@ -111,3 +111,32 @@ jobs:
     - name: Test
       working-directory: ${{ github.workspace }}/build
       run: ctest --build-config Release --output-on-failure
+
+  # C++17 baseline: GCC 8 (e.g. QNX 7.1 toolchains ship GCC 8.3). Its
+  # __PRETTY_FUNCTION__ is not constexpr (typeid metatable names) and
+  # std::filesystem needs stdc++fs. Debian buster's apt mirrors are archived,
+  # so CMake comes from the release tarball.
+  build_gcc8:
+    name: GCC 8 (C++17 baseline)
+    runs-on: ubuntu-latest
+    container: gcc:8
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: true
+
+    - name: Install CMake
+      run: |
+        curl -sSL https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-x86_64.tar.gz | tar -xz -C /opt
+        echo "/opt/cmake-3.28.6-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+    - name: Configure CMake
+      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -S .
+
+    - name: Build
+      run: cmake --build build -j 4
+
+    - name: Test
+      working-directory: build
+      run: ctest --output-on-failure

@@ -13,7 +13,7 @@ Well the answer is simple. I just wanted to. For me the best way to learn someth
 
 ### Prerequisites
 
-- A C++17 compiler
+- A C++17 compiler (tested: MSVC, Clang, GCC 8 and later; on GCC 8 metatable names are compiler-specific)
 - CMake 3.10 or later
 - The `googletest` submodule (optional — only needed if you want to build the unit tests)
 
