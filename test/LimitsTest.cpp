@@ -91,11 +91,21 @@ TEST(LimitsTest, UserCountHookKeepsItsInterval) {
 TEST(LimitsTest, InterruptFromAnotherThread) {
 	State lua(State::LibBase);
 	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	// Interrupt only once the call runs: an interrupt before it would be
+	// discarded by design (and the loop below would never end).
+	static std::atomic<bool> running;
+	running = false;
+	lua.registerNativeFunction("started", [](lua_State*) -> int {
+		running = true;
+		return 0;
+	});
 	std::thread stopper([&] {
-		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		while (!running) std::this_thread::yield();
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		lua.limits.interrupt();
 	});
 	const Status rc = lua.loadAndExecuteScript(R"(
+		started()
 		while true do pcall(function() while true do end end) end
 	)");
 	stopper.join();
@@ -254,6 +264,17 @@ TEST(LimitsTest, RestrictedBaseLibrary) {
 		assert(load("return 1")() == 1)
 		assert(print and pcall)
 	)"), Status::Ok);
+}
+
+TEST(LimitsTest, RestrictivePolicyDoesNotPreloadTheBaseLibrary) {
+	State::Policy policy;
+	policy.restrictedBaseLibrary = true;
+	State lua(State::LibPackage, policy);
+	lua.preloadLibrary(State::LibBase | State::LibString);
+	EXPECT_EQ(lua.loadAndExecuteScript("require('_G')"), Status::RuntimeError);
+	EXPECT_EQ(lua.loadAndExecuteScript("s = require('string').rep('x', 2)"), Status::Ok);
+	EXPECT_EQ(lua.loadAndExecuteScript("noDofile = dofile == nil"), Status::Ok);
+	EXPECT_TRUE(readVar<bool>(lua, "noDofile"));
 }
 
 TEST(LimitsTest, PolicyAppliesToLaterOpenedBaseLibrary) {

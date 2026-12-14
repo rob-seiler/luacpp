@@ -68,6 +68,8 @@ The interrupt reaches the main thread directly. A coroutine stuck in a loop
 without yielding is reached only if it was created while an instruction
 budget or a count hook was active (coroutines inherit the hook of the
 thread that created them) — set a budget when scripts use coroutines.
+Conversely, a coroutine keeps that hook for its whole life, also after the
+budget is switched off; it then costs a little time on every instruction.
 
 ### Debug hooks
 
@@ -87,7 +89,9 @@ Lua::State lua(Lua::State::LibBase | Lua::State::LibString, policy);
 ```
 
 The policy is fixed for the life of the state and also applies to
-libraries opened later with `openLibrary`.
+libraries opened later with `openLibrary`. `preloadLibrary` leaves the base
+library out under either restriction, since `require("_G")` would open it
+without the policy.
 
 - **`binaryChunks = false`**: precompiled chunks are rejected with a
   `SyntaxError` ("attempt to load a binary chunk"). Crafted bytecode can

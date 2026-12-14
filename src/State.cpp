@@ -251,6 +251,10 @@ void State::openLibrary(Library library) {
 }
 
 void State::preloadLibrary(Library library) {
+	// A preloaded base library would be opened by require("_G") without the
+	// policy (dofile, loadfile, binary load back), so a restrictive policy
+	// leaves it out.
+	if (m_context->restrictedBaseLibrary || !m_context->binaryChunks) library &= ~LibBase;
 	luaL_openselectedlibs(m_state, 0, static_cast<int>(library));
 }
 

@@ -45,7 +45,7 @@ inline bool takeHookDirty(StateContext* ctx) noexcept {
 // Interrupted / BudgetExceeded status. Inline: it is on every host->Lua call.
 class ProtectedCall {
 public:
-	ProtectedCall(StateContext* ctx, lua_State* thread) noexcept : m_ctx(ctx) {
+	ProtectedCall(StateContext* ctx, lua_State* thread) noexcept : m_ctx(ctx), m_thread(thread) {
 		if (ctx->protectedDepth++ == 0) {
 			ctx->interruptRequested.store(false, std::memory_order_relaxed);
 			ctx->abortReason = AbortNone;
@@ -70,8 +70,9 @@ public:
 		if (--m_ctx->protectedDepth == 0) {
 			m_ctx->abortReason = AbortNone;
 			m_ctx->interruptRequested.store(false, std::memory_order_relaxed);
-			// interrupt() switched the VM to a per-instruction hook: restore.
-			if (takeHookDirty(m_ctx)) applyHook(m_ctx);
+			// interrupt()/an abort switched to a per-instruction hook: restore
+			// (also on the calling thread, if it is a coroutine).
+			if (takeHookDirty(m_ctx)) applyHook(m_ctx, m_thread);
 		}
 		return rc;
 	}
@@ -81,6 +82,7 @@ public:
 
 private:
 	StateContext* m_ctx;
+	lua_State* m_thread;
 	bool m_finished = false;
 };
 

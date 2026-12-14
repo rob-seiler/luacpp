@@ -182,6 +182,9 @@ public:
 	 *
 	 * @note Requires LibPackage to be open (otherwise require() is not
 	 *       reachable from scripts).
+	 * @note With a restrictive Policy (binaryChunks false or
+	 *       restrictedBaseLibrary) LibBase is never preloaded: require("_G")
+	 *       would open it without the policy. Use openLibrary for it.
 	 */
 	void preloadLibrary(Library library);
 
