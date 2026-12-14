@@ -59,6 +59,19 @@ int enumUnknownName(lua_State* L) {
 	                  luaL_tolstring(L, 2, nullptr));
 }
 
+// __call of a bound enum table: Color(4) -> "Blue", nil for other values.
+// Upvalue: { [value] = name }.
+int enumNameOf(lua_State* L) {
+	// Stack: [enumTable, value]
+	lua_Integer value = 0;
+	if (!readInteger(L, 2, value)) {
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_rawgeti(L, lua_upvalueindex(1), value);
+	return 1;
+}
+
 int enumNoNewName(lua_State* L) {
 	return luaL_error(L, "cannot add '%s' to enum %s", luaL_tolstring(L, 2, nullptr),
 	                  lua_tostring(L, lua_upvalueindex(1)));
@@ -100,17 +113,25 @@ void registerEnum(lua_State* L, const void* key, const char* luaName,
                   bool checked) {
 	luaL_checkstack(L, 6, "luacpp: registerEnum");
 
+	// { [value] = name }: membership for value checking and the reverse
+	// lookup Color(4) -> "Blue". With aliases the first name wins.
+	lua_createtable(L, 0, static_cast<int>(count));
+	const int valueNames = lua_gettop(L);
+	for (std::size_t i = 0; i < count; ++i) {
+		if (lua_rawgeti(L, valueNames, values[i]) == LUA_TNIL) {
+			lua_pushstring(L, names[i]);
+			lua_rawseti(L, valueNames, values[i]);
+		}
+		lua_pop(L, 1);
+	}
+
 	// Registry entry (replaces an earlier binding of the same enum).
 	lua_createtable(L, 0, 3);
 	lua_pushstring(L, luaName);
 	lua_setfield(L, -2, "name");
 	lua_pushboolean(L, checked);
 	lua_setfield(L, -2, "checked");
-	lua_createtable(L, 0, static_cast<int>(count));
-	for (std::size_t i = 0; i < count; ++i) {
-		lua_pushstring(L, names[i]);
-		lua_rawseti(L, -2, values[i]);
-	}
+	lua_pushvalue(L, valueNames);
 	lua_setfield(L, -2, "values");
 	lua_rawsetp(L, LUA_REGISTRYINDEX, key);
 
@@ -120,7 +141,10 @@ void registerEnum(lua_State* L, const void* key, const char* luaName,
 		lua_pushinteger(L, values[i]);
 		lua_setfield(L, -2, names[i]);
 	}
-	lua_createtable(L, 0, 2);
+	lua_createtable(L, 0, 3);
+	lua_pushvalue(L, valueNames);
+	lua_pushcclosure(L, enumNameOf, 1);
+	lua_setfield(L, -2, "__call");
 	lua_pushstring(L, luaName);
 	lua_pushcclosure(L, enumUnknownName, 1);
 	lua_setfield(L, -2, "__index");
@@ -129,6 +153,7 @@ void registerEnum(lua_State* L, const void* key, const char* luaName,
 	lua_setfield(L, -2, "__newindex");
 	lua_setmetatable(L, -2);
 	lua_setglobal(L, luaName);
+	lua_pop(L, 1); // valueNames
 }
 
 } // namespace detail

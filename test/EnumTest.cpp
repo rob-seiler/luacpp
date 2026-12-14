@@ -88,6 +88,26 @@ TEST_F(EnumTest, UnknownNamesRaise) {
 	EXPECT_EQ(readVar<int>(lua, "n"), 3);
 }
 
+TEST_F(EnumTest, CallingTheTableMapsValuesToNames) {
+	State lua(State::LibBase);
+	bind(lua);
+	lua.binding.enumeration<Plain>("Plain", {{"A", PlainA}, {"Alias", PlainA}, {"B", PlainB}});
+	run(lua, R"(
+		blue = Color(Color.Blue)
+		viaFloat = Color(2.0)
+		unknown = Color(3) == nil
+		notNumber = Color('Red') == nil
+		alias = Plain(10)
+		combo = Perm(Perm.Read | Perm.Write) == nil
+	)");
+	EXPECT_EQ(readVar<std::string>(lua, "blue"), "Blue");
+	EXPECT_EQ(readVar<std::string>(lua, "viaFloat"), "Green");
+	EXPECT_TRUE(readVar<bool>(lua, "unknown"));
+	EXPECT_TRUE(readVar<bool>(lua, "notNumber"));
+	EXPECT_EQ(readVar<std::string>(lua, "alias"), "A");
+	EXPECT_TRUE(readVar<bool>(lua, "combo"));
+}
+
 TEST_F(EnumTest, UncheckedEnumAcceptsCombinations) {
 	State lua(State::LibBase);
 	bind(lua);

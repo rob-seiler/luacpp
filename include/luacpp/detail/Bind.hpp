@@ -60,8 +60,9 @@ public:
 	 *        E parameters/properties accept only these values.
 	 *
 	 * Enums travel as Lua integers. Reading a name that does not exist
-	 * (`Color.Rde`) raises, as does adding one. Use EnumCheck::None for bit
-	 * flags, whose combinations are not listed.
+	 * (`Color.Rde`) raises, as does adding one. Calling the table maps a value
+	 * back to its name (`Color(4)` -> "Blue", nil if unknown). Use
+	 * EnumCheck::None for bit flags, whose combinations are not listed.
 	 *
 	 * @code
 	 * Bind::enumeration<Color>(lua, "Color", {{"Red", Color::Red}, {"Green", Color::Green}});

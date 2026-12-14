@@ -178,8 +178,11 @@ lua.binding.staticFunction<&paint>("Color", "paint");
 Color.paint(Color.Green)
 Color.paint(3)      -- error: bad argument #1 to 'paint' (invalid Color value 3)
 print(Color.Rde)    -- error: Color has no value 'Rde'
+print(Color(4))     -- "Blue": value -> name, nil for unknown values
 for name, value in pairs(Color) do print(name, value) end
 ```
+
+With aliases (two names for one value) `Color(v)` returns the name bound first.
 
 For bit flags, whose combinations are not in the list, pass `EnumCheck::None`:
 the names are created, any integer is accepted.
