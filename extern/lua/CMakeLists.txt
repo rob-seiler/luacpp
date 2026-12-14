@@ -72,6 +72,9 @@ if(UNIX AND NOT APPLE)
 		PRIVATE
 		LUA_USE_LINUX
 	)
+	# LUA_USE_LINUX loads C modules with dlopen, which lives in libdl on
+	# glibc < 2.34 (e.g. Debian buster / GCC 8); empty where libc has it.
+	target_link_libraries(${PROJECT_NAME} PUBLIC ${CMAKE_DL_LIBS})
 elseif(CMAKE_SYSTEM_NAME STREQUAL "QNX")
 	target_compile_definitions(
 		${PROJECT_NAME}
