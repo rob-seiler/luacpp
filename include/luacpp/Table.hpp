@@ -5,6 +5,7 @@
 #include "Basics.hpp"
 #include "Generic.hpp"
 #include "Stack.hpp"
+#include "detail/CString.hpp"
 
 #include <string_view>
 #include <functional>
@@ -48,8 +49,8 @@ public:
 	}
 
 	template <typename T>
-	bool readValue(std::string_view key, T& value) {
-		getField(m_state, m_tableIndex, key.data());
+	bool readValue(const detail::CString& key, T& value) {
+		getField(m_state, m_tableIndex, key.get());
 		const bool retVal = matches<T>(-1);
 		if (retVal) {
 			value = Stack<T>::get(m_state, -1);
@@ -124,7 +125,7 @@ public:
 	 * \brief work on the nested table with the given name
 	 * This method pushes the table with the given name from the table which is currently on the stack onto the stack and calls the given function.
 	*/
-	void withTableDo(std::string_view tableName, std::function<void(Table&)> workOnTable);
+	void withTableDo(const detail::CString& tableName, std::function<void(Table&)> workOnTable);
 
 	/**
 	 * \brief assign a metatable to the table on top of the stack

@@ -228,10 +228,19 @@ void State::anchorOwned(void* ptr, void (*deleter)(void*)) {
 	// must stay in sync — if you add upvalues here, fix the index in the lambda.
 	lua_pushlightuserdata(m_state, reinterpret_cast<void*>(deleter));
 	lua_pushcclosure(m_state, [](lua_State* L) -> int {
+		// Only as a finalizer (a script can reach this closure through
+		// debug.getregistry and call it, or install it as another value's
+		// __gc): then the argument is the anchor whose metatable holds it, as
+		// long as it is a userdata of the anchor's size. Idempotent besides.
+		if (!detail::calledAsFinalizer(L) || lua_type(L, 1) != LUA_TUSERDATA ||
+		    lua_rawlen(L, 1) != sizeof(void*)) {
+			return 0;
+		}
 		void** s = static_cast<void**>(lua_touserdata(L, 1));
+		if (*s == nullptr) return 0;
 		auto del = reinterpret_cast<void(*)(void*)>(
 			lua_touserdata(L, lua_upvalueindex(1)));
-		del(*s);
+		del(std::exchange(*s, nullptr));
 		return 0;
 	}, 1);
 	lua_setfield(m_state, -2, "__gc");
@@ -391,8 +400,8 @@ int State::dispatchMethod(lua_State* state) {
 	return luaState->m_callbacks[index](*luaState);
 }
 
-bool State::loadFunction(const char* funcName) {
-	if (lua_getglobal(m_state, funcName) == LUA_TFUNCTION) {
+bool State::loadFunction(const detail::CString& funcName) {
+	if (lua_getglobal(m_state, funcName.get()) == LUA_TFUNCTION) {
 		return true; // function left on the stack for the caller to invoke
 	}
 	lua_pop(m_state, 1); // not a function — don't leak the pushed value

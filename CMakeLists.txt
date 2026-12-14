@@ -25,6 +25,52 @@ option(LUACPP_ENABLE_CMODULE_LOADING
 option(LUACPP_BUILD_MODULE
        "Build the C++20 named module 'luacpp' alongside the static library" OFF)
 
+# Quality gates, used by CI; all off by default so consumers building luacpp
+# as a subproject are not affected by new compiler warnings.
+option(LUACPP_WARNINGS_AS_ERRORS
+       "Treat compiler warnings in luacpp's own targets as errors" OFF)
+# AddressSanitizer + UndefinedBehaviorSanitizer for every target (Lua and
+# googletest included: a sanitizer only sees reliably what it instrumented).
+# UBSan findings abort instead of being printed and ignored.
+option(LUACPP_SANITIZE "Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC)" OFF)
+# Coverage instrumentation (GCC/Clang, --coverage) for gcovr reports.
+option(LUACPP_COVERAGE "Build with coverage instrumentation (GCC/Clang)" OFF)
+
+if(LUACPP_SANITIZE)
+	if(MSVC)
+		string(APPEND CMAKE_C_FLAGS " /fsanitize=address")
+		string(APPEND CMAKE_CXX_FLAGS " /fsanitize=address")
+	else()
+		set(LUACPP_SANITIZE_FLAGS
+			"-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer")
+		string(APPEND CMAKE_C_FLAGS " ${LUACPP_SANITIZE_FLAGS}")
+		string(APPEND CMAKE_CXX_FLAGS " ${LUACPP_SANITIZE_FLAGS}")
+		string(APPEND CMAKE_EXE_LINKER_FLAGS " ${LUACPP_SANITIZE_FLAGS}")
+		string(APPEND CMAKE_SHARED_LINKER_FLAGS " ${LUACPP_SANITIZE_FLAGS}")
+	endif()
+endif()
+
+if(LUACPP_COVERAGE)
+	if(MSVC)
+		message(FATAL_ERROR "LUACPP_COVERAGE needs GCC or Clang")
+	endif()
+	string(APPEND CMAKE_C_FLAGS " --coverage")
+	string(APPEND CMAKE_CXX_FLAGS " --coverage")
+	string(APPEND CMAKE_EXE_LINKER_FLAGS " --coverage")
+	string(APPEND CMAKE_SHARED_LINKER_FLAGS " --coverage")
+endif()
+
+# Warning-as-error switch for luacpp's own targets (not Lua, not googletest).
+function(luacpp_strict_warnings target)
+	if(LUACPP_WARNINGS_AS_ERRORS)
+		if(MSVC)
+			target_compile_options(${target} PRIVATE /WX)
+		else()
+			target_compile_options(${target} PRIVATE -Werror)
+		endif()
+	endif()
+endfunction()
+
 if(LUACPP_ENABLE_CMODULE_LOADING)
 	# Unify runtime artifacts in build/bin so that lua.dll, the test EXE
 	# and any plugin DLL land in the same directory — required on Windows
@@ -85,6 +131,7 @@ if(MSVC)
 else()
 	target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra)
 endif()
+luacpp_strict_warnings(${PROJECT_NAME})
 
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 	set(BUILD_GMOCK OFF)
@@ -110,6 +157,25 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 	# is plain C++17 header-based code.
 	list(FILTER TEST_SRC_FILES EXCLUDE REGEX "module_consumer\\.cpp$")
 	target_sources(${PROJECT_NAME}_test PRIVATE ${TEST_SRC_FILES})
+	luacpp_strict_warnings(${PROJECT_NAME}_test)
+
+	# Header self-containment: every public header must compile on its own
+	# (one generated TU per header, including nothing else first).
+	file(GLOB_RECURSE LUACPP_PUBLIC_HEADERS CONFIGURE_DEPENDS
+		RELATIVE ${PROJECT_SOURCE_DIR}/include
+		${PROJECT_SOURCE_DIR}/include/luacpp/*.hpp)
+	set(LUACPP_HEADER_CHECK_SOURCES)
+	foreach(header ${LUACPP_PUBLIC_HEADERS})
+		string(MAKE_C_IDENTIFIER ${header} header_id)
+		set(tu ${CMAKE_CURRENT_BINARY_DIR}/header_check/${header_id}.cpp)
+		file(WRITE ${tu}.in "#include <${header}>\n")
+		configure_file(${tu}.in ${tu} COPYONLY) # rewrites only on change
+		list(APPEND LUACPP_HEADER_CHECK_SOURCES ${tu})
+	endforeach()
+	add_library(${PROJECT_NAME}_header_check OBJECT ${LUACPP_HEADER_CHECK_SOURCES})
+	target_link_libraries(${PROJECT_NAME}_header_check PRIVATE ${PROJECT_NAME})
+	luacpp_strict_warnings(${PROJECT_NAME}_header_check)
+	add_dependencies(${PROJECT_NAME}_test ${PROJECT_NAME}_header_check)
 
 	target_link_libraries(
 		${PROJECT_NAME}_test

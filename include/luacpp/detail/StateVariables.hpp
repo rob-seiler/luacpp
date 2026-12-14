@@ -14,6 +14,8 @@
 #include <string>
 #include <string_view>
 
+#include "CString.hpp"
+
 struct lua_State;
 
 namespace Lua {
@@ -102,7 +104,7 @@ public:
 	}
 
 	/// Run @p workOnTable against the global table named @p tableName.
-	void withTableDo(std::string_view tableName, TableFunction workOnTable, bool createIfMissing);
+	void withTableDo(const detail::CString& tableName, TableFunction workOnTable, bool createIfMissing);
 
 	/// Run @p workOnTable against the table at stack index @p index.
 	void withTableDo(int index, TableFunction workOnTable);

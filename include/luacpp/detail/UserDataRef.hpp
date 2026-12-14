@@ -81,6 +81,17 @@ T* resolveUserData(lua_State* state, int index, void* block) noexcept {
 	return *static_cast<T**>(block);
 }
 
+// True if the running C function was invoked by Lua's garbage collector as a
+// finalizer (__gc), not called by a script. A script can reach every __gc
+// through getmetatable / debug.getmetatable and call it with any value, or
+// twice; finalizers that destroy something must check this first. Defined in
+// src/UserDataRef.cpp.
+bool calledAsFinalizer(lua_State* state) noexcept;
+
+// True if the value at @p index is a full userdata whose metatable is the one
+// registered under @p metatableName (luaL_testudata).
+bool hasMetatable(lua_State* state, int index, const char* metatableName) noexcept;
+
 // True if the userdata at @p index owns its T (owned layout).
 template <typename T>
 bool ownsObject(lua_State* state, int index) noexcept {

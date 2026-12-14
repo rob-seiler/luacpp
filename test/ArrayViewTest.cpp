@@ -138,13 +138,13 @@ TEST_F(ArrayViewTest, MetamethodsRejectMisuse) {
 		lenOther = pcall(mt.__len, {})
 		indexOther = pcall(mt.__index, 42, 1)
 		mt.__gc({})                -- another value: ignored
-		mt.__gc(c); mt.__gc(c)     -- destroys once
-		afterGc = pcall(function() return c[1] end)
+		mt.__gc(c); mt.__gc(c)     -- not the finalizer: ignored
+		afterGc = c[1]
 	)");
 	EXPECT_FALSE(readVar<bool>(lua, "lenOther"));
 	EXPECT_FALSE(readVar<bool>(lua, "indexOther"));
-	EXPECT_FALSE(readVar<bool>(lua, "afterGc")); // an error, not a read of a destroyed handle
-	run("c = nil collectgarbage() collectgarbage()"); // the real __gc: no second destruction
+	EXPECT_DOUBLE_EQ(readVar<double>(lua, "afterGc"), 1.0);
+	run("c = nil collectgarbage() collectgarbage()"); // the real __gc
 }
 
 TEST_F(ArrayViewTest, FloatWriteOutOfRange) {

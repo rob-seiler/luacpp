@@ -1,0 +1,60 @@
+# clang-tidy checks that currently have findings in src/ and include/luacpp/.
+# Their findings only go into the report; every other check enabled in
+# .clang-tidy fails the CI job (tools/clang_tidy_report.py). Remove a check
+# here once its findings are fixed. Count = findings at the time of adding.
+
+bugprone-exception-escape                                      # 2
+bugprone-move-forwarding-reference                             # 1
+bugprone-multi-level-implicit-pointer-conversion               # 1
+bugprone-signed-bitwise                                        # 25
+bugprone-suspicious-stringview-data-usage                      # 1
+bugprone-unchecked-optional-access                             # 1
+bugprone-unchecked-string-to-number-conversion                 # 3
+cert-err33-c                                                   # 6
+cert-err34-c                                                   # 3
+cert-oop54-cpp                                                 # 1
+clang-analyzer-core.NullDereference                            # 1
+cppcoreguidelines-avoid-c-arrays                               # 6
+cppcoreguidelines-avoid-const-or-ref-data-members              # 3
+cppcoreguidelines-avoid-non-const-global-variables             # 6
+cppcoreguidelines-explicit-constructor                         # 18
+cppcoreguidelines-init-variables                               # 3
+cppcoreguidelines-macro-usage                                  # 2
+cppcoreguidelines-missing-std-forward                          # 9
+cppcoreguidelines-non-private-member-variables-in-classes      # 10
+cppcoreguidelines-owning-memory                                # 8
+cppcoreguidelines-pro-bounds-array-to-pointer-decay            # 3
+cppcoreguidelines-pro-bounds-avoid-unchecked-container-access  # 3
+cppcoreguidelines-pro-bounds-constant-array-index              # 1
+cppcoreguidelines-pro-type-member-init                         # 1
+cppcoreguidelines-pro-type-reinterpret-cast                    # 10
+cppcoreguidelines-special-member-functions                     # 15
+cppcoreguidelines-use-default-member-init                      # 3
+cppcoreguidelines-use-enum-class                               # 1
+misc-const-correctness                                         # 42
+misc-explicit-constructor                                      # 18
+misc-no-recursion                                              # 7
+misc-redundant-expression                                      # 2
+misc-use-internal-linkage                                      # 5
+modernize-avoid-c-arrays                                       # 6
+modernize-concat-nested-namespaces                             # 13
+modernize-return-braced-init-list                              # 4
+modernize-type-traits                                          # 7
+modernize-use-auto                                             # 13
+modernize-use-default-member-init                              # 3
+modernize-use-equals-default                                   # 2
+modernize-use-using                                            # 4
+performance-enum-size                                          # 6
+performance-unnecessary-value-param                            # 20
+portability-avoid-pragma-once                                  # 1
+readability-avoid-return-with-void-value                       # 1
+readability-convert-member-functions-to-static                 # 1
+readability-else-after-return                                  # 1
+readability-function-cognitive-complexity                      # 1
+readability-inconsistent-declaration-parameter-name            # 16
+readability-math-missing-parentheses                           # 7
+readability-named-parameter                                    # 16
+readability-redundant-declaration                              # 1
+readability-simplify-boolean-expr                              # 1
+readability-trailing-comma                                     # 9
+readability-use-concise-preprocessor-directives                # 1
