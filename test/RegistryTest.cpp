@@ -12,6 +12,9 @@ public:
 	RegistryTest() : m_state(luaL_newstate()), m_registry(m_state) {
 		luaL_openlibs(m_state);
 	}
+	~RegistryTest() override { lua_close(m_state); }
+	RegistryTest(const RegistryTest&) = delete;
+	RegistryTest& operator=(const RegistryTest&) = delete;
 protected:
 	lua_State* m_state;
 	Registry m_registry;

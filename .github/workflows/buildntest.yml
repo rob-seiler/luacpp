@@ -228,6 +228,7 @@ jobs:
         gcovr --root . --object-directory build \
           --filter 'src/' --filter 'include/luacpp/' \
           --exclude-unreachable-branches --exclude-throw-branches \
+          --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
           --html-details coverage/index.html --cobertura coverage/coverage.xml \
           --markdown coverage/summary.md --markdown-summary coverage/summary-short.md \
           --print-summary
