@@ -69,6 +69,25 @@ public:
 	 * // Lua: paint(Color.Red)
 	 * @endcode
 	 */
+	/**
+	 * @brief Add a method @p name returning a lock guard for T's mutex
+	 *        (Lua::Synchronize<T>), for multi-step access from Lua:
+	 *
+	 * @code
+	 * Bind::lockGuard<Enemy>(lua, "locked");
+	 * // Lua:
+	 * // do
+	 * //   local g <close> = e:locked()
+	 * //   if e.hp > 0 then e.hp = e.hp - dmg end
+	 * // end                          -- unlocked here, also on error
+	 * @endcode
+	 *
+	 * The guard unlocks on __close (use `<close>`), on guard:unlock(), or as a
+	 * last resort when collected. guard:isLocked() reports its state.
+	 */
+	template <typename T>
+	static void lockGuard(State& state, const char* name);
+
 	template <typename E>
 	static void enumeration(State& state, const char* name,
 	                        std::initializer_list<std::pair<const char*, E>> values,

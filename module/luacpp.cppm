@@ -21,6 +21,7 @@ module;
 #include <luacpp/Stack.hpp>
 #include <luacpp/StackGuard.hpp>
 #include <luacpp/State.hpp>
+#include <luacpp/Synchronize.hpp>
 #include <luacpp/Table.hpp>
 #include <luacpp/Type.hpp>
 #include <luacpp/TypeMismatchException.hpp>
@@ -51,6 +52,7 @@ using ::Lua::TypeMismatchException;
 using ::Lua::Metatable;
 using ::Lua::Bind;
 using ::Lua::EnumCheck;
+using ::Lua::Synchronize;
 
 // Stack interface
 using ::Lua::Stack;

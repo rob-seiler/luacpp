@@ -175,6 +175,13 @@ void pushSharedReference(lua_State* state, void* object, std::shared_ptr<void> o
 // anything else (owned objects, plain references, non-userdata).
 std::shared_ptr<void> sharedOwnerAt(lua_State* state, int index);
 
+// Pushes a lock guard for @p object (see Bind::lockGuard): locks it with
+// @p lock now, unlocks with @p unlock on __close, guard:unlock() or __gc. The
+// guard anchors the value at @p anchorIndex so the object outlives the lock.
+// Defined in src/UserDataRef.cpp.
+void pushLockGuard(lua_State* state, void* object, void (*lock)(void*),
+                   void (*unlock)(void*), int anchorIndex);
+
 // Raises the Lua error for a bound function returning a shared_ptr that owns
 // nothing. Never returns. Defined in src/UserDataRef.cpp.
 [[noreturn]] void raiseNotOwning(lua_State* state);
