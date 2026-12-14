@@ -63,6 +63,12 @@ target_link_libraries(
 	lua
 )
 
+# GCC < 9.1 keeps std::filesystem in a separate library (Registry.cpp uses
+# std::filesystem::path, and so do consumers of loadFile).
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.1)
+	target_link_libraries(${PROJECT_NAME} PUBLIC stdc++fs)
+endif()
+
 if(MSVC)
 	target_compile_options(${PROJECT_NAME} PRIVATE /W4)
 	# MSVC's default /EHsc implies /EHc — the compiler assumes extern "C"

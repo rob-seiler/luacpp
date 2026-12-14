@@ -14,10 +14,18 @@
 // Always-defined capability macro in the spirit of Config.hpp: 0 only on
 // exotic compilers, where the old typeid behavior is kept (per-compiler
 // stable) instead of hard-failing the C++17 baseline promise.
-#if defined(__clang__) || defined(__GNUC__) || defined(_MSC_VER)
-#	define LUACPP_HAS_STABLE_TYPENAME 1
-#else
-#	define LUACPP_HAS_STABLE_TYPENAME 0
+//
+// GCC < 9 does not allow __PRETTY_FUNCTION__ in constant expressions, so it
+// takes the typeid path too (metatable names are then GCC-specific, which
+// only matters when mixing compilers around one lua_State).
+#ifndef LUACPP_HAS_STABLE_TYPENAME
+#	if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 9
+#		define LUACPP_HAS_STABLE_TYPENAME 0
+#	elif defined(__clang__) || defined(__GNUC__) || defined(_MSC_VER)
+#		define LUACPP_HAS_STABLE_TYPENAME 1
+#	else
+#		define LUACPP_HAS_STABLE_TYPENAME 0
+#	endif
 #endif
 
 #include <array>
