@@ -35,10 +35,22 @@ public:
 		return m_triggerMetaMethods ? getTable(m_state, m_tableIndex) : getTableRaw(m_state, m_tableIndex);
 	}
 
+	// True if the value at @p index converts to T without raising. Enums also
+	// need an integer value in range (and a bound value, if checked): a
+	// raising Stack<T>::get on the host side has no pcall to land in.
+	template <typename T>
+	bool matches(int index) {
+		if constexpr (std::is_enum_v<T>) {
+			return Stack<T>::tryGet(m_state, index).has_value();
+		} else {
+			return Basics::isOfType(m_state, Basics::getTypeFor<T>(), index);
+		}
+	}
+
 	template <typename T>
 	bool readValue(std::string_view key, T& value) {
-		Type valType = getField(m_state, m_tableIndex, key.data());
-		const bool retVal = Basics::getTypeFor<T>() == valType;
+		getField(m_state, m_tableIndex, key.data());
+		const bool retVal = matches<T>(-1);
 		if (retVal) {
 			value = Stack<T>::get(m_state, -1);
 		}
@@ -55,10 +67,10 @@ public:
 		Basics::pushNil(m_state);  // Push a nil key to start the iteration
 		while (getNext() != 0) {
 			try {
-				if (!Basics::isOfType(m_state, Basics::getTypeFor<Key>(), -2)) {
+				if (!matches<Key>(-2)) {
 					throw TypeMismatchException(Basics::getTypeFor<Key>(), Basics::getType(m_state, -2), "Key");
 				}
-				if (!Basics::isOfType(m_state, Basics::getTypeFor<Value>(), -1)) {
+				if (!matches<Value>(-1)) {
 					throw TypeMismatchException(Basics::getTypeFor<Value>(), Basics::getType(m_state, -1), "Value");
 				}
 
@@ -83,7 +95,7 @@ public:
 
 		Basics::pushNil(m_state);  // Push a nil key to start the iteration
 		while (getNext() != 0) {
-			if (!Basics::isOfType(m_state, Basics::getTypeFor<Key>(), -2) || !Basics::isOfType(m_state, Basics::getTypeFor<Value>(), -1)) {
+			if (!matches<Key>(-2) || !matches<Value>(-1)) {
 				Basics::popStack(m_state, 1);  // Pop the value, keep the key for the next iteration
 				continue;
 			}
