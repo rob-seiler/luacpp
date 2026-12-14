@@ -1,6 +1,7 @@
 #include <ArrayView.hpp>
 #include <lua/lua.hpp>
 
+#include <cmath>
 #include <cstdlib>
 #include <new>
 
@@ -12,7 +13,8 @@ namespace {
 // Lua side of an ArrayView: a weak handle to the C++ copies' shared state.
 struct ArrayViewBox {
 	std::weak_ptr<const ArrayViewSource> alive; // expires with the last C++ copy
-	const ArrayViewSource* source;              // valid while `alive` is not expired
+	const ArrayViewSource* source;              // valid while `alive` is not expired;
+	                                            // nullptr once __gc destroyed `alive`
 	bool writable;                              // ArrayView<T> with non-const T
 };
 
@@ -30,7 +32,7 @@ const ArrayViewBox& checkView(lua_State* L, int index) {
 	}
 	if (!ok) luaL_typeerror(L, index, "luacpp.arrayview");
 	const ArrayViewBox& view = *static_cast<ArrayViewBox*>(box);
-	if (view.alive.expired()) {
+	if (view.source == nullptr || view.alive.expired()) {
 		luaL_error(L, "array view used after its C++ ArrayView was destroyed");
 	}
 	// The C++ copies live on the VM's thread: none can go away while this runs.
@@ -70,15 +72,29 @@ int viewNewIndex(lua_State* L) {
 	return 0;
 }
 
+// Idempotent and type-checked: the metatable is hidden from scripts
+// (__metatable), but debug.getmetatable still reaches it.
 int viewGc(lua_State* L) {
-	static_cast<ArrayViewBox*>(lua_touserdata(L, 1))->~ArrayViewBox();
+	void* memory = lua_touserdata(L, 1);
+	bool ok = false;
+	if (memory != nullptr && lua_getmetatable(L, 1)) {
+		lua_rawgetp(L, LUA_REGISTRYINDEX, &kArrayViewKey);
+		ok = lua_rawequal(L, -1, -2);
+		lua_pop(L, 2);
+	}
+	if (!ok) return 0;
+	auto* box = static_cast<ArrayViewBox*>(memory);
+	if (box->source != nullptr) {
+		box->source = nullptr;
+		box->alive.~weak_ptr();
+	}
 	return 0;
 }
 
 void pushArrayViewMetatable(lua_State* L) {
 	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kArrayViewKey) == LUA_TTABLE) return;
 	lua_pop(L, 1);
-	lua_createtable(L, 0, 5);
+	lua_createtable(L, 0, 6);
 	lua_pushcfunction(L, viewIndex);
 	lua_setfield(L, -2, "__index");
 	lua_pushcfunction(L, viewLength);
@@ -89,6 +105,8 @@ void pushArrayViewMetatable(lua_State* L) {
 	lua_setfield(L, -2, "__gc");
 	lua_pushliteral(L, "luacpp.arrayview");
 	lua_setfield(L, -2, "__name");
+	lua_pushboolean(L, 0);
+	lua_setfield(L, -2, "__metatable"); // not reachable/replaceable from Lua
 	lua_pushvalue(L, -1);
 	lua_rawsetp(L, LUA_REGISTRYINDEX, &kArrayViewKey);
 }
@@ -106,9 +124,15 @@ bool arrayElementBoolean(lua_State* L, int valueIndex) {
 	return lua_toboolean(L, valueIndex) != 0;
 }
 
-double arrayElementNumber(lua_State* L, int valueIndex) {
+double arrayElementNumber(lua_State* L, int valueIndex, double max) {
 	if (lua_type(L, valueIndex) != LUA_TNUMBER) elementTypeError(L, valueIndex, "number");
-	return static_cast<double>(lua_tonumber(L, valueIndex));
+	const double value = static_cast<double>(lua_tonumber(L, valueIndex));
+	// A finite value outside the element type's range is undefined behaviour
+	// to convert (1e300 into a float); inf and nan convert fine.
+	if (std::isfinite(value) && std::fabs(value) > max) {
+		luaL_error(L, "array view element %f out of range", value);
+	}
+	return value;
 }
 
 std::int64_t arrayElementInteger(lua_State* L, int valueIndex, std::int64_t min, std::int64_t max) {

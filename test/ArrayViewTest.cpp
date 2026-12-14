@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -115,17 +116,45 @@ TEST_F(ArrayViewTest, EmptyView) {
 	EXPECT_EQ(readVar<int>(lua, "n"), 0);
 }
 
-TEST_F(ArrayViewTest, MetamethodsRejectOtherValues) {
+TEST_F(ArrayViewTest, MetatableIsHidden) {
 	const std::vector<double> curve{1.0};
 	ArrayView<const double> view(curve);
 	lua.variables.write("c", view);
 	run(R"(
-		local mt = getmetatable(c)
-		ok = pcall(mt.__len, {})
-		ok2 = pcall(mt.__index, 42, 1)
+		hidden = getmetatable(c) == false
+		replaced = pcall(setmetatable, c, {})
 	)");
-	EXPECT_FALSE(readVar<bool>(lua, "ok"));
-	EXPECT_FALSE(readVar<bool>(lua, "ok2"));
+	EXPECT_TRUE(readVar<bool>(lua, "hidden"));
+	EXPECT_FALSE(readVar<bool>(lua, "replaced"));
+}
+
+TEST_F(ArrayViewTest, MetamethodsRejectMisuse) {
+	lua.openLibrary(State::LibDebug); // reaches the hidden metatable
+	const std::vector<double> curve{1.0, 2.0};
+	ArrayView<const double> view(curve);
+	lua.variables.write("c", view);
+	run(R"(
+		local mt = debug.getmetatable(c)
+		lenOther = pcall(mt.__len, {})
+		indexOther = pcall(mt.__index, 42, 1)
+		mt.__gc({})                -- another value: ignored
+		mt.__gc(c); mt.__gc(c)     -- destroys once
+		afterGc = pcall(function() return c[1] end)
+	)");
+	EXPECT_FALSE(readVar<bool>(lua, "lenOther"));
+	EXPECT_FALSE(readVar<bool>(lua, "indexOther"));
+	EXPECT_FALSE(readVar<bool>(lua, "afterGc")); // an error, not a read of a destroyed handle
+	run("c = nil collectgarbage() collectgarbage()"); // the real __gc: no second destruction
+}
+
+TEST_F(ArrayViewTest, FloatWriteOutOfRange) {
+	run("function set(c, v) c[1] = v end");
+	float values[] = {0.0f};
+	EXPECT_EQ(lua.executeFunction("set", ArrayView<float>(values), 1e300), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("out of range"), std::string::npos);
+	EXPECT_EQ(lua.executeFunction("set", ArrayView<float>(values), 1.5), Status::Ok);
+	EXPECT_FLOAT_EQ(values[0], 1.5f);
+	EXPECT_EQ(lua.executeFunction("set", ArrayView<float>(values), std::numeric_limits<double>::infinity()), Status::Ok); // inf fits
 }
 
 // ---- const correctness ----------------------------------------------------

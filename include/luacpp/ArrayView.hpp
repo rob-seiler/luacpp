@@ -35,7 +35,7 @@ struct ArrayViewSource {
 void pushArrayView(lua_State* state, const std::shared_ptr<const ArrayViewSource>& source,
                    bool writable);
 bool arrayElementBoolean(lua_State* state, int valueIndex);
-double arrayElementNumber(lua_State* state, int valueIndex);
+double arrayElementNumber(lua_State* state, int valueIndex, double max);
 std::int64_t arrayElementInteger(lua_State* state, int valueIndex, std::int64_t min, std::int64_t max);
 
 template <typename E>
@@ -49,7 +49,11 @@ void storeArrayElement(lua_State* state, void* data, std::size_t index, int valu
 	if constexpr (std::is_same_v<E, bool>) {
 		element = arrayElementBoolean(state, valueIndex);
 	} else if constexpr (std::is_floating_point_v<E>) {
-		element = static_cast<E>(arrayElementNumber(state, valueIndex));
+		// long double: Lua numbers are doubles, every one fits.
+		constexpr double max = sizeof(E) < sizeof(double)
+			? static_cast<double>(std::numeric_limits<E>::max())
+			: std::numeric_limits<double>::max();
+		element = static_cast<E>(arrayElementNumber(state, valueIndex, max));
 	} else {
 		// Lua integers are 64-bit: a wider unsigned range is capped there.
 		constexpr std::int64_t min = std::is_signed_v<E>
