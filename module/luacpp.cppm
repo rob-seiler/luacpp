@@ -11,6 +11,7 @@
 
 module;
 
+#include <luacpp/ArrayView.hpp>
 #include <luacpp/Basics.hpp>
 #include <luacpp/Bind.hpp>
 #include <luacpp/Debug.hpp>
@@ -55,6 +56,7 @@ using ::Lua::Metatable;
 using ::Lua::Bind;
 using ::Lua::EnumCheck;
 using ::Lua::Synchronize;
+using ::Lua::ArrayView;
 
 // Stack interface
 using ::Lua::Stack;

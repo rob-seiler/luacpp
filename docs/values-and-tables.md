@@ -125,3 +125,43 @@ std::map<std::string, int> table = { { "a", 10 }, { "b", 20 } };
 Lua::State state;
 state.variables.writeTable("map", table);
 ```
+
+## Large buffers without copying: `ArrayView`
+
+Copying thousands of numbers into a Lua table for every call is expensive. A
+`Lua::ArrayView<T>` hands Lua a read-only view of a contiguous C++ buffer
+(`std::vector`, `std::array`, a C array, or pointer + size) instead:
+
+```c++
+#include <luacpp/ArrayView.hpp>
+
+std::vector<double> curve = measure();
+lua.executeFunction("analyze", Lua::ArrayView<double>(curve));
+```
+
+```lua
+function analyze(curve)
+    local sum = 0
+    for i, y in ipairs(curve) do sum = sum + y end
+    return sum / #curve
+end
+```
+
+- `v[i]` reads element `i` (1-based) straight from the buffer; outside
+  `1..#v` (and for non-number keys) it is `nil`, like a table.
+- `#v` is the element count; `ipairs(v)` works. `pairs` and the `table`
+  library do not — the view is a userdata, not a table.
+- Assigning `v[i] = x` raises an error: the view is read-only.
+- `T` is an arithmetic type (`double`, `float`, integers, `bool`); elements
+  are converted like any other pushed value.
+
+**Lifetime.** The view is valid while any C++ copy of the `ArrayView` exists.
+After that, every access from Lua raises an error ("array view used after its
+C++ ArrayView was destroyed") instead of reading freed memory — even if a
+script stored the view in a global. Passed as a temporary, as above, the view
+lives exactly as long as the call. A named `ArrayView`, or one kept as a
+member and returned by a bound method, stays valid as long as it lives. The
+buffer itself must outlive every C++ copy of the view, and the view must be
+destroyed on the thread that uses the `State`.
+
+Reading an `ArrayView` back from Lua is not supported.

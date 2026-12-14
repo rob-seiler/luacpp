@@ -1,0 +1,97 @@
+#include <ArrayView.hpp>
+#include <lua/lua.hpp>
+
+#include <new>
+
+namespace Lua {
+namespace detail {
+
+namespace {
+
+// Lua side of an ArrayView: a weak handle to the C++ copies' shared state.
+struct ArrayViewBox {
+	std::weak_ptr<const ArrayViewSource> alive; // expires with the last C++ copy
+	const ArrayViewSource* source;              // valid while `alive` is not expired
+};
+
+char kArrayViewKey = 0; // registry: metatable of array views
+
+// The view at @p index; raises for anything else (the metamethods can be
+// called with any value from Lua) and for a view whose C++ side is gone.
+const ArrayViewSource& checkView(lua_State* L, int index) {
+	void* box = lua_touserdata(L, index);
+	bool ok = false;
+	if (box != nullptr && lua_getmetatable(L, index)) {
+		lua_rawgetp(L, LUA_REGISTRYINDEX, &kArrayViewKey);
+		ok = lua_rawequal(L, -1, -2);
+		lua_pop(L, 2);
+	}
+	if (!ok) luaL_typeerror(L, index, "luacpp.arrayview");
+	const ArrayViewBox& view = *static_cast<ArrayViewBox*>(box);
+	if (view.alive.expired()) {
+		luaL_error(L, "array view used after its C++ ArrayView was destroyed");
+	}
+	// The C++ copies live on the VM's thread: none can go away while this runs.
+	return *view.source;
+}
+
+int viewIndex(lua_State* L) {
+	const ArrayViewSource& view = checkView(L, 1);
+	int isInteger = 0;
+	// Numbers only (2 and 2.0): a table gives nil for the string "2" too.
+	const lua_Integer i = lua_type(L, 2) == LUA_TNUMBER ? lua_tointegerx(L, 2, &isInteger) : 0;
+	if (isInteger && i >= 1 && static_cast<lua_Unsigned>(i) <= view.size) {
+		view.pushAt(L, view.data, static_cast<std::size_t>(i - 1));
+	} else {
+		lua_pushnil(L); // like a table: outside the range (and non-integer keys) is nil
+	}
+	return 1;
+}
+
+int viewLength(lua_State* L) {
+	lua_pushinteger(L, static_cast<lua_Integer>(checkView(L, 1).size));
+	return 1;
+}
+
+int viewNewIndex(lua_State* L) {
+	checkView(L, 1);
+	return luaL_error(L, "array view is read-only");
+}
+
+int viewGc(lua_State* L) {
+	static_cast<ArrayViewBox*>(lua_touserdata(L, 1))->~ArrayViewBox();
+	return 0;
+}
+
+void pushArrayViewMetatable(lua_State* L) {
+	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kArrayViewKey) == LUA_TTABLE) return;
+	lua_pop(L, 1);
+	lua_createtable(L, 0, 5);
+	lua_pushcfunction(L, viewIndex);
+	lua_setfield(L, -2, "__index");
+	lua_pushcfunction(L, viewLength);
+	lua_setfield(L, -2, "__len");
+	lua_pushcfunction(L, viewNewIndex);
+	lua_setfield(L, -2, "__newindex");
+	lua_pushcfunction(L, viewGc);
+	lua_setfield(L, -2, "__gc");
+	lua_pushliteral(L, "luacpp.arrayview");
+	lua_setfield(L, -2, "__name");
+	lua_pushvalue(L, -1);
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &kArrayViewKey);
+}
+
+} // namespace
+
+void pushArrayView(lua_State* L, const std::shared_ptr<const ArrayViewSource>& source) {
+	// Metatable first: a failure after the box is constructed would leave a
+	// weak_ptr without its __gc.
+	pushArrayViewMetatable(L);
+	void* memory = lua_newuserdatauv(L, sizeof(ArrayViewBox), 0);
+	new (memory) ArrayViewBox{source, source.get()}; // noexcept: a weak reference
+	lua_insert(L, -2);
+	lua_setmetatable(L, -2);
+}
+
+} // namespace detail
+} // namespace Lua

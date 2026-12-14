@@ -62,7 +62,7 @@ A fresh `Lua::State` opens no standard libraries — scripts run in a sealed san
 ## Documentation
 
 - [Embedding C++ functions in Lua](docs/embedding-functions.md) — `registerNativeFunction`, upvalues, `registerMethod` for `std::function` callbacks and lambdas with capture.
-- [Reading and writing values](docs/values-and-tables.md) — `variables.read` / `variables.write`, homogeneous and generic table reads, nested tables via `variables.withTableDo`.
+- [Reading and writing values](docs/values-and-tables.md) — `variables.read` / `variables.write`, homogeneous and generic table reads, nested tables via `variables.withTableDo`, zero-copy `ArrayView` for large buffers.
 - [Binding C++ classes to Lua](docs/class-binding.md) — `Metatable<T>` auto-detection of operators, `binding.constructor` / `binding.method` / `binding.property`, static fields, enums, inheritance via `binding.base`, ownership semantics, cross-compiler-stable metatable names.
 - [Error handling and tracebacks](docs/error-handling.md) — `LuaError`, logger/handler slots, `LuaMessage` parsing, opt-in stack tracebacks via `setTracebackEnabled` with per-frame access.
 - [Limits, policies and untrusted scripts](docs/untrusted-scripts.md) — instruction budget, memory limit, cross-thread `interrupt()`, text-only loading, restricted base library, custom allocator, and a checklist for running untrusted scripts.
@@ -93,6 +93,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - **Integer / double subtype distinction** in `Stack<T>` and `Generic`.
 - ~~**Execution limits and policies** — instruction budget, memory limit, cross-thread interrupt, text-only loading, restricted base library (#43).~~ ✅
 - ~~**Custom Lua allocator support.**~~ ✅
+- ~~**Zero-copy array view** — read-only `ArrayView<T>` over contiguous C++ buffers, invalidated with its C++ side (#44).~~ ✅
 - ~~**Debug hook composition** — the user debug hook coexists with budget and interrupt.~~ ✅
 - ~~**Bitwise operator auto-detection** in `Metatable<T>` — `__band`/`__bor`/`__bxor`/`__bnot`/`__shl`/`__shr`.~~ ✅
 
