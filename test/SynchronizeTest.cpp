@@ -143,6 +143,26 @@ TEST_F(SynchronizeTest, ExplicitUnlockAndHeldLock) {
 	EXPECT_TRUE(lockableFromOtherThread(c->m));
 }
 
+TEST_F(SynchronizeTest, GuardFunctionsRejectOtherValues) {
+	State lua(State::LibBase);
+	bind(lua);
+	run(lua, R"(
+		c = Counter()
+		g = c:locked()
+		okUnlock, errUnlock = pcall(g.unlock, c)     -- c is no guard
+		okIs = pcall(g.isLocked, 42)
+		okNone = pcall(g.unlock)
+		still = g:isLocked()
+		g:unlock()
+	)");
+	EXPECT_FALSE(readVar<bool>(lua, "okUnlock"));
+	EXPECT_NE(readVar<std::string>(lua, "errUnlock").find("luacpp.lockguard"), std::string::npos);
+	EXPECT_FALSE(readVar<bool>(lua, "okIs"));
+	EXPECT_FALSE(readVar<bool>(lua, "okNone"));
+	EXPECT_TRUE(readVar<bool>(lua, "still"));
+	EXPECT_EQ(Counter::alive, 1);
+}
+
 TEST_F(SynchronizeTest, GuardKeepsTheObjectAlive) {
 	State lua(State::LibBase);
 	bind(lua);

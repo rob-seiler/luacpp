@@ -43,7 +43,7 @@ struct is_synchronized<T, std::void_t<decltype(Synchronize<T>::mutex(std::declva
 template <typename T>
 inline constexpr bool is_synchronized_v = is_synchronized<std::remove_cv_t<T>>::value;
 
-/// RAII lock on @p object's mutex if T is synchronized; nothing otherwise.
+/// What lockObject returns for a class without Synchronize<T>: locks nothing.
 template <typename T>
 class SyncLock {
 public:
@@ -81,6 +81,7 @@ auto lockObjects(A& a, B& b) {
 	}
 }
 
+/// Type-erased lock/unlock of a Synchronize<T> object (lock guards).
 using LockFn = void (*)(void*);
 
 template <typename T>

@@ -482,8 +482,12 @@ object alive while it exists.
 - **Always use `<close>`** (or `unlock()`). A guard that is only dropped is
   unlocked by the garbage collector, which may happen much later — and
   possibly on another thread, which is undefined behaviour for most mutexes.
+  The same applies to a guard held across `coroutine.yield()` in a coroutine
+  that is never resumed: close it with `coroutine.close`.
 - Locking follows the class a member is **bound on**: a method bound on `Base`
   uses `Synchronize<Base>`, so a derived class should share its base's mutex.
+- Only `self` is locked. Other objects passed as arguments are not: for
+  `a:transfer(b, 10)`, take a guard on `b` as well if another thread may use it.
 - The lock covers the call itself, not objects it hands out. A reference to a
   member (`account.owner.name`) is locked by `Synchronize<Owner>`, if any —
   use a guard on the outer object for multi-step access.

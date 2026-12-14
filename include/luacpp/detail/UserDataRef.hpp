@@ -17,6 +17,7 @@
 // access instead of an extra indirection or a second metatable.
 
 #include "../Basics.hpp"
+#include "../Synchronize.hpp"
 
 #include <cstddef>
 #include <memory>
@@ -179,8 +180,8 @@ std::shared_ptr<void> sharedOwnerAt(lua_State* state, int index);
 // @p lock now, unlocks with @p unlock on __close, guard:unlock() or __gc. The
 // guard anchors the value at @p anchorIndex so the object outlives the lock.
 // Defined in src/UserDataRef.cpp.
-void pushLockGuard(lua_State* state, void* object, void (*lock)(void*),
-                   void (*unlock)(void*), int anchorIndex);
+void pushLockGuard(lua_State* state, void* object, LockFn lock, LockFn unlock,
+                   int anchorIndex);
 
 // Raises the Lua error for a bound function returning a shared_ptr that owns
 // nothing. Never returns. Defined in src/UserDataRef.cpp.

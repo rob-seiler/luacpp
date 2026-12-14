@@ -283,15 +283,29 @@ namespace {
 
 struct LockGuardBox {
 	void* object;
-	void (*unlock)(void*);
+	LockFn unlock;
 	bool locked;
 };
 
 char kLockGuardKey = 0; // registry: metatable of lock guards
 
+// The guard at @p index; raises a Lua error for anything else (guard.unlock
+// can be called with any value from Lua).
+LockGuardBox* checkLockGuard(lua_State* L, int index) {
+	void* box = lua_touserdata(L, index);
+	bool ok = false;
+	if (box != nullptr && lua_getmetatable(L, index)) {
+		lua_rawgetp(L, LUA_REGISTRYINDEX, &kLockGuardKey);
+		ok = lua_rawequal(L, -1, -2);
+		lua_pop(L, 2);
+	}
+	if (!ok) luaL_typeerror(L, index, "luacpp.lockguard");
+	return static_cast<LockGuardBox*>(box);
+}
+
 int lockGuardRelease(lua_State* L) {
-	auto* box = static_cast<LockGuardBox*>(lua_touserdata(L, 1));
-	if (box != nullptr && box->locked) {
+	LockGuardBox* box = checkLockGuard(L, 1);
+	if (box->locked) {
 		box->locked = false;
 		box->unlock(box->object);
 	}
@@ -299,8 +313,7 @@ int lockGuardRelease(lua_State* L) {
 }
 
 int lockGuardIsLocked(lua_State* L) {
-	auto* box = static_cast<LockGuardBox*>(lua_touserdata(L, 1));
-	lua_pushboolean(L, box != nullptr && box->locked);
+	lua_pushboolean(L, checkLockGuard(L, 1)->locked);
 	return 1;
 }
 
@@ -326,8 +339,8 @@ void pushLockGuardMetatable(lua_State* L) {
 
 } // namespace
 
-void pushLockGuard(lua_State* L, void* object, void (*lock)(void*),
-                   void (*unlock)(void*), int anchorIndex) {
+void pushLockGuard(lua_State* L, void* object, LockFn lock, LockFn unlock,
+                   int anchorIndex) {
 	const int anchor = lua_absindex(L, anchorIndex);
 	// Everything that can raise happens before locking, so a failure never
 	// leaves the mutex locked.
