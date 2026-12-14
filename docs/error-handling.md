@@ -21,8 +21,9 @@ errors); `Category::Runtime` means a protected call failed. Positive
 `Status` values mirror Lua's own codes (`RuntimeError`, `SyntaxError`,
 `MemoryError`, `MsgHandlerError`, `FileError`); negative values are
 detections made by luacpp itself (`FunctionNotFound`,
-`RegistryKeyNotFound`, `InvalidKey`) — `isLuacppError()` tells the two
-apart. `describe(status)` returns a stable name for logging.
+`RegistryKeyNotFound`, `InvalidKey`, and `Interrupted` / `BudgetExceeded`
+from [execution limits](untrusted-scripts.md)) — `isLuacppError()` tells
+the two apart. `describe(status)` returns a stable name for logging.
 
 ## Logger and handler slots
 

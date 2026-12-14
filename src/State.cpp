@@ -1,6 +1,8 @@
 #include <State.hpp>
 #include <lua/lua.hpp>
 
+#include "Limits.hpp"
+
 #include <cassert>
 #include <stdexcept> //std::logic_error
 #include <string>
@@ -30,6 +32,8 @@ bool hasStackError(Lua::LuaError::Status s) {
 		case S::MemoryError:
 		case S::MsgHandlerError:
 		case S::FileError:
+		case S::Interrupted:     // luacpp-detected, but Lua raised the error
+		case S::BudgetExceeded:
 			return true;
 		default:
 			return false;
@@ -56,11 +60,26 @@ int tracebackHandler(lua_State* L) {
 
 namespace Lua {
 
-State::State(Library libraries)
+State::State(Library libraries, const Policy& policy)
 : m_state(detail::StateRegistry::newVM()),
   m_context(detail::StateRegistry::acquire(m_state, m_isMain)),
   m_registry(m_state)
 {
+	initOwned(libraries, policy);
+}
+
+State::State(Library libraries, Allocator allocator, void* allocatorData, const Policy& policy)
+: m_state(detail::StateRegistry::newVM(allocator, allocatorData)),
+  m_context(detail::StateRegistry::acquire(m_state, m_isMain)),
+  m_registry(m_state)
+{
+	initOwned(libraries, policy);
+}
+
+void State::initOwned(Library libraries, const Policy& policy) {
+	m_context->binaryChunks = policy.binaryChunks;
+	m_context->restrictedBaseLibrary = policy.restrictedBaseLibrary;
+	detail::trackMemory(m_context); // memoryUsed / setMemoryLimit
 	// Manual release on body-throw: ~State doesn't run when a ctor body
 	// throws and m_context has no RAII handle.
 	try {
@@ -152,7 +171,8 @@ State::~State() {
 	// the lambda may capture references whose lifetime is tied to its scope.
 	if (m_isMain) {
 		m_context->debugHook = {};
-		lua_sethook(m_state, nullptr, 0, 0);
+		m_context->debugMask = 0;
+		detail::applyHook(m_context); // keeps an instruction budget's hook
 	}
 	detail::StateRegistry::release(m_context);
 }
@@ -227,6 +247,7 @@ void State::anchorOwned(void* ptr, void (*deleter)(void*)) {
 
 void State::openLibrary(Library library) {
 	luaL_openselectedlibs(m_state, static_cast<int>(library), 0);
+	if (library & LibBase) detail::applyBasePolicy(m_state, m_context);
 }
 
 void State::preloadLibrary(Library library) {
@@ -278,17 +299,11 @@ void State::installDebugHook(DebugHook hook, int mask, int count) {
 	// down before any captured references can dangle.
 	requireOwnedState("diagnostics.registerDebugHook");
 	m_context->debugHook = std::move(hook);
-
-	auto chook = [](lua_State* L, lua_Debug* ar) {
-		// Single lookup; the borrowed-view ctor retains the resolved ctx.
-		auto* ctx = detail::StateRegistry::find(L);
-		if (ctx && ctx->debugHook) {
-			State state(ctx, L);
-			ctx->debugHook(state, reinterpret_cast<const DebugInfo&>(*ar));
-		}
-	};
-
-	lua_sethook(m_state, chook, mask, count);
+	m_context->debugMask = m_context->debugHook ? mask : 0;
+	m_context->debugCount = count;
+	m_context->debugCountLeft = count;
+	// One VM hook serves the user hook, instruction budget and interrupt.
+	detail::applyHook(m_context);
 }
 
 void State::overrideLuaFunction(const char* name, NativeFunction func) {
@@ -301,7 +316,7 @@ void State::overrideLuaFunction(const char* name, NativeFunction func) {
 LuaError::Status State::loadAndExecuteScript(const char* code) {
 	// Split load/exec explicitly (instead of luaL_dostring) so that load
 	// failures and runtime failures land in distinct LuaError categories.
-	const auto loadRc = reportStatus(LuaError::Category::Load, luaL_loadstring(m_state, code));
+	const auto loadRc = reportStatus(LuaError::Category::Load, Registry::loadString(m_state, code));
 	if (loadRc != LuaError::Status::Ok) return loadRc;
 	return reportStatus(LuaError::Category::Runtime, callFunction(0, LUA_MULTRET));
 }
@@ -381,11 +396,14 @@ bool State::loadFunction(const char* funcName) {
 }
 
 int State::callFunction(int numArgs, int numResults) {
+	// Budget, interrupt and memory limit apply while this is open; it also
+	// maps a call they stopped to Interrupted / BudgetExceeded.
+	detail::ProtectedCall call(m_context, m_state);
 	// lua_checkstack, not luaL_checkstack: the luaL variant raises, and we
 	// are outside any protected frame here — degrade to a plain pcall
 	// instead of risking a panic over the handler's extra slots.
 	if (!m_context->tracebackEnabled || !lua_checkstack(m_state, 2)) {
-		return lua_pcall(m_state, numArgs, numResults, 0);
+		return call.finish(lua_pcall(m_state, numArgs, numResults, 0));
 	}
 	m_context->pendingTraceback.clear(); // never carry a stale trace forward
 	const int base = lua_gettop(m_state) - numArgs; // the function's slot
@@ -394,7 +412,7 @@ int State::callFunction(int numArgs, int numResults) {
 	lua_insert(m_state, base);
 	const int rc = lua_pcall(m_state, numArgs, numResults, base);
 	lua_remove(m_state, base); // results shift down; an error object stays on top
-	return rc;
+	return call.finish(rc);
 }
 
 

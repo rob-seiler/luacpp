@@ -5,6 +5,8 @@
 #include "../ErrorHandling.hpp"
 #include "../WarningHandling.hpp"
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -28,9 +30,30 @@ struct StateContext {
 	lua_State* const state;
 	ErrorPolicy      policy;
 	DebugHook        debugHook;        // empty when none installed
+	int              debugMask = 0;    // the user's lua_sethook mask/count; the
+	int              debugCount = 0;   // VM hook itself is the multiplexer in
+	int              debugCountLeft = 0; // src/Limits.cpp (detail::applyHook)
 	WarningState     warning;
 	bool             tracebackEnabled = false; // opt-in pcall message handler (Diagnostics::setTracebackEnabled)
 	std::string      pendingTraceback;         // set by the msgh, consumed by State::popErrorFromStack
+
+	// Limits (state.limits) — see src/Limits.cpp.
+	std::uint64_t     instructionBudget = 0; // per outermost protected call; 0 = off
+	std::uint64_t     budgetLeft = 0;
+	std::atomic<bool> interruptRequested{false}; // set from any thread
+	std::atomic<bool> hookDirty{false};          // interrupt() changed the VM hook
+	std::uint8_t      abortReason = 0;           // detail::AbortReason
+	int               protectedDepth = 0;        // nesting of State::callFunction
+	// Memory limit: an allocator wrapper installed on first setMemoryLimit.
+	void* (*baseAlloc)(void*, void*, std::size_t, std::size_t) = nullptr;
+	void*             baseAllocData = nullptr;
+	std::size_t       memoryUsed = 0;            // tracked once the wrapper is in
+	std::size_t       memoryLimit = 0;           // 0 = unlimited
+
+	// StatePolicy (fixed at construction).
+	bool              binaryChunks = true;
+	bool              restrictedBaseLibrary = false;
+
 	uint32_t         refCount;
 	bool             closing;
 
@@ -51,8 +74,10 @@ struct StateContext {
 // locking is needed. A single VM is, as always in Lua, single-threaded.
 class StateRegistry {
 public:
-	// Fresh VM via luaL_newstate. Throws bad_alloc on failure.
+	// Fresh VM via luaL_newstate, or lua_newstate with @p alloc (with
+	// luaL_newstate's panic and warning setup). Throws bad_alloc on failure.
 	static lua_State* newVM();
+	static lua_State* newVM(void* (*alloc)(void*, void*, std::size_t, std::size_t), void* ud);
 
 	// Look up or create the context for `state`, ++refCount. Sets `isMain`
 	// to true if this call inserted the entry. On insert failure, closes

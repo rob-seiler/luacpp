@@ -1,0 +1,46 @@
+// Host -> Lua call cost: many short executeFunction calls from C++.
+//
+// Build in Release:
+//   cmake -DLUACPP_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luacpp_bench_hostcall
+
+#include <luacpp/State.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+
+using namespace Lua;
+
+namespace {
+
+constexpr int kIterations = 1'000'000;
+constexpr int kRuns = 7;
+
+template <typename F>
+void runCase(const char* label, F&& call) {
+	double best = 1e300;
+	for (int run = 0; run < kRuns; ++run) {
+		const auto start = std::chrono::steady_clock::now();
+		for (int i = 0; i < kIterations; ++i) call(i);
+		const auto end = std::chrono::steady_clock::now();
+		best = std::min(best, std::chrono::duration<double, std::nano>(end - start).count());
+	}
+	std::printf("%-34s %7.1f ns/op\n", label, best / kIterations);
+}
+
+} // namespace
+
+int main() {
+	State lua(State::LibBase);
+	if (lua.loadAndExecuteScript("function noop() end function add(a, b) return a + b end") !=
+	    LuaError::Status::Ok) {
+		return 1;
+	}
+	runCase("executeFunction noop()", [&](int) { lua.executeFunction("noop"); });
+	runCase("executeFunction add(i, 1)", [&](int i) { lua.executeFunction("add", i, 1); });
+	runCase("executeFunctionReturning<int>", [&](int i) {
+		volatile auto r = lua.executeFunctionReturning<int>("add", i, 1);
+		(void)r;
+	});
+	return 0;
+}

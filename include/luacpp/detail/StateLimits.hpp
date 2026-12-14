@@ -1,0 +1,91 @@
+#ifndef LUACPP_DETAIL_STATELIMITS_HPP
+#define LUACPP_DETAIL_STATELIMITS_HPP
+
+#include <cstddef>
+#include <cstdint>
+
+namespace Lua {
+
+class State;
+
+/**
+ * @brief Construction-time rules for a State (see the State constructors).
+ *
+ * Neither field is a sandbox by itself; see docs/untrusted-scripts.md for
+ * what else running untrusted code needs.
+ */
+struct StatePolicy {
+	/// Whether precompiled (binary) chunks may be loaded. false restricts
+	/// luacpp's loaders (loadAndExecuteScript, loadScript, Registry) and the
+	/// base library's load/loadfile/dofile to text; crafted bytecode can
+	/// crash the VM. Not covered: package searchers (require).
+	bool binaryChunks = true;
+
+	/// Open the base library without dofile and loadfile (file access), and
+	/// with load restricted to text chunks.
+	bool restrictedBaseLibrary = false;
+};
+
+/**
+ * @brief Execution limits: instruction budget, memory limit, interrupt.
+ *
+ * Reached as the @c limits member of a State:
+ *   state.limits.setInstructionBudget(1'000'000);
+ *   state.limits.setMemoryLimit(8 << 20);
+ *   state.limits.interrupt();             // from any thread
+ *
+ * A call stopped by a limit fails with LuaError::Status::Interrupted,
+ * BudgetExceeded or MemoryError. The limits apply to protected execution
+ * (executeScript, executeFunction, loadAndExecuteScript, ...). Host-side API
+ * calls are never refused, but their allocations are counted.
+ */
+class Limits {
+public:
+	explicit Limits(State& owner) : m_state(owner) {}
+
+	Limits(const Limits&) = delete;
+	Limits& operator=(const Limits&) = delete;
+	Limits(Limits&&) = delete;
+	Limits& operator=(Limits&&) = delete;
+
+	/**
+	 * @brief Maximum number of VM instructions per outermost call (0 = off).
+	 *
+	 * Counted across nested calls and coroutines created while it is set;
+	 * enforced in steps of up to 1000 instructions. Once exceeded, the call
+	 * keeps failing even if the script catches the error with pcall.
+	 */
+	void setInstructionBudget(std::uint64_t instructions);
+	std::uint64_t instructionBudget() const noexcept;
+
+	/**
+	 * @brief Maximum bytes the VM may hold (0 = unlimited).
+	 *
+	 * An allocation inside protected execution that would exceed it fails
+	 * (after an emergency garbage collection) with MemoryError. Host-side
+	 * API calls are never refused, so usage can exceed the limit.
+	 */
+	void setMemoryLimit(std::size_t bytes);
+	std::size_t memoryLimit() const noexcept;
+
+	/// Bytes currently allocated by the VM.
+	std::size_t memoryUsed() const noexcept;
+
+	/**
+	 * @brief Stop the running call with LuaError::Status::Interrupted.
+	 *
+	 * Thread-safe; the State must outlive the call. Takes effect at the next
+	 * Lua instruction of the main thread; a coroutine is reached only if it
+	 * was created while an instruction budget or a count hook was active.
+	 * Without a running call it does nothing: each outermost call starts
+	 * uninterrupted. A script cannot catch it with pcall.
+	 */
+	void interrupt() noexcept;
+
+private:
+	State& m_state;
+};
+
+} // namespace Lua
+
+#endif // LUACPP_DETAIL_STATELIMITS_HPP

@@ -65,6 +65,7 @@ A fresh `Lua::State` opens no standard libraries — scripts run in a sealed san
 - [Reading and writing values](docs/values-and-tables.md) — `variables.read` / `variables.write`, homogeneous and generic table reads, nested tables via `variables.withTableDo`.
 - [Binding C++ classes to Lua](docs/class-binding.md) — `Metatable<T>` auto-detection of operators, `binding.constructor` / `binding.method` / `binding.property`, static fields, enums, inheritance via `binding.base`, ownership semantics, cross-compiler-stable metatable names.
 - [Error handling and tracebacks](docs/error-handling.md) — `LuaError`, logger/handler slots, `LuaMessage` parsing, opt-in stack tracebacks via `setTracebackEnabled` with per-frame access.
+- [Limits, policies and untrusted scripts](docs/untrusted-scripts.md) — instruction budget, memory limit, cross-thread `interrupt()`, text-only loading, restricted base library, custom allocator, and a checklist for running untrusted scripts.
 - [Lua standard libraries](docs/lua-libraries.md) — Library bits, eager opening vs `require()`-based preloading, extending `package.path` / `package.cpath`.
 - [Loading C modules at runtime](docs/c-modules.md) — `LUACPP_ENABLE_CMODULE_LOADING`, POSIX vs Windows deployment, LuaRocks-compatible C-API contract.
 - [External strings and ownership transfer](docs/external-strings.md) — Lua 5.5's `lua_pushexternalstring` wrapper, zero-copy buffer sharing, transferring container lifetime to Lua's GC.
@@ -90,6 +91,9 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - ~~**Enum binding.**~~ ✅
 - ~~**`std::optional`, multi-return, and tuple support** in `Stack<T>` / `pushResult`.~~ ✅
 - **Integer / double subtype distinction** in `Stack<T>` and `Generic`.
+- ~~**Execution limits and policies** — instruction budget, memory limit, cross-thread interrupt, text-only loading, restricted base library (#43).~~ ✅
+- ~~**Custom Lua allocator support.**~~ ✅
+- ~~**Debug hook composition** — the user debug hook coexists with budget and interrupt.~~ ✅
 - ~~**Bitwise operator auto-detection** in `Metatable<T>` — `__band`/`__bor`/`__bxor`/`__bnot`/`__shl`/`__shr`.~~ ✅
 
 ### v0.5.0 — Coroutines
@@ -106,13 +110,10 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 ### Later / unscheduled
 
 - **Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.
-- **Custom Lua allocator support.**
-- **Improved debug hooks.**
 - **Reflection-based auto-binding** (C++26, P2996).
 - **Sequence container binding** — `std::vector` / `std::array` as array-style tables.
 - **`std::variant` and `std::any` conversion.**
 - **`__close` support** for Lua 5.4+ to-be-closed variables.
-- **Sandbox helpers** — instruction-count / memory limits.
 - **Lua value pretty-printing and serialization.**
 - **Hot-reload helpers.**
 - **`luaL_Buffer` wrapper** for efficient string building from C++.
