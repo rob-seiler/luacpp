@@ -24,6 +24,7 @@
 namespace Lua {
 
 class Generic;
+template <typename T> class ArrayView;
 
 namespace detail {
 
@@ -68,6 +69,11 @@ inline constexpr bool is_smart_ptr_v =
 	is_shared_ptr_v<T> || is_unique_ptr_v<T> || is_weak_ptr_v<T> ||
 	is_reference_wrapper_v<T>;
 
+template <typename T> struct is_array_view : std::false_type {};
+template <typename T> struct is_array_view<ArrayView<T>> : std::true_type {};
+template <typename T>
+inline constexpr bool is_array_view_v = is_array_view<remove_cvref_t<T>>::value;
+
 /// A class type that lives in Lua as userdata with Metatable<T>.
 template <typename T>
 inline constexpr bool is_bound_class_v =
@@ -76,6 +82,7 @@ inline constexpr bool is_bound_class_v =
 	!is_optional_v<T> &&
 	!is_tuple_like_v<T> &&
 	!is_smart_ptr_v<T> &&
+	!is_array_view_v<T> &&
 	!std::is_same_v<remove_cvref_t<T>, Generic>;
 
 /// Number of Lua values a C++ result occupies on the stack.
