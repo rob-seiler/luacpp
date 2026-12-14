@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-// Lua::ArrayView<T>: zero-copy, read-only view of a C++ buffer.
+// Lua::ArrayView<T>: zero-copy view of a C++ buffer, read-only for const T.
 
 namespace Lua {
 namespace {
@@ -41,7 +41,7 @@ TEST_F(ArrayViewTest, IndexLengthAndIpairs) {
 		end
 	)");
 	const std::vector<double> curve{1.5, 2.5, 3.0, 4.0};
-	ASSERT_EQ(lua.executeFunction("analyze", ArrayView<double>(curve)), Status::Ok) << lastMessage(log);
+	ASSERT_EQ(lua.executeFunction("analyze", ArrayView<const double>(curve)), Status::Ok) << lastMessage(log);
 	EXPECT_EQ(readVar<int>(lua, "n"), 4);
 	EXPECT_DOUBLE_EQ(readVar<double>(lua, "first"), 1.5);
 	EXPECT_DOUBLE_EQ(readVar<double>(lua, "last"), 4.0);
@@ -53,7 +53,7 @@ TEST_F(ArrayViewTest, IndexLengthAndIpairs) {
 TEST_F(ArrayViewTest, ReadsTheBufferWithoutCopying) {
 	run("function at(c, i) return c[i] end");
 	std::vector<int> data{1, 2, 3};
-	ArrayView<int> view(data);
+	ArrayView<const int> view(data);
 	data[1] = 42; // same buffer: the view sees the change
 	EXPECT_EQ(lua.executeFunctionReturning<int>("at", view, 2), 42);
 }
@@ -61,22 +61,22 @@ TEST_F(ArrayViewTest, ReadsTheBufferWithoutCopying) {
 TEST_F(ArrayViewTest, ElementTypes) {
 	run("function at(c, i) v = c[i] end");
 	const std::array<float, 2> floats{0.5f, 1.25f};
-	ASSERT_EQ(lua.executeFunction("at", ArrayView<float>(floats), 2), Status::Ok);
+	ASSERT_EQ(lua.executeFunction("at", ArrayView<const float>(floats), 2), Status::Ok);
 	EXPECT_FLOAT_EQ(readVar<float>(lua, "v"), 1.25f);
 
 	const std::uint8_t bytes[] = {7, 255};
-	ASSERT_EQ(lua.executeFunction("at", ArrayView<std::uint8_t>(bytes), 2), Status::Ok);
+	ASSERT_EQ(lua.executeFunction("at", ArrayView<const std::uint8_t>(bytes), 2), Status::Ok);
 	EXPECT_EQ(readVar<int>(lua, "v"), 255);
 
 	const std::int64_t big[] = {-1, 1LL << 40};
-	ASSERT_EQ(lua.executeFunction("at", ArrayView<std::int64_t>(big, 2), 2), Status::Ok);
+	ASSERT_EQ(lua.executeFunction("at", ArrayView<const std::int64_t>(big, 2), 2), Status::Ok);
 	EXPECT_EQ(readVar<std::int64_t>(lua, "v"), 1LL << 40);
 }
 
 TEST_F(ArrayViewTest, IsReadOnly) {
 	run("function write(c) c[1] = 0 end");
 	const std::vector<double> curve{1.0};
-	EXPECT_EQ(lua.executeFunction("write", ArrayView<double>(curve)), Status::RuntimeError);
+	EXPECT_EQ(lua.executeFunction("write", ArrayView<const double>(curve)), Status::RuntimeError);
 	EXPECT_NE(lastMessage(log).find("read-only"), std::string::npos);
 	EXPECT_DOUBLE_EQ(curve[0], 1.0);
 }
@@ -89,7 +89,7 @@ TEST_F(ArrayViewTest, InvalidAfterTheCall) {
 	)");
 	{
 		const std::vector<double> curve{1.0, 2.0};
-		ASSERT_EQ(lua.executeFunction("keep", ArrayView<double>(curve)), Status::Ok);
+		ASSERT_EQ(lua.executeFunction("keep", ArrayView<const double>(curve)), Status::Ok);
 	} // the buffer is gone; Lua still holds the view
 	EXPECT_EQ(lua.executeFunction("len"), Status::RuntimeError);
 	EXPECT_NE(lastMessage(log).find("ArrayView was destroyed"), std::string::npos);
@@ -100,7 +100,7 @@ TEST_F(ArrayViewTest, InvalidAfterTheCall) {
 TEST_F(ArrayViewTest, NamedViewStaysValidWhileItLives) {
 	const std::vector<double> curve{3.0, 4.0};
 	{
-		ArrayView<double> view(curve);
+		ArrayView<const double> view(curve);
 		lua.variables.write("c", view);
 		run("a = c[2]");
 		EXPECT_DOUBLE_EQ(readVar<double>(lua, "a"), 4.0);
@@ -111,13 +111,13 @@ TEST_F(ArrayViewTest, NamedViewStaysValidWhileItLives) {
 TEST_F(ArrayViewTest, EmptyView) {
 	run("function count(c) n = #c for _ in ipairs(c) do n = n + 100 end end");
 	const std::vector<double> none;
-	ASSERT_EQ(lua.executeFunction("count", ArrayView<double>(none)), Status::Ok);
+	ASSERT_EQ(lua.executeFunction("count", ArrayView<const double>(none)), Status::Ok);
 	EXPECT_EQ(readVar<int>(lua, "n"), 0);
 }
 
 TEST_F(ArrayViewTest, MetamethodsRejectOtherValues) {
 	const std::vector<double> curve{1.0};
-	ArrayView<double> view(curve);
+	ArrayView<const double> view(curve);
 	lua.variables.write("c", view);
 	run(R"(
 		local mt = getmetatable(c)
@@ -128,10 +128,78 @@ TEST_F(ArrayViewTest, MetamethodsRejectOtherValues) {
 	EXPECT_FALSE(readVar<bool>(lua, "ok2"));
 }
 
+// ---- const correctness ----------------------------------------------------
+
+static_assert(std::is_constructible_v<ArrayView<const double>, std::vector<double>&>);
+static_assert(std::is_constructible_v<ArrayView<const double>, const std::vector<double>&>);
+static_assert(std::is_constructible_v<ArrayView<double>, std::vector<double>&>);
+static_assert(!std::is_constructible_v<ArrayView<double>, const std::vector<double>&>);
+static_assert(!std::is_constructible_v<ArrayView<int>, std::vector<double>&>);
+static_assert(std::is_constructible_v<ArrayView<const double>, ArrayView<double>>);
+static_assert(!std::is_constructible_v<ArrayView<double>, ArrayView<const double>>);
+
+// ---- writable views ---------------------------------------------------------
+
+TEST_F(ArrayViewTest, WritesReachTheBuffer) {
+	run(R"(
+		function normalize(c)
+			local max = 0
+			for _, y in ipairs(c) do if y > max then max = y end end
+			for i = 1, #c do c[i] = c[i] / max end
+		end
+	)");
+	std::vector<double> curve{1.0, 4.0, 2.0};
+	ASSERT_EQ(lua.executeFunction("normalize", ArrayView<double>(curve)), Status::Ok) << lastMessage(log);
+	EXPECT_DOUBLE_EQ(curve[0], 0.25);
+	EXPECT_DOUBLE_EQ(curve[1], 1.0);
+	EXPECT_DOUBLE_EQ(curve[2], 0.5);
+}
+
+TEST_F(ArrayViewTest, WriteChecksIndexAndValue) {
+	run("function set(c, i, v) c[i] = v end");
+	std::uint8_t bytes[] = {1, 2};
+	std::int32_t ints[] = {0};
+	bool flags[] = {false};
+	auto fails = [&](auto view, auto key, auto value, const char* text) {
+		EXPECT_EQ(lua.executeFunction("set", view, key, value), Status::RuntimeError) << text;
+		EXPECT_NE(lastMessage(log).find(text), std::string::npos) << lastMessage(log);
+	};
+	fails(ArrayView<std::uint8_t>(bytes), 3, 1, "out of range (1..2)");
+	fails(ArrayView<std::uint8_t>(bytes), 0, 1, "out of range");
+	fails(ArrayView<std::uint8_t>(bytes), "x", 1, "out of range");
+	fails(ArrayView<std::uint8_t>(bytes), 1, 300, "300 out of range (0..255)");
+	fails(ArrayView<std::uint8_t>(bytes), 1, -1, "out of range");
+	fails(ArrayView<std::int32_t>(ints), 1, 2.5, "must be an integer");
+	fails(ArrayView<std::int32_t>(ints), 1, "7", "must be a number, got string");
+	fails(ArrayView<bool>(flags), 1, 1, "must be a boolean, got number");
+	EXPECT_EQ(bytes[0], 1);
+	EXPECT_EQ(ints[0], 0);
+
+	ASSERT_EQ(lua.executeFunction("set", ArrayView<std::uint8_t>(bytes), 2, 255), Status::Ok);
+	ASSERT_EQ(lua.executeFunction("set", ArrayView<std::int32_t>(ints), 1, 3.0), Status::Ok);
+	ASSERT_EQ(lua.executeFunction("set", ArrayView<bool>(flags), 1, true), Status::Ok);
+	EXPECT_EQ(bytes[1], 255);
+	EXPECT_EQ(ints[0], 3);
+	EXPECT_TRUE(flags[0]);
+}
+
+TEST_F(ArrayViewTest, ReadOnlyConversionSharesTheLifetime) {
+	run("function keep(c) kept = c end function at() return kept[1] end");
+	std::vector<double> curve{5.0};
+	{
+		ArrayView<double> writable(curve);
+		ArrayView<const double> readOnly = writable;
+		ASSERT_EQ(lua.executeFunction("keep", readOnly), Status::Ok);
+		EXPECT_EQ(lua.executeFunctionReturning<double>("at"), 5.0);
+		EXPECT_EQ(lua.loadAndExecuteScript("kept[1] = 1"), Status::RuntimeError);
+	}
+	EXPECT_EQ(lua.executeFunction("at"), Status::RuntimeError);
+}
+
 struct Recorder {
 	std::vector<double> samples{0.1, 0.2, 0.3};
-	ArrayView<double> view{samples};
-	ArrayView<double> getView() const { return view; }
+	ArrayView<const double> view{samples};
+	ArrayView<const double> getView() const { return view; }
 };
 
 TEST_F(ArrayViewTest, ReturnedFromABoundMethod) {

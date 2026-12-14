@@ -93,7 +93,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - **Integer / double subtype distinction** in `Stack<T>` and `Generic`.
 - ~~**Execution limits and policies** — instruction budget, memory limit, cross-thread interrupt, text-only loading, restricted base library (#43).~~ ✅
 - ~~**Custom Lua allocator support.**~~ ✅
-- ~~**Zero-copy array view** — read-only `ArrayView<T>` over contiguous C++ buffers, invalidated with its C++ side (#44).~~ ✅
+- ~~**Zero-copy array view** — `ArrayView<const T>` / `ArrayView<T>` (read-only / writable, like `std::span`) over contiguous C++ buffers, invalidated with its C++ side (#44).~~ ✅
 - ~~**Debug hook composition** — the user debug hook coexists with budget and interrupt.~~ ✅
 - ~~**Bitwise operator auto-detection** in `Metatable<T>` — `__band`/`__bor`/`__bxor`/`__bnot`/`__shl`/`__shr`.~~ ✅
 

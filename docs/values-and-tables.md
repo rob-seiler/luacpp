@@ -129,14 +129,16 @@ state.variables.writeTable("map", table);
 ## Large buffers without copying: `ArrayView`
 
 Copying thousands of numbers into a Lua table for every call is expensive. A
-`Lua::ArrayView<T>` hands Lua a read-only view of a contiguous C++ buffer
-(`std::vector`, `std::array`, a C array, or pointer + size) instead:
+`Lua::ArrayView<T>` hands Lua a view of a contiguous C++ buffer
+(`std::vector`, `std::array`, a C array, or pointer + size) instead. Like
+`std::span`, the element type says whether Lua may write:
 
 ```c++
 #include <luacpp/ArrayView.hpp>
 
 std::vector<double> curve = measure();
-lua.executeFunction("analyze", Lua::ArrayView<double>(curve));
+lua.executeFunction("analyze", Lua::ArrayView<const double>(curve)); // read-only
+lua.executeFunction("smooth",  Lua::ArrayView<double>(curve));       // writes back
 ```
 
 ```lua
@@ -145,19 +147,34 @@ function analyze(curve)
     for i, y in ipairs(curve) do sum = sum + y end
     return sum / #curve
 end
+
+function smooth(curve)
+    for i = 2, #curve - 1 do
+        curve[i] = (curve[i - 1] + curve[i] + curve[i + 1]) / 3
+    end
+end
 ```
 
 - `v[i]` reads element `i` (1-based) straight from the buffer; outside
   `1..#v` (and for non-number keys) it is `nil`, like a table.
 - `#v` is the element count; `ipairs(v)` works. `pairs` and the `table`
   library do not — the view is a userdata, not a table.
-- Assigning `v[i] = x` raises an error: the view is read-only.
-- `T` is an arithmetic type (`double`, `float`, integers, `bool`); elements
-  are converted like any other pushed value.
+- `T` is an arithmetic type (`double`, `float`, integers, `bool`).
+
+**Writing.** `ArrayView<const T>` raises an error on any assignment.
+`ArrayView<T>` (from a non-const buffer) writes `v[i] = x` straight into the
+buffer. The size is fixed: an index outside `1..#v` is an error, not an
+append. The value must fit the element type — nothing is truncated or
+converted silently: `300` into a `uint8_t` buffer, `2.5` into an `int`
+buffer, a string into a number buffer or a number into a `bool` buffer raise
+an error. A writable view converts to a read-only one
+(`ArrayView<const T> ro = rw;`); both share the lifetime below. If another
+C++ thread reads the buffer while a script writes it, synchronize as in plain
+C++ — `Synchronize<T>` covers bound classes, not views.
 
 **Lifetime.** The view is valid while any C++ copy of the `ArrayView` exists.
 After that, every access from Lua raises an error ("array view used after its
-C++ ArrayView was destroyed") instead of reading freed memory — even if a
+C++ ArrayView was destroyed") instead of touching freed memory — even if a
 script stored the view in a global. Passed as a temporary, as above, the view
 lives exactly as long as the call. A named `ArrayView`, or one kept as a
 member and returned by a bound method, stays valid as long as it lives. The
