@@ -47,6 +47,13 @@ public:
 		Bind::sharedConstructor<T, Args...>(m_state, name);
 	}
 
+	/// Add a method @p name returning a lock guard for T's mutex
+	/// (Lua::Synchronize<T>); use it with `local g <close> = obj:name()`.
+	template <typename T>
+	void lockGuard(const char* name) {
+		Bind::lockGuard<T>(m_state, name);
+	}
+
 	/// Bind an enum as the global table @p name (one integer per value);
 	/// E parameters/properties then accept only these values unless
 	/// @p check is EnumCheck::None (bit flags).

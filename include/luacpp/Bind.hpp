@@ -15,6 +15,7 @@
 #include "Basics.hpp"
 #include "detail/ArgumentExtractor.hpp"
 #include "detail/PushResult.hpp"
+#include "Synchronize.hpp"
 
 #include <type_traits>
 #include <tuple>
@@ -110,6 +111,7 @@ int invokeMethod(lua_State* lvm, std::index_sequence<I...>) {
 	using ArgsTuple = typename Traits::ArgsTuple;
 
 	T* self = checkUserData<T>(lvm, 1);
+	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
 
 	if constexpr (std::is_void_v<R>) {
 		(self->*Method)(
@@ -144,6 +146,7 @@ int propertyGetter(lua_State* lvm) {
 	using FieldType = typename Traits::FieldType;
 
 	T* self = checkUserData<T>(lvm, 1);
+	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
 
 	static_assert(!is_tuple_like_v<FieldType>,
 	              "luacpp: std::tuple/std::pair members cannot be bound as a "
@@ -165,6 +168,7 @@ int propertySetter(lua_State* lvm) {
 	using FieldType = typename Traits::FieldType;
 
 	T* self = checkUserData<T>(lvm, 1);
+	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
 	self->*Field = ArgumentExtractor<FieldType>::extract(lvm, 2);
 	return 0;
 }
@@ -182,6 +186,7 @@ int computedGetter(lua_State* lvm) {
 	              "luacpp: a property getter returns exactly one Lua value");
 
 	T* self = checkUserData<T>(lvm, 1);
+	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
 	R result = (self->*Getter)();
 	CallState call(lvm);
 	pushResultAnchored(call, std::forward<R>(result), 1);
@@ -197,6 +202,7 @@ int computedSetter(lua_State* lvm) {
 	              "luacpp: a property setter takes exactly one parameter");
 
 	T* self = checkUserData<T>(lvm, 1);
+	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
 	(self->*Setter)(ArgumentExtractor<std::tuple_element_t<0, typename Traits::ArgsTuple>>
 		::extract(lvm, 2));
 	return 0;
@@ -239,6 +245,13 @@ void bindProperty(State& state, const char* name) {
 	}
 	addPropertyToMetatable(state.getState(), Metatable<T>::metatableName(), name,
 	                       getter, setter);
+}
+
+template <typename T>
+int lockGuardWrapper(lua_State* lvm) {
+	T* self = checkUserData<T>(lvm, 1);
+	pushLockGuard(lvm, self, &lockErased<T>, &unlockErased<T>, 1);
+	return 1;
 }
 
 template <typename F> struct FreeFunctionTraits;
@@ -286,6 +299,14 @@ void Bind::constructor(State& state, const char* name) {
 		return 1;
 	};
 	detail::setCallMetatableOnGlobal(state.getState(), name, callFunc);
+}
+
+template <typename T>
+void Bind::lockGuard(State& state, const char* name) {
+	static_assert(detail::is_synchronized_v<T>,
+	              "luacpp: Bind::lockGuard<T> needs a Lua::Synchronize<T> specialization");
+	detail::addMethodToMetatable(state.getState(), Metatable<T>::metatableName(), name,
+	                             &detail::lockGuardWrapper<T>);
 }
 
 template <typename E>

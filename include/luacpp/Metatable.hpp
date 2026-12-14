@@ -7,6 +7,7 @@
 #include "detail/PushResult.hpp"
 #include "detail/TypeName.hpp"
 #include "detail/UserDataRef.hpp"
+#include "Synchronize.hpp"
 
 #include <cstdint>
 #include <type_traits>
@@ -203,6 +204,7 @@ void registerBinaryOp(Table& mt) {
 				if (t1 == Type::UserData && t2 == Type::UserData) {
 					T* a = checkUserData<T>(lvm, 1);
 					T* b = checkUserData<T>(lvm, 2);
+					[[maybe_unused]] auto lock = lockObjects(*a, *b);
 					pushResult(L, Op::apply(*a, *b));
 					return 1;
 				}
@@ -211,6 +213,7 @@ void registerBinaryOp(Table& mt) {
 				if (t1 == Type::UserData && t2 == Type::Number) {
 					T* a = checkUserData<T>(lvm, 1);
 					Scalar b = readScalarOperand<Scalar>(lvm, 2);
+					[[maybe_unused]] auto lock = lockObject(*a);
 					pushResult(L, Op::apply(*a, b));
 					return 1;
 				}
@@ -219,6 +222,7 @@ void registerBinaryOp(Table& mt) {
 				if (t1 == Type::Number && t2 == Type::UserData) {
 					Scalar a = readScalarOperand<Scalar>(lvm, 1);
 					T* b = checkUserData<T>(lvm, 2);
+					[[maybe_unused]] auto lock = lockObject(*b);
 					pushResult(L, Op::apply(a, *b));
 					return 1;
 				}
@@ -234,6 +238,7 @@ void registerBitwiseNot(Table& mt) {
 	if constexpr (has_bitwise_not_operator<T>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			T* obj = checkUserData<T>(lvm, 1);
+			[[maybe_unused]] auto lock = lockObject(*obj);
 			detail::CallState L(lvm);
 			pushResult(L, ~(*obj));
 			return 1;
@@ -248,6 +253,7 @@ void registerUnaryMinus(Table& mt) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			State L(lvm);
 			T* obj = checkUserData<T>(lvm, 1);
+			[[maybe_unused]] auto lock = lockObject(*obj);
 			T result = -(*obj);
 			Metatable<T>::create(L, result);
 			return 1;
@@ -296,6 +302,7 @@ void registerComparison(Table& mt) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			T* lhs = checkUserData<T>(lvm, 1);
 			T* rhs = checkUserData<T>(lvm, 2);
+			[[maybe_unused]] auto lock = lockObjects(*lhs, *rhs);
 			Basics::pushBoolean(lvm, static_cast<bool>(Op::apply(*lhs, *rhs)));
 			return 1;
 		};
@@ -309,6 +316,7 @@ void registerToString(Table& mt) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			State L(lvm);
 			T* obj = checkUserData<T>(lvm, 1);
+			[[maybe_unused]] auto lock = lockObject(*obj);
 			std::string result = obj->toString();
 			L.pushToStack(result.c_str());
 			return 1;

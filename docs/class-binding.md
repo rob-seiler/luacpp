@@ -393,7 +393,7 @@ print(rawequal(a, b))      --> true: same object, same Lua value
 Only the reference count of a `shared_ptr` is thread-safe; the object is not,
 and a `State` must be used from one thread at a time. Sharing an object
 between Lua and another C++ thread therefore needs the same synchronization as
-in plain C++. When Lua drops the last share, `~T` runs in Lua's garbage
+in plain C++ (see [Synchronized bindings](#synchronized-bindings)). When Lua drops the last share, `~T` runs in Lua's garbage
 collector, on whatever thread is using the state at that moment; give the
 `shared_ptr` a custom deleter if the object must be destroyed on a specific
 thread.
@@ -431,3 +431,64 @@ The reverse direction has the same contract as `T&` and `T*` parameters: a
 `std::reference_wrapper<T>` (or `T*`) that C++ **stores** may refer to an
 object owned by Lua, which Lua's garbage collector destroys once scripts drop
 it. Store a `std::shared_ptr<T>` instead if C++ needs to keep the object.
+
+## Synchronized bindings
+
+A `State` is single-threaded, but a bound object may also be used by other C++
+threads (typically via a `shared_ptr` or a reference). Specialize
+`Lua::Synchronize<T>` to make every bound access to `T` take the object's
+mutex:
+
+```c++
+#include <luacpp/Synchronize.hpp>
+
+struct Account {
+    std::recursive_mutex mutex;
+    int balance = 0;
+    void deposit(int amount);
+};
+
+template <>
+struct Lua::Synchronize<Account> {
+    static std::recursive_mutex& mutex(Account& a) { return a.mutex; }
+};
+
+lua.binding.method<Account, &Account::deposit>("deposit");
+lua.binding.property<Account, &Account::balance>("balance");
+lua.binding.lockGuard<Account>("locked");
+```
+
+Each bound method, property (plain, read-only or computed) and metamethod
+(`Metatable<T>` operators, `__tostring`) then runs under the lock; binary
+operators lock both operands with `std::scoped_lock`. C++ threads take the same
+mutex. Classes without a specialization are unchanged and pay nothing.
+
+A single call is atomic, a sequence of calls is not. `lockGuard` adds a method
+that returns a guard holding the lock until the end of its scope:
+
+```lua
+do
+    local g <close> = account:locked()
+    account.balance = account.balance - 10   -- read and write under one lock
+end                                          -- unlocked here, also on error
+```
+
+The guard also has `g:unlock()` (idempotent) and `g:isLocked()`, and keeps the
+object alive while it exists.
+
+- **The mutex must be recursive** (`std::recursive_mutex` or equivalent):
+  bound calls lock again while a guard is held, and a method calling back into
+  Lua may re-enter other bound members of the same object.
+- **Always use `<close>`** (or `unlock()`). A guard that is only dropped is
+  unlocked by the garbage collector, which may happen much later — and
+  possibly on another thread, which is undefined behaviour for most mutexes.
+  The same applies to a guard held across `coroutine.yield()` in a coroutine
+  that is never resumed: close it with `coroutine.close`.
+- Locking follows the class a member is **bound on**: a method bound on `Base`
+  uses `Synchronize<Base>`, so a derived class should share its base's mutex.
+- Only `self` is locked. Other objects passed as arguments are not: for
+  `a:transfer(b, 10)`, take a guard on `b` as well if another thread may use it.
+- The lock covers the call itself, not objects it hands out. A reference to a
+  member (`account.owner.name`) is locked by `Synchronize<Owner>`, if any —
+  use a guard on the outer object for multi-step access.
+- Like any mutex, locking several objects in varying order can deadlock.
