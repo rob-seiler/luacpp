@@ -14,6 +14,8 @@
 #include <type_traits>
 #include <utility>
 #include <string>
+#include <string_view>
+#include <stdexcept>
 #include "detail/OperatorTraits.hpp"
 
 namespace Lua {
@@ -437,6 +439,17 @@ void registerOperators(Table& mt) {
 
 template <typename T>
 void registerDefaultMetatable(State& state) {
+	// Types in anonymous namespaces of different translation units get the
+	// same default name; a shared metatable would mix up their userdata and
+	// destructors. (Other same-name/different-key cases are the same type in
+	// host and plugin binaries and are fine.)
+	if (std::string_view(Metatable<T>::metatableName()).find("anonymous") != std::string_view::npos &&
+	    !claimMetatableName(state.getState(), Metatable<T>::metatableName(), typeKey<T>())) {
+		throw std::logic_error(
+			std::string("luacpp: metatable name '") + Metatable<T>::metatableName() +
+			"' is already registered for a different type (types in anonymous namespaces "
+			"share a name). Specialize Lua::Metatable<T> with an explicit metatableName().");
+	}
 	state.createMetaTable(Metatable<T>::metatableName(), [](Table& mt) {
 		registerOperators<T>(mt);
 		registerGC<T>(mt);
@@ -455,7 +468,9 @@ void registerDefaultMetatable(State& state) {
  * (e.g. "luacpp.myns::Grid"), identical across MSVC/GCC/Clang for named,
  * non-template types — so hosts and plugins built with different compilers
  * agree on the registry key. Template instantiations and anonymous-namespace
- * types are deterministic per compiler only. See docs/class-binding.md.
+ * types are deterministic per compiler only; registering two different
+ * anonymous-namespace types under the same name in one lua_State throws
+ * std::logic_error (give them a Metatable<T> specialization with a name). See docs/class-binding.md.
  */
 template <typename T>
 struct Metatable {

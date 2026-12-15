@@ -50,6 +50,11 @@ const void* typeKey() noexcept {
 	return &TypeKeyHolder<std::remove_cv_t<T>>::value;
 }
 
+// Records that @p key owns the metatable name @p name in this lua_State.
+// Returns false if the name is already claimed by a different key. Defined in
+// src/UserDataRef.cpp.
+bool claimMetatableName(lua_State* state, const char* name, const void* key);
+
 // Pushes the metatable registered under @p name, looked up through @p key.
 // Returns true if found; pushes nil and returns false otherwise.
 // Defined in src/UserDataRef.cpp.

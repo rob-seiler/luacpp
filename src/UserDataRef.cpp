@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <string>
 #include <utility>
 
 namespace Lua {
@@ -29,6 +30,20 @@ bool calledAsFinalizer(lua_State* L) noexcept {
 
 bool hasMetatable(lua_State* L, int index, const char* metatableName) noexcept {
 	return luaL_testudata(L, index, metatableName) != nullptr;
+}
+
+bool claimMetatableName(lua_State* state, const char* name, const void* key) {
+	// Separate registry entry per name; the metatable itself stays untouched.
+	const std::string claimName = std::string("luacpp.owner:") + name;
+	bool ok = true;
+	if (lua_getfield(state, LUA_REGISTRYINDEX, claimName.c_str()) == LUA_TLIGHTUSERDATA) {
+		ok = lua_touserdata(state, -1) == key;
+	} else {
+		lua_pushlightuserdata(state, const_cast<void*>(key));
+		lua_setfield(state, LUA_REGISTRYINDEX, claimName.c_str());
+	}
+	lua_pop(state, 1);
+	return ok;
 }
 
 bool pushMetatable(lua_State* state, const void* key, const char* name) {
