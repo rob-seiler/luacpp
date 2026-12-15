@@ -40,8 +40,9 @@ struct StateContext {
 	// Limits (state.limits) — see src/Limits.cpp.
 	std::uint64_t     instructionBudget = 0; // per outermost protected call; 0 = off
 	std::uint64_t     budgetLeft = 0;
-	std::atomic<bool> interruptRequested{false}; // set from any thread
-	std::atomic<bool> hookDirty{false};          // interrupt() changed the VM hook
+	bool              interruptible = false;     // count hook during protected calls
+	std::atomic<bool> interruptRequested{false}; // the only field set from another thread
+	std::atomic<bool> hookDirty{false};          // an abort switched to a per-instruction hook
 	std::uint8_t      abortReason = 0;           // detail::AbortReason
 	int               protectedDepth = 0;        // nesting of State::callFunction
 	// Memory limit: an allocator wrapper installed on first setMemoryLimit.

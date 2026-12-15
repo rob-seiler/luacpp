@@ -156,6 +156,37 @@ jobs:
       working-directory: build
       run: ctest --output-on-failure
 
+  # ThreadSanitizer on the limits tests: interrupt() is the one cross-thread
+  # entry point (#51).
+  tsan:
+    name: TSan (limits)
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: true
+
+    # TSan's shadow memory does not fit the runner kernel's default ASLR
+    # entropy ("unexpected memory mapping").
+    - name: Reduce ASLR entropy
+      run: sudo sysctl vm.mmap_rnd_bits=28
+
+    - name: Configure CMake
+      run: >
+        cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_EXAMPLES=OFF
+        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+        -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread
+        -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -S .
+
+    - name: Build
+      run: cmake --build build --target luacpp_test -j 4
+
+    - name: Test
+      env:
+        TSAN_OPTIONS: halt_on_error=1
+      run: ./build/luacpp_test --gtest_filter='*Limit*:*Interrupt*'
+
   # Static analysis. Every finding goes into the report (job summary and
   # artifact); the job fails only on findings from checks that are not in
   # tools/clang-tidy-baseline.txt. Same clang-tidy release as the pip package

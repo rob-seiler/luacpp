@@ -2,6 +2,7 @@
 
 #include <luacpp/State.hpp>
 #include <luacpp/Bind.hpp>
+#include <lua/lua.hpp> // lua_gethook
 
 #include "TestSupport.hpp"
 
@@ -88,35 +89,82 @@ TEST(LimitsTest, UserCountHookKeepsItsInterval) {
 
 // ---- interrupt --------------------------------------------------------------
 
-TEST(LimitsTest, InterruptFromAnotherThread) {
-	State lua(State::LibBase);
-	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
-	// Interrupt only once the call runs: an interrupt before it would be
-	// discarded by design (and the loop below would never end).
+// Runs @p script, which calls started() once it is under way, while another
+// thread interrupts it 10 ms later. An interrupt before the call would be
+// discarded by design (and the script would never end).
+Status runAndInterrupt(State& lua, const char* script) {
 	static std::atomic<bool> running;
 	running = false;
 	lua.registerNativeFunction("started", [](lua_State*) -> int {
 		running = true;
 		return 0;
 	});
-	std::thread stopper([&] {
+	std::thread stopper([&lua] {
 		while (!running) std::this_thread::yield();
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		lua.limits.interrupt();
 	});
-	const Status rc = lua.loadAndExecuteScript(R"(
-		started()
-		while true do pcall(function() while true do end end) end
-	)");
+	const Status rc = lua.loadAndExecuteScript(script);
 	stopper.join();
-	EXPECT_EQ(rc, Status::Interrupted);
+	return rc;
+}
+
+TEST(LimitsTest, InterruptFromAnotherThread) {
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.limits.setInterruptible(true);
+	EXPECT_EQ(runAndInterrupt(lua, "started() while true do end"), Status::Interrupted);
 	EXPECT_NE(lastMessage(log).find("script interrupted"), std::string::npos);
 	// The next call runs normally.
 	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok);
 }
 
+TEST(LimitsTest, InterruptStopsALoopInsidePcall) {
+	State lua(State::LibBase);
+	lua.limits.setInterruptible(true);
+	EXPECT_EQ(runAndInterrupt(lua, R"(
+		started()
+		while true do pcall(function() while true do end end) end
+	)"), Status::Interrupted);
+}
+
+TEST(LimitsTest, InterruptStopsALoopInACoroutine) {
+	State lua(State::LibBase | State::LibCoroutine);
+	lua.limits.setInterruptible(true); // before the coroutine is created
+	EXPECT_EQ(runAndInterrupt(lua, R"(
+		local co = coroutine.wrap(function() started() while true do end end)
+		co()
+	)"), Status::Interrupted);
+}
+
+TEST(LimitsTest, InstructionBudgetAlsoServesInterrupt) {
+	State lua(State::LibBase);
+	lua.limits.setInstructionBudget(std::uint64_t{1} << 62);
+	EXPECT_EQ(runAndInterrupt(lua, "started() while true do end"), Status::Interrupted);
+}
+
+TEST(LimitsTest, InterruptOnlySetsTheFlag) {
+	// interrupt() never touches the VM (another thread would race with it):
+	// without a limit there is no hook to see the flag.
+	State lua(State::LibBase);
+	lua.limits.interrupt();
+	EXPECT_EQ(lua_gethook(lua.getState()), nullptr);
+	EXPECT_FALSE(lua.limits.interruptible());
+}
+
+TEST(LimitsTest, SetInterruptibleInstallsAndRemovesTheHook) {
+	State lua(State::LibBase);
+	lua.limits.setInterruptible(true);
+	EXPECT_TRUE(lua.limits.interruptible());
+	EXPECT_NE(lua_gethook(lua.getState()), nullptr);
+	EXPECT_EQ(lua_gethookcount(lua.getState()), 1000);
+	lua.limits.setInterruptible(false);
+	EXPECT_EQ(lua_gethook(lua.getState()), nullptr);
+}
+
 TEST(LimitsTest, InterruptWithoutRunningCallDoesNotStopTheNextOne) {
 	State lua(State::LibBase);
+	lua.limits.setInterruptible(true);
 	lua.limits.interrupt();
 	EXPECT_EQ(lua.loadAndExecuteScript("for i = 1, 10000 do end x = 1"), Status::Ok);
 	EXPECT_EQ(readVar<int>(lua, "x"), 1);
@@ -129,6 +177,7 @@ int interruptSelf(State& lua) {
 
 TEST(LimitsTest, InterruptFromABoundFunction) {
 	State lua(State::LibBase);
+	lua.limits.setInterruptible(true);
 	lua.registerMethod("stop", [](State& s) { return interruptSelf(s); });
 	EXPECT_EQ(lua.loadAndExecuteScript("stop() while true do end"), Status::Interrupted);
 }

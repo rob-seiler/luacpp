@@ -36,14 +36,21 @@ std::size_t Limits::memoryUsed() const noexcept {
 	       static_cast<std::size_t>(lua_gc(L, LUA_GCCOUNTB));
 }
 
-void Limits::interrupt() noexcept {
+void Limits::setInterruptible(bool on) {
 	detail::StateContext* ctx = m_state.m_context;
-	ctx->interruptRequested.store(true, std::memory_order_relaxed);
-	ctx->hookDirty.store(true);
-	// lua_sethook may be called asynchronously (lua.c does it from a signal
-	// handler): a per-instruction count hook reaches the running script at
-	// its next instruction.
-	lua_sethook(ctx->state, &detail::masterHook, lua_gethookmask(ctx->state) | LUA_MASKCOUNT, 1);
+	ctx->interruptible = on;
+	detail::applyHook(ctx, m_state.getState());
+}
+
+bool Limits::interruptible() const noexcept {
+	return m_state.m_context->interruptible;
+}
+
+void Limits::interrupt() noexcept {
+	// Only the flag: lua_sethook from another thread races with the running VM
+	// (it walks and writes the thread's CallInfo chain). The count hook the
+	// executing thread installed (setInterruptible) picks the flag up.
+	m_state.m_context->interruptRequested.store(true, std::memory_order_relaxed);
 }
 
 } // namespace Lua

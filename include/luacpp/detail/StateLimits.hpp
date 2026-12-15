@@ -32,6 +32,7 @@ struct StatePolicy {
  * Reached as the @c limits member of a State:
  *   state.limits.setInstructionBudget(1'000'000);
  *   state.limits.setMemoryLimit(8 << 20);
+ *   state.limits.setInterruptible(true);
  *   state.limits.interrupt();             // from any thread
  *
  * A call stopped by a limit fails with LuaError::Status::Interrupted,
@@ -53,7 +54,9 @@ public:
 	 *
 	 * Counted across nested calls and coroutines created while it is set;
 	 * enforced in steps of up to 1000 instructions. Once exceeded, the call
-	 * keeps failing even if the script catches the error with pcall.
+	 * keeps failing even if the script catches the error with pcall. Its
+	 * count hook costs roughly 25-35 % on tight loops (see
+	 * setInterruptible) and also serves interrupt().
 	 */
 	void setInstructionBudget(std::uint64_t instructions);
 	std::uint64_t instructionBudget() const noexcept;
@@ -72,13 +75,27 @@ public:
 	std::size_t memoryUsed() const noexcept;
 
 	/**
+	 * @brief Make protected calls stoppable by interrupt() (default false).
+	 *
+	 * Installs a count hook that checks the interrupt flag every 1000
+	 * instructions. Any count hook makes Lua check every instruction,
+	 * whatever the interval: expect roughly 25-35 % on tight loops. An
+	 * instruction budget costs the same and also serves interrupt(). Call it
+	 * from the thread that runs the State.
+	 */
+	void setInterruptible(bool on);
+	bool interruptible() const noexcept;
+
+	/**
 	 * @brief Stop the running call with LuaError::Status::Interrupted.
 	 *
-	 * Thread-safe; the State must outlive the call. Takes effect at the next
-	 * Lua instruction of the main thread; a coroutine is reached only if it
-	 * was created while an instruction budget or a count hook was active.
-	 * Without a running call it does nothing: each outermost call starts
-	 * uninterrupted. A script cannot catch it with pcall.
+	 * Thread-safe: it only sets a flag; the State must outlive the call.
+	 * The flag is checked by luacpp's hook, so the State has to be
+	 * interruptible (setInterruptible) or have an instruction budget; the
+	 * call then stops within 1000 instructions. A coroutine is reached only
+	 * if it was created while that hook was active. Without a running call
+	 * it does nothing: each outermost call starts uninterrupted. A script
+	 * cannot catch it with pcall.
 	 */
 	void interrupt() noexcept;
 
