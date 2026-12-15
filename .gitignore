@@ -1,5 +1,6 @@
 build
 build_*
+# Lua sources unpacked into the source tree by luacpp <= 0.4.0 (now in the build tree)
 extern/lua/include
 extern/lua/src
 /.vscode
