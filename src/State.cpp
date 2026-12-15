@@ -2,6 +2,7 @@
 #include <lua/lua.hpp>
 
 #include "Limits.hpp"
+#include <detail/CallGuard.hpp>
 
 #include <cassert>
 #include <stdexcept> //std::logic_error
@@ -410,7 +411,9 @@ bool State::assignMetaTable(const char* name) {
 int State::dispatchMethod(lua_State* state) {
 	const int32_t index = static_cast<int32_t>(lua_tointeger(state, lua_upvalueindex(1)));
 	State* luaState = static_cast<State*>(lua_touserdata(state, lua_upvalueindex(2)));
-	return luaState->m_callbacks[index](*luaState);
+	// registerMethod callbacks are bound C++ like any other: a std::exception
+	// becomes a Lua error (detail/CallGuard.hpp).
+	return detail::callCatching(state, [&]() -> int { return luaState->m_callbacks[index](*luaState); });
 }
 
 bool State::loadFunction(const detail::CString& funcName) {

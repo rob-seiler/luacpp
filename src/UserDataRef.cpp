@@ -4,6 +4,7 @@
 #include <lua/lua.hpp>
 
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -141,8 +142,11 @@ struct UpcastSearch {
 	const char* target;
 	void*       found     = nullptr;
 	bool        ambiguous = false;
-	// Path of the current DFS position, and the one that produced `found`.
+	// Path of the current DFS position, and a copy of the one that produced
+	// `found` (the search goes on after a hit to detect ambiguity, and
+	// overwrites `path` while doing so).
 	UpcastFn    path[kMaxPath] = {};
+	UpcastFn    foundPath[kMaxPath] = {};
 	int         foundLength = 0;
 };
 
@@ -173,6 +177,7 @@ void collectUpcasts(lua_State* L, int record, void* ptr, UpcastSearch& search, i
 			if (search.found == nullptr) {
 				search.found = basePtr;
 				search.foundLength = depth + 1;
+				std::copy(search.path, search.path + depth + 1, search.foundPath);
 			} else if (search.found != basePtr) {
 				search.ambiguous = true;
 			}
@@ -197,7 +202,7 @@ void cachePath(lua_State* L, int record, const void* targetKey, const UpcastSear
 	}
 	const std::size_t bytes = sizeof(UpcastFn) * static_cast<std::size_t>(search.foundLength);
 	void* block = lua_newuserdatauv(L, bytes, 0);
-	std::memcpy(block, search.path, bytes);
+	std::memcpy(block, search.foundPath, bytes);
 	lua_rawsetp(L, -2, targetKey);
 	lua_pop(L, 1);
 }
@@ -324,6 +329,11 @@ std::shared_ptr<void> sharedOwnerAt(lua_State* L, int index) {
 	if (isBox) owner = static_cast<OwnerBox*>(lua_touserdata(L, -1))->owner;
 	lua_pop(L, 1); // the anchor
 	return owner;
+}
+
+void raiseCppException(lua_State* L, const char* what) {
+	luaL_error(L, "C++ exception: %s", (what != nullptr && what[0] != 0) ? what : "(no message)");
+	std::abort();
 }
 
 void raiseNotOwning(lua_State* L) {

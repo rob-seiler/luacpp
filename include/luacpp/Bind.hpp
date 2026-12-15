@@ -14,6 +14,7 @@
 #include "Table.hpp"
 #include "Basics.hpp"
 #include "detail/ArgumentExtractor.hpp"
+#include "detail/CallGuard.hpp"
 #include "detail/PushResult.hpp"
 #include "Synchronize.hpp"
 
@@ -110,26 +111,28 @@ int invokeMethod(lua_State* lvm, std::index_sequence<I...>) {
 	using R         = typename Traits::ReturnType;
 	using ArgsTuple = typename Traits::ArgsTuple;
 
-	T* self = checkUserData<T>(lvm, 1);
-	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
 
-	if constexpr (std::is_void_v<R>) {
-		(self->*Method)(
-			ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
-				::extract(lvm, 2 + static_cast<int>(I))...);
-		return 0;
-	} else {
-		// Declare result with type R so reference-returning methods bind
-		// to the original object; std::forward<R> keeps that distinction:
-		// class references/pointers become reference userdata anchored to
-		// `self` (stack index 1), owned values are moved into new userdata.
-		// A tuple/pair result becomes multiple Lua return values.
-		R result = (self->*Method)(
-			ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
-				::extract(lvm, 2 + static_cast<int>(I))...);
-		CallState call(lvm);
-		return pushResultAnchored(call, std::forward<R>(result), 1);
-	}
+		if constexpr (std::is_void_v<R>) {
+			(self->*Method)(
+				ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
+					::extract(lvm, 2 + static_cast<int>(I))...);
+			return 0;
+		} else {
+			// Declare result with type R so reference-returning methods bind
+			// to the original object; std::forward<R> keeps that distinction:
+			// class references/pointers become reference userdata anchored to
+			// `self` (stack index 1), owned values are moved into new userdata.
+			// A tuple/pair result becomes multiple Lua return values.
+			R result = (self->*Method)(
+				ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
+					::extract(lvm, 2 + static_cast<int>(I))...);
+			CallState call(lvm);
+			return pushResultAnchored(call, std::forward<R>(result), 1);
+		}
+	});
 }
 
 template <auto Method>
@@ -145,20 +148,22 @@ int propertyGetter(lua_State* lvm) {
 	using T         = typename Traits::ClassType;
 	using FieldType = typename Traits::FieldType;
 
-	T* self = checkUserData<T>(lvm, 1);
-	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
 
-	static_assert(!is_tuple_like_v<FieldType>,
-	              "luacpp: std::tuple/std::pair members cannot be bound as a "
-	              "property (a property reads as exactly one Lua value)");
+		static_assert(!is_tuple_like_v<FieldType>,
+		              "luacpp: std::tuple/std::pair members cannot be bound as a "
+		              "property (a property reads as exactly one Lua value)");
 
-	// The field is an lvalue of `self`: a bound-class field becomes a
-	// reference anchored to `self` (stack index 1), so `obj.pos.x = 5` writes
-	// through to obj and `obj` outlives `pos`. Everything else — including
-	// the contents of a std::optional field — is pushed by value.
-	CallState call(lvm);
-	pushResultAnchored(call, self->*Field, 1);
-	return 1;
+		// The field is an lvalue of `self`: a bound-class field becomes a
+		// reference anchored to `self` (stack index 1), so `obj.pos.x = 5` writes
+		// through to obj and `obj` outlives `pos`. Everything else — including
+		// the contents of a std::optional field — is pushed by value.
+		CallState call(lvm);
+		pushResultAnchored(call, self->*Field, 1);
+		return 1;
+	});
 }
 
 template <auto Field>
@@ -167,10 +172,12 @@ int propertySetter(lua_State* lvm) {
 	using T         = typename Traits::ClassType;
 	using FieldType = typename Traits::FieldType;
 
-	T* self = checkUserData<T>(lvm, 1);
-	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
-	self->*Field = ArgumentExtractor<FieldType>::extract(lvm, 2);
-	return 0;
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		self->*Field = ArgumentExtractor<FieldType>::extract(lvm, 2);
+		return 0;
+	});
 }
 
 // Computed property: `Getter` is a member function without parameters.
@@ -185,12 +192,14 @@ int computedGetter(lua_State* lvm) {
 	static_assert(!is_tuple_like_v<remove_cvref_t<R>>,
 	              "luacpp: a property getter returns exactly one Lua value");
 
-	T* self = checkUserData<T>(lvm, 1);
-	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
-	R result = (self->*Getter)();
-	CallState call(lvm);
-	pushResultAnchored(call, std::forward<R>(result), 1);
-	return 1;
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		R result = (self->*Getter)();
+		CallState call(lvm);
+		pushResultAnchored(call, std::forward<R>(result), 1);
+		return 1;
+	});
 }
 
 // Computed property: `Setter` is a member function with one parameter.
@@ -201,11 +210,13 @@ int computedSetter(lua_State* lvm) {
 	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 1,
 	              "luacpp: a property setter takes exactly one parameter");
 
-	T* self = checkUserData<T>(lvm, 1);
-	[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
-	(self->*Setter)(ArgumentExtractor<std::tuple_element_t<0, typename Traits::ArgsTuple>>
-		::extract(lvm, 2));
-	return 0;
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		(self->*Setter)(ArgumentExtractor<std::tuple_element_t<0, typename Traits::ArgsTuple>>
+			::extract(lvm, 2));
+		return 0;
+	});
 }
 
 template <typename T, auto Getter, auto Setter, bool ForceReadOnly>
@@ -249,9 +260,11 @@ void bindProperty(State& state, const char* name) {
 
 template <typename T>
 int lockGuardWrapper(lua_State* lvm) {
-	T* self = checkUserData<T>(lvm, 1);
-	pushLockGuard(lvm, self, &lockErased<T>, &unlockErased<T>, 1);
-	return 1;
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		pushLockGuard(lvm, self, &lockErased<T>, &unlockErased<T>, 1);
+		return 1;
+	});
 }
 
 template <typename F> struct FreeFunctionTraits;
@@ -268,16 +281,18 @@ int invokeFreeFunction(lua_State* lvm, std::index_sequence<I...>) {
 	using R         = typename Traits::ReturnType;
 	using ArgsTuple = typename Traits::ArgsTuple;
 
-	if constexpr (std::is_void_v<R>) {
-		Fn(ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
-			   ::extract(lvm, 1 + static_cast<int>(I))...);
-		return 0;
-	} else {
-		R result = Fn(ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
-		                  ::extract(lvm, 1 + static_cast<int>(I))...);
-		CallState call(lvm);
-		return pushResult(call, std::forward<R>(result));
-	}
+	return callCatching(lvm, [lvm]() -> int {
+		if constexpr (std::is_void_v<R>) {
+			Fn(ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
+				   ::extract(lvm, 1 + static_cast<int>(I))...);
+			return 0;
+		} else {
+			R result = Fn(ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
+			                  ::extract(lvm, 1 + static_cast<int>(I))...);
+			CallState call(lvm);
+			return pushResult(call, std::forward<R>(result));
+		}
+	});
 }
 
 template <auto Fn>
@@ -293,10 +308,12 @@ template <typename T, typename... Args>
 void Bind::constructor(State& state, const char* name) {
 	state.createTable(name, [](Table&) { /* empty constructor table */ });
 	int (*callFunc)(lua_State*) = [](lua_State* lvm) -> int {
-		State L(lvm);
-		detail::createInUserdata<T, Args...>(L, 2);
-		detail::assignMetatable(lvm, detail::typeKey<T>(), Metatable<T>::metatableName());
-		return 1;
+		return detail::callCatching(lvm, [lvm]() -> int {
+			State L(lvm);
+			detail::createInUserdata<T, Args...>(L, 2);
+			detail::assignMetatable(lvm, detail::typeKey<T>(), Metatable<T>::metatableName());
+			return 1;
+		});
 	};
 	detail::setCallMetatableOnGlobal(state.getState(), name, callFunc);
 }
@@ -332,10 +349,12 @@ void Bind::sharedConstructor(State& state, const char* name) {
 	state.createTable(name, [](Table&) { /* empty constructor table */ });
 	int (*callFunc)(lua_State*) = [](lua_State* lvm) -> int {
 		// Stack: [constructorTable, args...]
-		std::shared_ptr<T> object = detail::makeSharedFromStack<T, Args...>(
-			lvm, 2, std::index_sequence_for<Args...>{});
-		Stack<std::shared_ptr<T>>::push(lvm, object);
-		return 1;
+		return detail::callCatching(lvm, [lvm]() -> int {
+			std::shared_ptr<T> object = detail::makeSharedFromStack<T, Args...>(
+				lvm, 2, std::index_sequence_for<Args...>{});
+			Stack<std::shared_ptr<T>>::push(lvm, object);
+			return 1;
+		});
 	};
 	detail::setCallMetatableOnGlobal(state.getState(), name, callFunc);
 }

@@ -71,6 +71,8 @@ public:
 	static void setStackTop(lua_State* state, int newTop);
 
 	static void pushNil(lua_State* state);
+	/// Removes the metatable of the value at @p index (lua_setmetatable with nil).
+	static void removeMetatable(lua_State* state, int index);
 	static void pushBoolean(lua_State* state, bool value);
 	static void pushNumber(lua_State* state, double value);
 	static void pushInteger(lua_State* state, int64_t value);
