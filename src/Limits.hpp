@@ -34,7 +34,7 @@ void* limitedAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize);
 // which Lua 5.5 uses for long strings built by luaL_Buffer.
 void trackMemory(StateContext* ctx) noexcept;
 
-// True (and cleared) if interrupt()/an abort changed the VM hook. The plain
+// True (and cleared) if an abort changed the VM hook. The plain
 // load first keeps the common case free of a locked instruction.
 inline bool takeHookDirty(StateContext* ctx) noexcept {
 	return ctx->hookDirty.load(std::memory_order_relaxed) && ctx->hookDirty.exchange(false);
@@ -50,7 +50,9 @@ public:
 			ctx->interruptRequested.store(false, std::memory_order_relaxed);
 			ctx->abortReason = AbortNone;
 			ctx->budgetLeft = ctx->instructionBudget;
-			if (takeHookDirty(ctx) || (thread != ctx->state && ctx->instructionBudget != 0)) {
+			// A coroutine called directly gets the limits' count hook too.
+			if (takeHookDirty(ctx) ||
+			    (thread != ctx->state && (ctx->instructionBudget != 0 || ctx->interruptible))) {
 				applyHook(ctx, thread);
 			}
 		}
@@ -70,7 +72,7 @@ public:
 		if (--m_ctx->protectedDepth == 0) {
 			m_ctx->abortReason = AbortNone;
 			m_ctx->interruptRequested.store(false, std::memory_order_relaxed);
-			// interrupt()/an abort switched to a per-instruction hook: restore
+			// An abort switched to a per-instruction hook: restore
 			// (also on the calling thread, if it is a coroutine).
 			if (takeHookDirty(m_ctx)) applyHook(m_ctx, m_thread);
 		}

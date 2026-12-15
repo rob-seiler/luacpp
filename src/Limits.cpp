@@ -11,9 +11,9 @@ namespace detail {
 
 namespace {
 
-// Budget granularity: the count hook fires every kBudgetStep instructions,
-// so a budget is enforced to within one step.
-constexpr std::uint64_t kBudgetStep = 1000;
+// Limit granularity: the count hook fires every kLimitStep instructions, so a
+// budget is enforced, and an interrupt seen, within one step.
+constexpr std::uint64_t kLimitStep = 1000;
 
 int hookEventMask(int event) {
 	return event == LUA_HOOKTAILCALL ? LUA_MASKCALL : (1 << event);
@@ -86,7 +86,7 @@ void masterHook(lua_State* L, lua_Debug* ar) {
 	}
 
 	if (ar->event == LUA_HOOKCOUNT) {
-		// The thread's own count: interrupt() may have switched it to 1, and
+		// The thread's own count: an abort may have switched it to 1, and
 		// coroutines keep the count they were created with.
 		const int step = std::max(lua_gethookcount(L), 1);
 		if (ctx->instructionBudget != 0 && protectedCall) {
@@ -122,8 +122,12 @@ void applyHook(StateContext* ctx, lua_State* thread) noexcept {
 		mask = ctx->debugMask & ~LUA_MASKCOUNT;
 		if ((ctx->debugMask & LUA_MASKCOUNT) && ctx->debugCount > 0) count = ctx->debugCount;
 	}
-	if (ctx->instructionBudget != 0) {
-		const int step = static_cast<int>(std::min(ctx->instructionBudget, kBudgetStep));
+	// The budget needs a count hook to count, interrupt() one to be seen.
+	std::uint64_t limitStep = 0;
+	if (ctx->instructionBudget != 0) limitStep = std::min(ctx->instructionBudget, kLimitStep);
+	else if (ctx->interruptible)     limitStep = kLimitStep;
+	if (limitStep != 0) {
+		const int step = static_cast<int>(limitStep);
 		count = count != 0 ? std::gcd(count, step) : step;
 	}
 	if (count != 0) mask |= LUA_MASKCOUNT;
