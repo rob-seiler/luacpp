@@ -200,6 +200,14 @@ TEST_F(NumberConversionTest, GenericKeepsTheSubtype) {
 	EXPECT_TRUE(Generic(static_cast<double>(big - 1)) < Generic(big));
 	EXPECT_FALSE(Generic(big) == Generic(static_cast<double>(big)));
 
+	// nan: unequal to itself (as in Lua), ordered after every number.
+	const Generic nan(std::numeric_limits<double>::quiet_NaN());
+	EXPECT_FALSE(nan == nan);
+	EXPECT_TRUE(Generic(1) < nan);
+	EXPECT_TRUE(Generic(1e300) < nan);
+	EXPECT_FALSE(nan < Generic(1));
+	EXPECT_FALSE(nan < nan);
+
 	// Pushing keeps the subtype and the full string.
 	lua.variables.withTableDo("out", [&](Table& table) {
 		table.writeGeneric({{Generic("f"), f}, {Generic("i"), i}, {Generic("s"), map.at(Generic("s"))}});

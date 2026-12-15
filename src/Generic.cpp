@@ -192,7 +192,14 @@ bool Generic::operator<(const Generic& other) const {
 	if (m_type != other.m_type) return m_type < other.m_type;
 	if (m_type == Type::Number) {
 		int result = 0;
-		return compareNumbers(m_value, other.m_value, result) && result < 0;
+		if (compareNumbers(m_value, other.m_value, result)) return result < 0;
+		// nan is unordered; sort it after every number (nan ~ nan) so that
+		// std::map<Generic, Generic> keeps a strict weak ordering.
+		const auto isNan = [](const Value& v) {
+			const auto* d = std::get_if<double>(&v);
+			return d && std::isnan(*d);
+		};
+		return !isNan(m_value) && isNan(other.m_value);
 	}
 	return std::visit(Comparator{}, m_value, other.m_value);
 }
