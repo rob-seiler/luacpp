@@ -30,7 +30,7 @@ int main() {
 
 ## Carrying state through upvalues: `registerNativeFunctionWithUpvalues`
 
-If your callback needs access to an object, attach it as an upvalue. Inside the function you read it back via `getUpValue`.
+If your callback needs access to an object, attach it as an upvalue. Inside the function you read it back via `getUpValue`. A pointer travels as light userdata: read it as `void*` (or `const void*`) and cast it back. `getUpValue<User*>` would expect a bound `User` object instead.
 
 ```c++
 #include <luacpp/State.hpp>
@@ -42,7 +42,7 @@ struct User {
 
 int sayHello(lua_State* lvm) {
     Lua::State lua(lvm);
-    const User* user = lua.getUpValue<const User*>(1);
+    const auto* user = static_cast<const User*>(lua.getUpValue<const void*>(1));
     std::cout << "Hello " << user->name << std::endl;
     return 0;
 }

@@ -185,7 +185,7 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 		find_package(Python3 COMPONENTS Interpreter QUIET)
 	endif()
 	if(Python3_Interpreter_FOUND)
-		file(GLOB LUACPP_DOC_FILES ${PROJECT_SOURCE_DIR}/docs/*.md)
+		file(GLOB LUACPP_DOC_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/*.md)
 		list(APPEND LUACPP_DOC_FILES ${PROJECT_SOURCE_DIR}/README.md
 		                             ${PROJECT_SOURCE_DIR}/tools/doc_snippets.py)
 		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LUACPP_DOC_FILES})

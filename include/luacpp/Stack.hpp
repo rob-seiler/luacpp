@@ -99,9 +99,9 @@ struct Stack {
 			// For class types, use type-safe checkUserData
 			if constexpr (std::is_class_v<PointeeType>) {
 				static_assert(detail::metatable_visible<PointeeType>::value,
-					"Stack<T*>::get for a class type requires <luacpp/Metatable.hpp> "
-					"to be included (typically pulled in transitively via "
-					"<luacpp/State.hpp>). Add the include and retry.");
+					"Stack<T*>::get for a class type reads a bound object and requires "
+					"<luacpp/Metatable.hpp> (or <luacpp/Bind.hpp>). A raw pointer "
+					"pushed as light userdata reads back as void*.");
 				return detail::checkUserDataAs<PointeeType>(
 					state, index, Metatable<PointeeType>::metatableName());
 			} else {
