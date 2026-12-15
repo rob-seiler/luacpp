@@ -83,7 +83,7 @@ struct CountingAlloc {
 // A wrapper around a coroutine of a foreign VM does not own the VM.
 TEST(HostSafetyTest, WrappingAForeignCoroutineDoesNotCloseTheVM) {
 	CountingAlloc counter;
-	lua_State* L = lua_newstate(&CountingAlloc::alloc, &counter, 0);
+	lua_State* L = newRawState(&CountingAlloc::alloc, &counter);
 	ASSERT_NE(L, nullptr);
 	lua_State* co = lua_newthread(L);
 	{

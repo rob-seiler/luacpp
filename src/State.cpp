@@ -2,6 +2,7 @@
 #include <lua/lua.hpp>
 
 #include "Limits.hpp"
+#include "LuaCompat.hpp"
 #include <detail/CallGuard.hpp>
 
 #include <cassert>
@@ -11,6 +12,7 @@
 #include <utility>   //std::exchange
 
 namespace {
+#if LUACPP_HAS_EXTERNAL_STRINGS
 // Detects whether s.data() points into the std::string object itself (Short
 // String Optimization). Portable across libstdc++, libc++ and MSVC. uintptr_t
 // conversion sidesteps the UB of comparing pointers from different objects.
@@ -19,6 +21,7 @@ bool hasInlineStorage(const std::string& s) {
 	const auto begin = reinterpret_cast<std::uintptr_t>(&s);
 	return data >= begin && data < begin + sizeof(std::string);
 }
+#endif
 
 // Statuses for which Lua left an error object on the top of the stack.
 // Everything else (Ok, Yield, and the synthetic luacpp-side codes with
@@ -191,6 +194,7 @@ State::~State() {
 	detail::StateRegistry::release(m_context);
 }
 
+#if LUACPP_HAS_EXTERNAL_STRINGS
 void State::pushExternalString(const std::string& s) {
 	if (hasInlineStorage(s)) {
 		// SBO: bytes live inside the std::string object. Referencing them
@@ -221,6 +225,7 @@ void State::transferStringOwnership(std::string s) {
 	holder->swap(s);
 	anchorOwned(holder, &State::deleteTyped<std::string>);
 }
+#endif
 
 void State::anchorOwned(void* ptr, void (*deleter)(void*)) {
 	// Local scope guard: owns ptr until ownership is committed to Lua's GC.
@@ -269,7 +274,7 @@ void State::anchorOwned(void* ptr, void (*deleter)(void*)) {
 }
 
 void State::openLibrary(Library library) {
-	luaL_openselectedlibs(m_state, static_cast<int>(library), 0);
+	detail::openSelectedLibs(m_state, static_cast<int>(library), 0);
 	if (library & LibBase) detail::applyBasePolicy(m_state, m_context);
 }
 
@@ -278,7 +283,7 @@ void State::preloadLibrary(Library library) {
 	// policy (dofile, loadfile, binary load back), so a restrictive policy
 	// leaves it out.
 	if (m_context->restrictedBaseLibrary || !m_context->binaryChunks) library &= ~LibBase;
-	luaL_openselectedlibs(m_state, 0, static_cast<int>(library));
+	detail::openSelectedLibs(m_state, 0, static_cast<int>(library));
 }
 
 void State::addModuleSearchPath(const std::string& pattern, bool forNativeModule) {

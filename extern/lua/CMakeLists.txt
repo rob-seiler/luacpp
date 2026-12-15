@@ -22,11 +22,16 @@ endif()
 # tree: a read-only checkout and several build directories side by side keep
 # working. A stamp records which tarball was unpacked; a different tarball
 # (an update in extern/lua) replaces the sources on the next configure.
-file(GLOB LUA_TARBALLS "${PROJECT_SOURCE_DIR}/lua*.tar.gz")
-if(NOT LUA_TARBALLS)
-	message(FATAL_ERROR "No lua*.tar.gz file found in ${PROJECT_SOURCE_DIR}")
+# One tarball per supported minor version; LUACPP_LUA_VERSION picks it.
+if(NOT DEFINED LUACPP_LUA_VERSION)
+	set(LUACPP_LUA_VERSION "5.5")
 endif()
-list(GET LUA_TARBALLS 0 LUA_TARBALL) #use the first tarball found
+file(GLOB LUA_TARBALLS "${PROJECT_SOURCE_DIR}/lua-${LUACPP_LUA_VERSION}.*.tar.gz")
+list(LENGTH LUA_TARBALLS LUA_TARBALL_COUNT)
+if(NOT LUA_TARBALL_COUNT EQUAL 1)
+	message(FATAL_ERROR "Expected exactly one lua-${LUACPP_LUA_VERSION}.*.tar.gz in ${PROJECT_SOURCE_DIR}, found ${LUA_TARBALL_COUNT}")
+endif()
+list(GET LUA_TARBALLS 0 LUA_TARBALL)
 get_filename_component(LUA_TARBALL_NAME "${LUA_TARBALL}" NAME)
 string(REGEX REPLACE "\\.tar\\.gz$" "" LUA_DIST_NAME "${LUA_TARBALL_NAME}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LUA_TARBALL}")
@@ -137,6 +142,13 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h
 #  define LUALIB_API LUACPP_API_DECL
 #  undef LUAMOD_API
 #  define LUAMOD_API LUACPP_API_DECL
+#endif
+// Lua 5.4's luaconf.h defines these only when the including file has set
+// LUA_CORE or LUA_LIB, which every Lua source does, but only after this
+// header ran luaconf.h (its include guard then skips the second pass).
+#if !defined(l_likely)
+#  define l_likely(x) luai_likely(x)
+#  define l_unlikely(x) luai_unlikely(x)
 #endif
 ")
 

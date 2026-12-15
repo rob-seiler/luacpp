@@ -1,6 +1,7 @@
 #pragma once
 
 #include <luacpp/State.hpp>
+#include <lua/lua.hpp>
 
 #include <stdexcept>
 #include <string>
@@ -19,6 +20,15 @@ T readVar(State& s, const char* name) {
 		    std::string("readVar: '") + name + "' missing or wrong type");
 	}
 	return *v;
+}
+
+// lua_newstate with a custom allocator; Lua 5.5 added the seed parameter.
+inline lua_State* newRawState(lua_Alloc alloc, void* ud) {
+#if LUA_VERSION_NUM >= 505
+	return lua_newstate(alloc, ud, 0);
+#else
+	return lua_newstate(alloc, ud);
+#endif
 }
 
 #ifdef LUACPP_TEST_DATA_DIR

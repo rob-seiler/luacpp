@@ -72,6 +72,16 @@ function(luacpp_strict_warnings target)
 	endif()
 endfunction()
 
+# Lua version to build against: the matching tarball in extern/lua (the
+# latest patch release of each supported minor version). Features only one
+# version has are compile-time gated (LUACPP_HAS_* in detail/Config.hpp).
+set(LUACPP_LUA_VERSION "5.5" CACHE STRING "Lua version to build against (5.4 or 5.5)")
+set_property(CACHE LUACPP_LUA_VERSION PROPERTY STRINGS 5.4 5.5)
+if(NOT LUACPP_LUA_VERSION MATCHES "^5\\.[45]$")
+	message(FATAL_ERROR "LUACPP_LUA_VERSION must be 5.4 or 5.5 (got '${LUACPP_LUA_VERSION}')")
+endif()
+string(REPLACE "." "0" LUACPP_LUA_VERSION_NUM "${LUACPP_LUA_VERSION}") # 5.4 -> 504
+
 if(LUACPP_ENABLE_CMODULE_LOADING)
 	# Unify runtime artifacts in build/bin so that lua.dll, the test EXE
 	# and any plugin DLL land in the same directory — required on Windows
@@ -109,6 +119,9 @@ target_link_libraries(
 	PUBLIC
 	lua
 )
+
+# The headers do not include lua.h: they learn the Lua version from here.
+target_compile_definitions(${PROJECT_NAME} PUBLIC LUACPP_LUA_VERSION_NUM=${LUACPP_LUA_VERSION_NUM})
 
 # luacpp requires a complete C++17 standard library. Toolchains that keep
 # std::filesystem in a separate library (GCC 8: stdc++fs) link it themselves;

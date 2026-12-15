@@ -27,12 +27,28 @@ jobs:
       # plugin smoke test on Linux/macOS.
       #
       # Clang/OFF additionally runs under ASan + UBSan (LUACPP_SANITIZE).
+      #
+      # All of these build against Lua 5.5; two extra jobs cover Lua 5.4
+      # (GCC with C module loading, MSVC without).
       matrix:
         os: [ubuntu-latest, windows-latest]
         build_type: [Release]
         c_compiler: [gcc, clang, cl]
         cmodule_loading: [OFF, ON]
+        lua_version: ['5.5']
         include:
+          - os: ubuntu-latest
+            build_type: Release
+            c_compiler: gcc
+            cpp_compiler: g++
+            cmodule_loading: ON
+            lua_version: '5.4'
+          - os: windows-latest
+            build_type: Release
+            c_compiler: cl
+            cpp_compiler: cl
+            cmodule_loading: OFF
+            lua_version: '5.4'
           - os: windows-latest
             c_compiler: cl
             cpp_compiler: cl
@@ -77,6 +93,7 @@ jobs:
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -DLUACPP_ENABLE_CMODULE_LOADING=${{ matrix.cmodule_loading }}
         -DLUACPP_SANITIZE=${{ matrix.sanitize || 'OFF' }}
+        -DLUACPP_LUA_VERSION=${{ matrix.lua_version }}
         -DLUACPP_WARNINGS_AS_ERRORS=ON
         -S ${{ github.workspace }}
 

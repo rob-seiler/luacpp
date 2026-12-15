@@ -3,6 +3,7 @@
 #include <luacpp/State.hpp>
 #include <luacpp/Basics.hpp>
 #include <lua/lua.hpp>
+#include "TestSupport.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -11,6 +12,9 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+// lua_pushexternalstring is Lua 5.5 only.
+#if LUACPP_HAS_EXTERNAL_STRINGS
 
 namespace Lua {
 namespace {
@@ -325,7 +329,7 @@ TEST_F(ExternalStringTest, anchorOwned_oomMidSequence_releasesObject) {
 	int allocsForTransfer = 0;
 	{
 		CountingAllocator probe{kHugeBudget, 0};
-		lua_State* raw = lua_newstate(&CountingAllocator::alloc, &probe, 0);
+		lua_State* raw = newRawState(&CountingAllocator::alloc, &probe);
 		ASSERT_NE(raw, nullptr);
 		lua_atpanic(raw, &throwingPanic);
 		{
@@ -349,7 +353,7 @@ TEST_F(ExternalStringTest, anchorOwned_oomMidSequence_releasesObject) {
 		DestructionCounter::liveCount = 0;
 
 		CountingAllocator counter{kHugeBudget, 0};
-		lua_State* raw = lua_newstate(&CountingAllocator::alloc, &counter, 0);
+		lua_State* raw = newRawState(&CountingAllocator::alloc, &counter);
 		ASSERT_NE(raw, nullptr);
 		lua_atpanic(raw, &throwingPanic);
 
@@ -372,3 +376,5 @@ TEST_F(ExternalStringTest, anchorOwned_oomMidSequence_releasesObject) {
 
 } // namespace
 } // namespace Lua
+
+#endif // LUACPP_HAS_EXTERNAL_STRINGS
