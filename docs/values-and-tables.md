@@ -25,6 +25,31 @@ if (x) {
 
 For interacting with function arguments and upvalues inside a callback there are dedicated helpers — `getArgument<T>(index)` and `getUpValue<T>(index)`.
 
+## Numbers and strings
+
+Lua numbers are either integers or floats. luacpp keeps the subtype when it
+pushes a value: C++ integers become Lua integers, `float`/`double` become Lua
+floats (`3` and `3.0` stay different in `math.type`).
+
+Reading converts only when no value is lost:
+
+- **Integer types** accept integers and floats with an exact integer value
+  (`2` and `2.0`, not `2.5`), within the range of the target type (`300`
+  does not fit `int8_t`). `uint64_t` accepts the whole `int64_t` range and
+  wraps, matching how it is pushed.
+- **`float`** rejects finite values beyond its range; `inf` and `nan` convert.
+- **Strings** accept only strings, and keep embedded zeros.
+- There is no string ↔ number coercion: `"2"` is not a number and `2` is not
+  a string.
+
+What happens on a mismatch depends on the side. In a bound function,
+property or native callback (`getArgument`) the script gets a Lua error
+(`bad argument #1 to 'f' (number has no integer representation)`). A
+missing number argument is an error too; use `std::optional<T>` for
+optional ones. On the host side, `variables.read`,
+`executeFunctionReturning` and table reads return `nullopt` / `false`, or
+skip / throw for `readTableIfMatching` / `readTable`.
+
 ## Optional values
 
 `std::optional<T>` maps to "a `T` or `nil`" everywhere a value crosses the
@@ -80,7 +105,7 @@ The simplest case is a table where every value has the same type. `variables.rea
 Lua::State state;
 try {
     std::map<std::string, double> values = state.variables.readTable<std::string, double>("lut");
-} catch (const Lua::TypeMismatchException& e) {
+} catch (const Lua::TypeMismatchException&) {
     // handle exception
 }
 ```
@@ -88,6 +113,13 @@ try {
 ### Type-erased reads: `variables.readTableGeneric`
 
 If you want to inspect a table without committing to a value type, `variables.readTableGeneric` wraps each cell in a `Generic` that can be queried or converted to string.
+
+A number keeps its subtype (`isInteger()` / `isDouble()`), and `toString()`
+formats it as Lua does (`2`, `2.0`, `2.5`). `get<T>()` for an arithmetic `T`
+converts between the subtypes under the rules above and throws
+`std::out_of_range` when the value does not fit; a value that is not a number
+throws `std::bad_variant_access`. As in Lua, `2` and `2.0` compare equal, so
+they are the same key in a `std::map<Generic, Generic>`.
 
 ```c++
 Lua::State state;

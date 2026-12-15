@@ -3,6 +3,10 @@
 #include <Table.hpp>
 #include <State.hpp>
 
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
 namespace {
 
 struct Comparator {
@@ -20,11 +24,42 @@ struct Comparator {
     bool operator()(const T&, const U&) const { return false; }
 };
 
-template <>
-bool Comparator::operator()(const double& lhs, const int64_t& rhs) const { return lhs < static_cast<double>(rhs); }
+// Exact comparison of an integer with a float, as Lua compares mixed
+// subtypes (no rounding of large integers): -1, 0 or 1. @p d is not nan.
+int compareIntFloat(int64_t i, double d) {
+	if (d >= 9223372036854775808.0) return -1;
+	if (d < -9223372036854775808.0) return 1;
+	const double floor = std::floor(d); // within int64 range now
+	const auto fi = static_cast<int64_t>(floor);
+	if (i != fi) return i < fi ? -1 : 1;
+	return floor == d ? 0 : -1; // i == floor(d) < d
+}
 
-template <>
-bool Comparator::operator()(const int64_t& lhs, const double& rhs) const { return static_cast<double>(lhs) < rhs; }
+// Numeric comparison of two numbers of either subtype. False if unordered (nan).
+bool compareNumbers(const Lua::Generic::Value& a, const Lua::Generic::Value& b, int& result) {
+	const auto* ai = std::get_if<int64_t>(&a);
+	const auto* bi = std::get_if<int64_t>(&b);
+	if (ai && bi) {
+		result = *ai < *bi ? -1 : (*ai > *bi ? 1 : 0);
+		return true;
+	}
+	if (ai) {
+		const double bd = std::get<double>(b);
+		if (std::isnan(bd)) return false;
+		result = compareIntFloat(*ai, bd);
+		return true;
+	}
+	const double ad = std::get<double>(a);
+	if (std::isnan(ad)) return false;
+	if (bi) {
+		result = -compareIntFloat(*bi, ad);
+		return true;
+	}
+	const double bd = std::get<double>(b);
+	if (std::isnan(bd)) return false;
+	result = ad < bd ? -1 : (ad > bd ? 1 : 0);
+	return true;
+}
 
 } //namespace anonymous
 
@@ -40,7 +75,13 @@ std::string Generic::toString() const {
 			if (std::holds_alternative<int64_t>(m_value)) {
 				return std::to_string(std::get<int64_t>(m_value));
 			} else {
-				return std::to_string(std::get<double>(m_value));
+				// As Lua's tostring: "%.14g", and a float that looks like an
+				// integer keeps its subtype visible ("2.0").
+				char buffer[64];
+				std::snprintf(buffer, sizeof(buffer), "%.14g", std::get<double>(m_value));
+				std::string text(buffer);
+				if (text.find_first_not_of("-0123456789") == std::string::npos) text += ".0";
+				return text;
 			}
 		case Type::String: return std::get<std::string>(m_value);
 		case Type::Nil: return "nil";
@@ -76,8 +117,9 @@ Generic Generic::fromStack(int index, lua_State* state) {
 			break;
 		}
 		case Type::String: {
-			size_t len;
-			generic.set(std::string(Basics::asString(state, index, &len)));
+			size_t len = 0;
+			const char* text = Basics::asString(state, index, &len);
+			generic.set(std::string(text, len)); // keeps embedded zeros
 			break;
 		}
 		case Type::LightUserData: 
@@ -111,7 +153,11 @@ Generic::ErrorCode Generic::toStack(const Generic& generic, lua_State* state) {
 				Basics::pushNumber(state, generic.get<double>());
 			}
 			break;
-		case Type::String: Basics::pushString(state, generic.get<std::string>().c_str()); break;
+		case Type::String: {
+			const std::string& text = std::get<std::string>(generic.m_value);
+			Basics::pushString(state, text.data(), text.size());
+			break;
+		}
 		case Type::LightUserData: Basics::pushLightUserData(state, generic.get<void*>()); break;
 		case Type::Table: {
 			Table table(state);
@@ -131,12 +177,24 @@ bool Generic::isInteger() const { return std::holds_alternative<int64_t>(m_value
 bool Generic::isDouble() const { return std::holds_alternative<double>(m_value); }
 bool Generic::isTable() const { return std::holds_alternative<std::map<Generic, Generic>>(m_value); }
 
+// Numbers compare by value across subtypes, as in Lua: 1 == 1.0, and a
+// table key read as 1 finds an entry stored as Generic(1.0).
 bool Generic::operator==(const Generic& other) const {
-	return m_type == other.m_type && m_value == other.m_value;
+	if (m_type != other.m_type) return false;
+	if (m_type == Type::Number) {
+		int result = 0;
+		return compareNumbers(m_value, other.m_value, result) && result == 0;
+	}
+	return m_value == other.m_value;
 }
 
 bool Generic::operator<(const Generic& other) const {
-	return m_type < other.m_type || (m_type == other.m_type && std::visit(Comparator{}, m_value, other.m_value));
+	if (m_type != other.m_type) return m_type < other.m_type;
+	if (m_type == Type::Number) {
+		int result = 0;
+		return compareNumbers(m_value, other.m_value, result) && result < 0;
+	}
+	return std::visit(Comparator{}, m_value, other.m_value);
 }
 
 Generic& Generic::operator=(const Generic& other) {

@@ -93,7 +93,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - ~~**Read-only and computed properties.**~~ ✅
 - ~~**Enum binding.**~~ ✅
 - ~~**`std::optional`, multi-return, and tuple support** in `Stack<T>` / `pushResult`.~~ ✅
-- **Integer / double subtype distinction** in `Stack<T>` and `Generic`.
+- ~~**Integer / double subtype distinction** in `Stack<T>` and `Generic` — checked, lossless number conversion.~~ ✅
 - ~~**Execution limits and policies** — instruction budget, memory limit, cross-thread interrupt, text-only loading, restricted base library (#43).~~ ✅
 - ~~**Custom Lua allocator support.**~~ ✅
 - ~~**Zero-copy array view** — `ArrayView<const T>` / `ArrayView<T>` (read-only / writable, like `std::span`) over contiguous C++ buffers, invalidated with its C++ side (#44).~~ ✅

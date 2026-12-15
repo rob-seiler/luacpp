@@ -6,6 +6,8 @@
 // type key; extraction then accepts only those values (unless binding chose
 // EnumCheck::None, e.g. for bit flags). Unbound enums accept any integer.
 
+#include "Convert.hpp"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -14,11 +16,8 @@ struct lua_State;
 namespace Lua {
 namespace detail {
 
-// Range of an enum's underlying type, as int64 (64-bit types: everything).
-struct EnumRange {
-	std::int64_t min;
-	std::int64_t max;
-};
+// Range of an enum's underlying type (integerRange).
+using EnumRange = IntegerRange;
 
 // Reads the integer at @p index for the enum identified by @p key. Raises a
 // Lua argument error naming @p fallbackName (or the bound Lua name) if the

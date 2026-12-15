@@ -107,8 +107,12 @@ TEST_F(GenericTest, equals) {
     Generic generic2(42);
     EXPECT_TRUE(generic == generic2);
 
+    // Numbers compare by value across subtypes, as in Lua (42 == 42.0);
+    // the subtype itself is kept.
     Generic generic3(42.0);
-    EXPECT_FALSE(generic == generic3);
+    EXPECT_TRUE(generic == generic3);
+    EXPECT_TRUE(generic3.isDouble());
+    EXPECT_FALSE(generic == Generic(42.5));
 
     Generic generic4("a");
     EXPECT_FALSE(generic == generic4);
@@ -221,4 +225,4 @@ TEST_F(GenericTest, fromStack_TableNested) {
     EXPECT_EQ(Generic(2), generic.get("y").get("b"));
 }
 
-} //namespace Lua
+} //namespace Lua

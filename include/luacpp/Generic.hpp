@@ -3,10 +3,14 @@
 
 #include "Type.hpp"
 #include "Basics.hpp"
-
-#include <variant>
-#include <string>
+#include "detail/Convert.hpp"
+#include <cmath>
+#include <cstdint>
 #include <map>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <variant>
 
 struct lua_State;
 
@@ -38,11 +42,22 @@ public:
 	Generic(std::map<Generic, Generic> val) : m_value(val), m_type(Type::Table) { }
 	Generic(const Generic& other) : m_value(other.m_value), m_type(other.m_type) { }
 
-	template <typename T, typename = std::enable_if_t<!std::is_integral<T>::value || std::is_same<T, int64_t>::value || std::is_same<T, bool>::value>>
-    T get() const { return std::get<T>(m_value); }
-
-    template <typename T, typename = void, typename = std::enable_if_t<std::is_integral<T>::value && !std::is_same<T, int64_t>::value && !std::is_same<T, bool>::value>>
-    T get() const { return static_cast<T>(std::get<int64_t>(m_value)); }
+	/**
+	 * @brief The value as T. A Lua number keeps its subtype (isInteger /
+	 *        isDouble); get converts between them when the value fits: an
+	 *        integer to a floating-point T, a float with an exact integer
+	 *        value to an integral T. A number that does not fit T throws
+	 *        std::out_of_range; any other type mismatch throws
+	 *        std::bad_variant_access.
+	 */
+	template <typename T>
+	T get() const {
+		if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+			return numberAs<T>();
+		} else {
+			return std::get<T>(m_value);
+		}
+	}
 
 	Generic get(Generic key) const {
 		if (m_type != Type::Table) {
@@ -79,6 +94,34 @@ public:
 	Generic& operator=(const Generic& other);
 
 private:
+	template <typename T>
+	T numberAs() const {
+		if (const auto* i = std::get_if<int64_t>(&m_value)) {
+			if constexpr (std::is_floating_point_v<T>) {
+				return static_cast<T>(*i);
+			} else {
+				constexpr detail::IntegerRange range = detail::integerRange<T>();
+				if (*i < range.min || *i > range.max) {
+					throw std::out_of_range("Lua::Generic: integer out of range");
+				}
+				return static_cast<T>(*i);
+			}
+		}
+		const double d = std::get<double>(m_value);
+		if constexpr (std::is_floating_point_v<T>) {
+			if (std::isfinite(d) && std::fabs(d) > detail::floatLimit<T>()) {
+				throw std::out_of_range("Lua::Generic: number out of range");
+			}
+			return static_cast<T>(d);
+		} else {
+			std::int64_t i = 0;
+			if (!detail::doubleToInteger(d, detail::integerRange<T>(), i)) {
+				throw std::out_of_range("Lua::Generic: number has no integer representation in range");
+			}
+			return static_cast<T>(i);
+		}
+	}
+
 	Value m_value;
 	Type m_type;
 };
