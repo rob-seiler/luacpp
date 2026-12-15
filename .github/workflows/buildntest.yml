@@ -93,7 +93,7 @@ jobs:
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -DLUACPP_ENABLE_CMODULE_LOADING=${{ matrix.cmodule_loading }}
         -DLUACPP_SANITIZE=${{ matrix.sanitize || 'OFF' }}
-        -DLUACPP_LUA_VERSION=${{ matrix.lua_version }}
+        "-DLUACPP_LUA_VERSION=${{ matrix.lua_version }}"
         -DLUACPP_WARNINGS_AS_ERRORS=ON
         -S ${{ github.workspace }}
 
