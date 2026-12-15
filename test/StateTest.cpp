@@ -792,4 +792,16 @@ TEST_F(StateTest, ctordtor) {
 	EXPECT_EQ(TestObject::ObjectCount, 0);
 }
 
+// variables.read<std::string_view> / <const char*> are rejected at compile
+// time (static_assert in Variables::read); std::string is the supported way
+// and must stay valid after the global is cleared and collected.
+TEST_F(StateTest, variablesReadStringOutlivesGlobal) {
+	State lua(State::LibBase);
+	ASSERT_EQ(lua.loadAndExecuteScript("name = 'a string long enough to be heap allocated'"), LuaError::Status::Ok);
+	auto name = lua.variables.read<std::string>("name");
+	ASSERT_EQ(lua.loadAndExecuteScript("name = nil collectgarbage()"), LuaError::Status::Ok);
+	ASSERT_TRUE(name.has_value());
+	EXPECT_EQ(*name, "a string long enough to be heap allocated");
+}
+
 } // namespace Lua
