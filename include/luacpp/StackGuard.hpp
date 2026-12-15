@@ -4,6 +4,7 @@
 #include "Basics.hpp"
 
 #include <cassert>
+#include <exception>
 
 struct lua_State;
 
@@ -93,11 +94,15 @@ class AssertionStackGuard : public StackGuard {
 public:
 	explicit AssertionStackGuard(lua_State* state, int popCount = 1) noexcept
 	    : StackGuard(state, popCount),
-	      m_savedTop(Basics::getStackTop(state)) {}
+	      m_savedTop(Basics::getStackTop(state)),
+	      m_uncaught(std::uncaught_exceptions()) {}
 
 	~AssertionStackGuard() noexcept {
 #ifndef NDEBUG
-		if (m_active && !m_imbalanceTolerated) {
+		// Not while an exception unwinds through the scope: code that threw
+		// midway may legitimately leave values behind, the restore drops them.
+		const bool unwinding = std::uncaught_exceptions() > m_uncaught;
+		if (m_active && !m_imbalanceTolerated && !unwinding) {
 			assert(Basics::getStackTop(m_state) == m_savedTop &&
 			       "AssertionStackGuard: intermediate code left the Lua stack "
 			       "unbalanced. Either fix the missing pop, or call "
@@ -112,6 +117,7 @@ public:
 
 private:
 	int  m_savedTop;
+	int  m_uncaught;
 	bool m_imbalanceTolerated = false;
 };
 

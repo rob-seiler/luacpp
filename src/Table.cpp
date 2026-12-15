@@ -1,17 +1,19 @@
 #include <Table.hpp>
 #include <Basics.hpp>
 #include <Stack.hpp>
+#include <StackGuard.hpp>
 
 #include <lua/lua.hpp>
+#include <cmath>
 #include <stdexcept>
 
 namespace Lua {
 
-Table::Table(lua_State* state, int index, bool triggerMetaMethods)
-: m_state(state), m_tableIndex(lua_absindex(state, index)), m_triggerMetaMethods(triggerMetaMethods)
+Table::Table(lua_State* state, int index)
+: m_state(state), m_tableIndex(lua_absindex(state, index))
 {
 	if (!Basics::isOfType(state, Type::Table, index)) {
-		throw std::runtime_error("Not implemented");
+		throw std::runtime_error("Lua::Table: the value is not a table");
 	}
 }
 
@@ -21,22 +23,25 @@ std::map<Generic, Generic> Table::readGeneric() {
 
 void Table::writeGeneric(const std::map<Generic, Generic>& map) {
 	for (const auto& [key, value] : map) {
-		pushToStack(m_state, key);
-		pushToStack(m_state, value);
-		if (m_triggerMetaMethods) {
-			setTable(m_state, m_tableIndex);
-		} else {
-			setTableRaw(m_state, m_tableIndex);
+		StackGuard guard(m_state, 0); // drops a pushed key if the next step throws
+		if (Generic::toStack(key, m_state) != Generic::ErrorCode::NoError) {
+			throw std::invalid_argument("Lua::Table: unsupported key type");
 		}
+		checkKey(m_state, -1);
+		if (Generic::toStack(value, m_state) != Generic::ErrorCode::NoError) {
+			throw std::invalid_argument("Lua::Table: unsupported value type");
+		}
+		lua_rawset(m_state, m_tableIndex);
+		guard.release();
 	}
 }
 
 void Table::withTableDo(const detail::CString& tableName, std::function<void(Table&)> workOnTable) {
-	if (lua_getfield(m_state, -1, tableName.get()) == LUA_TTABLE) {
+	StackGuard guard(m_state, 0); // also when workOnTable throws
+	if (getField(m_state, m_tableIndex, tableName.get()) == Type::Table) {
 		Table table(m_state, -1); //the table is on top of the stack
 		workOnTable(table);
 	}
-	lua_pop(m_state, 1);
 }
 
 bool Table::assignMetaTable(const char* name) {
@@ -47,40 +52,31 @@ bool Table::assignMetaTable(const char* name) {
 		lua_setmetatable(m_state, -2);
 		return true;
 	}
+	lua_pop(m_state, 1); // the nil
 	return false;
 }
 
-void Table::applyKeyForValue(lua_State* state, const char* key, bool triggerMetaMethods) {
-	//assumption of stack layout:
-	//-1: value
-	//-2: table
-
-	if (triggerMetaMethods) {
-		lua_pushstring(state, key);
-		lua_insert(state, -2); //move the key below the value
-		lua_rawset(state, -3);
-	} else {
-		lua_setfield(state, -2, key);
-	}
-}
-
 Type Table::getField(lua_State* state, int idx, const char* key) {
-	return static_cast<Type>(lua_getfield(state, idx, key));
+	idx = lua_absindex(state, idx);
+	lua_pushstring(state, key);
+	return static_cast<Type>(lua_rawget(state, idx));
 }
 
-Type Table::getTable(lua_State* state, int idx) {
-	return static_cast<Type>(lua_gettable(state, idx));
-}
 Type Table::getTableRaw(lua_State* state, int idx) {
 	return static_cast<Type>(lua_rawget(state, idx));
 }
 
-void Table::setTable(lua_State* state, int idx) {
+void Table::setTableRaw(lua_State* state, int idx) {
 	lua_rawset(state, idx);
 }
 
-void Table::setTableRaw(lua_State* state, int idx) {
-	lua_rawset(state, idx);
+void Table::checkKey(lua_State* state, int idx) {
+	const int type = lua_type(state, idx);
+	const bool nan = type == LUA_TNUMBER && !lua_isinteger(state, idx) &&
+	                 std::isnan(lua_tonumber(state, idx));
+	if (type == LUA_TNIL || nan) {
+		throw std::invalid_argument("Lua::Table: a table key cannot be nil or NaN");
+	}
 }
 
 int Table::getNext(lua_State* state, int idx) {

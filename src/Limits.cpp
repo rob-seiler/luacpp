@@ -47,13 +47,13 @@ int textOnlyDofile(lua_State* L) {
 }
 
 void wrapLoader(lua_State* L, const char* name, int modeArg) {
-	if (lua_getglobal(L, name) != LUA_TFUNCTION) {
+	if (Basics::pushGlobal(L, name) != Type::Function) {
 		lua_pop(L, 1);
 		return;
 	}
 	lua_pushinteger(L, modeArg);
 	lua_pushcclosure(L, textOnlyLoader, 2);
-	lua_setglobal(L, name);
+	Basics::setGlobal(L, name);
 }
 
 // After an abort, hook every instruction: a script pcall catching the error
@@ -169,9 +169,9 @@ void trackMemory(StateContext* ctx) noexcept {
 void applyBasePolicy(lua_State* L, const StateContext* ctx) {
 	if (ctx->restrictedBaseLibrary) {
 		lua_pushnil(L);
-		lua_setglobal(L, "dofile");
+		Basics::setGlobal(L, "dofile");
 		lua_pushnil(L);
-		lua_setglobal(L, "loadfile");
+		Basics::setGlobal(L, "loadfile");
 	}
 	if (ctx->restrictedBaseLibrary || !ctx->binaryChunks) {
 		wrapLoader(L, "load", 3);     // load(chunk, chunkname, mode, env)
@@ -179,7 +179,7 @@ void applyBasePolicy(lua_State* L, const StateContext* ctx) {
 	if (!ctx->restrictedBaseLibrary && !ctx->binaryChunks) {
 		wrapLoader(L, "loadfile", 2); // loadfile(filename, mode, env)
 		lua_pushcfunction(L, textOnlyDofile);
-		lua_setglobal(L, "dofile");
+		Basics::setGlobal(L, "dofile");
 	}
 }
 

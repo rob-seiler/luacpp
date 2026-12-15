@@ -1,12 +1,16 @@
 #include <gtest/gtest.h>
 
 #include <luacpp/State.hpp>
+#include <luacpp/Metatable.hpp>
+#include <luacpp/Bind.hpp>
 #include <lua/lua.hpp>
 
 #include "TestSupport.hpp"
 
+#include <cmath>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -141,6 +145,126 @@ TEST(HostSafetyTest, GenericReadOfACyclicTable) {
 		level = &level->at(Generic("n")).get<const std::map<Generic, Generic>&>();
 	}
 	EXPECT_EQ(depth, 40);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// A Generic holding a table is pushed as a new table (nested ones too).
+TEST(HostSafetyTest, PushingATableGenericCreatesATable) {
+	State lua(State::LibBase);
+	const std::map<Generic, Generic> inner{{Generic("x"), Generic(1)}};
+	const std::map<Generic, Generic> map{{Generic("a"), Generic(2)}, {Generic("n"), Generic(inner)}};
+	lua.variables.write("t", Generic(map));
+	EXPECT_EQ(lua.getStackSize(), 0);
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(t.a == 2 and t.n.x == 1)"), Status::Ok);
+	EXPECT_EQ(lua.variables.readTableGeneric("t"), map);
+}
+
+// lua_rawset raises on a nil or NaN key: the host gets an exception instead.
+TEST(HostSafetyTest, NilAndNaNTableKeysAreRejected) {
+	State lua(State::LibBase);
+	const double nan = std::nan("");
+	lua.createTable("t", [nan](Table& table) {
+		EXPECT_THROW(table.setElement(nan, 1), std::invalid_argument);
+		EXPECT_THROW(table.writeGeneric({{Generic(), Generic(1)}}), std::invalid_argument);
+		EXPECT_THROW(table.writeGeneric({{Generic(nan), Generic(1)}}), std::invalid_argument);
+		table.setElement("ok", 1);
+	});
+	EXPECT_EQ(lua.getStackSize(), 0);
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(t.ok == 1)"), Status::Ok);
+}
+
+// Host lookups of globals are raw: a script's metatable on _G is not run
+// (its __index / __newindex would raise outside any pcall).
+TEST(HostSafetyTest, GlobalsWithAMetatableDoNotRunScriptCode) {
+	State lua(State::LibBase);
+	lua.diagnostics.setLogger(nullptr);
+	ASSERT_EQ(lua.loadAndExecuteScript(
+	              "function f() return 7 end "
+	              "local trap = function(_, k) error('trap ' .. tostring(k)) end "
+	              "setmetatable(_G, { __index = trap, __newindex = trap })"),
+	          Status::Ok);
+	EXPECT_EQ(lua.executeFunction("missing"), Status::FunctionNotFound);
+	EXPECT_EQ(lua.variables.read<int>("missing"), std::nullopt);
+	lua.variables.write("y", 5);
+	lua.createTable("tbl", [](Table&) {});
+	lua.registerMethod("g", [](State&) { return 0; });
+	lua.registerNativeFunction("h", [](lua_State*) { return 0; });
+	EXPECT_EQ(lua.executeFunction("f"), Status::Ok);
+	EXPECT_EQ(lua.variables.read<int>("y"), 5);
+	EXPECT_EQ(lua.getStackSize(), 0);
+
+	// _G itself replaced by a non-table.
+	ASSERT_EQ(lua.loadAndExecuteScript("rawset(_G, '_G', 5)"), Status::Ok);
+	lua.overrideLuaFunction("print", [](lua_State*) { return 0; });
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// Table reads are raw: a script table's __index is not run by the host.
+TEST(HostSafetyTest, TableReadsDoNotRunMetamethods) {
+	State lua(State::LibBase);
+	ASSERT_EQ(lua.loadAndExecuteScript(
+	              "cfg = setmetatable({ n = 3 }, { __index = function() error('trap') end })"),
+	          Status::Ok);
+	bool nestedCalled = false;
+	lua.variables.withTableDo("cfg", [&nestedCalled](Table& table) {
+		int value = 0;
+		EXPECT_FALSE(table.readValue("missing", value));
+		EXPECT_TRUE(table.readValue("n", value));
+		EXPECT_EQ(value, 3);
+		table.withTableDo("missing", [&nestedCalled](Table&) { nestedCalled = true; });
+	}, false);
+	EXPECT_FALSE(nestedCalled);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// A callback that throws leaves the stack as it was before the call.
+TEST(HostSafetyTest, ThrowingTableCallbacksKeepTheStackBalanced) {
+	State lua(State::LibBase);
+	ASSERT_EQ(lua.loadAndExecuteScript("outer = { inner = {} }"), Status::Ok);
+	lua.pushGlobalToStack("outer");
+	const auto throwing = [](Table&) { throw std::runtime_error("from the callback"); };
+	EXPECT_THROW(lua.variables.withTableDo(-1, [&throwing](Table& table) {
+		table.withTableDo("inner", throwing);
+	}), std::runtime_error);
+	EXPECT_EQ(lua.getStackSize(), 1);
+	lua.popStack(1);
+
+	// Nested in a guarded call: no debug assertion while unwinding.
+	EXPECT_THROW(lua.variables.withTableDo("outer", [&throwing](Table& table) {
+		table.withTableDo("inner", throwing);
+	}, false), std::runtime_error);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+struct MBase { int v = 1; };
+struct MOther { int w = 2; };
+struct MDerived : MBase, MOther {};
+
+// Bookkeeping in a class metatable is reachable by scripts; a later binding
+// from the host must not trust it, nor run a metatable the script attached.
+TEST(HostSafetyTest, ScriptEditedClassMetatablesDoNotBreakLaterBindings) {
+	State lua(State::LibBase);
+	Metatable<MBase>::registerMetatable(lua);
+	Metatable<MOther>::registerMetatable(lua);
+	Metatable<MDerived>::registerMetatable(lua);
+	lua.binding.base<MDerived, MBase>();
+	lua.binding.constructor<MBase>("MBase");
+	lua.binding.constructor<MDerived>("MDerived");
+	ASSERT_EQ(lua.loadAndExecuteScript(
+	              "local trap = function() error('trap') end "
+	              "local mt = getmetatable(MBase()) "
+	              "mt.__luacpp_derived = mt.__luacpp_derived or {} "
+	              "mt.__luacpp_derived[{}] = true "
+	              "mt.__luacpp_derived[1] = true "
+	              "setmetatable(mt.__getters, { __newindex = trap }) "
+	              "setmetatable(mt, { __index = trap, __newindex = trap }) "
+	              "getmetatable(MDerived()).__luacpp_baseorder = { 'nope', {} }"),
+	          Status::Ok);
+	lua.binding.property<MBase, &MBase::v>("v");
+	lua.binding.base<MDerived, MOther>();
+	lua.binding.property<MOther, &MOther::w>("w");
+	EXPECT_EQ(lua.loadAndExecuteScript("local d = MDerived() assert(d.v == 1 and d.w == 2)"),
+	          Status::Ok);
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 

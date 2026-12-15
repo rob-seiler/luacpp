@@ -34,12 +34,24 @@ void Basics::popStack(lua_State* state, int numValues) {
 	lua_pop(state, numValues);
 }
 
+// Raw on the globals table: a script may give _G a metatable, and its
+// __index / __newindex would run (and could raise) outside any pcall.
 Type Basics::pushGlobal(lua_State* state, const char* name) {
-	return static_cast<Type>(lua_getglobal(state, name));
+	lua_rawgeti(state, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+	lua_pushstring(state, name);
+	const auto type = static_cast<Type>(lua_rawget(state, -2));
+	lua_remove(state, -2);
+	return type;
 }
 
 void Basics::setGlobal(lua_State* state, const char* name) {
-	lua_setglobal(state, name);
+	// [value] -> []
+	lua_rawgeti(state, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS); // [value, G]
+	lua_insert(state, -2);                                   // [G, value]
+	lua_pushstring(state, name);                             // [G, value, key]
+	lua_insert(state, -2);                                   // [G, key, value]
+	lua_rawset(state, -3);
+	lua_pop(state, 1);
 }
 
 int  Basics::getStackTop(lua_State* state)              { return lua_gettop(state); }

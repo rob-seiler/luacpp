@@ -151,6 +151,14 @@ state.variables.withTableDo("map", [&a, &b, &c](Lua::Table& table) {
 
 The same method also writes — read and write are both available on the `Table` object.
 
+Access from the host is raw, for globals (`variables`, `executeFunction`, …)
+as for `Table`: a metatable a script set on `_G` or on a table is not
+consulted, so the host never runs script code it did not call itself. A nil
+or NaN key, which Lua cannot store, throws `std::invalid_argument`.
+
+A `Generic` holding a table (`variables.write("t", Lua::Generic(map))`) is
+written as a new Lua table, nested tables included.
+
 ### Trivial writes: `variables.writeTable`
 
 For simple homogeneous tables there is also a one-liner:

@@ -48,7 +48,7 @@ std::string pathToUtf8(const File& p) {
 // Status / LUA_* pinning lives in ErrorHandling.cpp now (the canonical home
 // of LuaError::Status). No duplicate static_asserts here.
 
-Registry::Registry(lua_State* L) : Table(L, LUA_REGISTRYINDEX, false) {}
+Registry::Registry(lua_State* L) : Table(L, LUA_REGISTRYINDEX) {}
 
 LuaError::Status Registry::loadScript(Generic key, const char* src) {
 	switch (key.getType()) {

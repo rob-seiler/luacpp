@@ -62,9 +62,10 @@ public:
 	static void insert(lua_State* state, int index);
 	static void popStack(lua_State* state, int numValues);
 
-	/// Push the global named @p name onto the stack; returns its type.
+	/// Push the global named @p name onto the stack; returns its type. Raw:
+	/// a metatable on the globals table is not consulted.
 	static Type pushGlobal(lua_State* state, const char* name);
-	/// Pop the stack top into the global named @p name.
+	/// Pop the stack top into the global named @p name. Raw, as pushGlobal.
 	static void setGlobal(lua_State* state, const char* name);
 
 	static int  getStackTop(lua_State* state);
