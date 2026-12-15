@@ -149,7 +149,10 @@ A reasonable starting point:
   check arguments, and treat values coming from scripts as untrusted.
   luacpp's own metamethods are safe to call with any arguments (a script
   can reach them through `getmetatable`): `__gc` only destroys when Lua's
-  garbage collector runs it as the finalizer. What a later binding from
+  garbage collector runs it as the finalizer. A script finalizer that
+  still holds an object, or a reference to a member of it, after its
+  owner was finalized (finalizers run newest first) gets a Lua error
+  instead of a call on a destroyed object. What a later binding from
   the host reads back is kept out of a script's reach, and host access to
   globals and tables is raw, so a metatable a script sets on `_G`, a table
   or a class metatable never runs inside a host call.

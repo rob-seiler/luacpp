@@ -6,6 +6,8 @@
 
 #include "TestSupport.hpp"
 
+#include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -106,6 +108,74 @@ TEST_F(BindingSafetyTest, DestroyedObjectIsNotUsableFromALaterFinalizer) {
 	EXPECT_TRUE(Tracked::live.empty());
 	EXPECT_NE(lua.variables.read<bool>("result"), std::optional<bool>(false))
 		<< "a method ran on a destroyed object";
+}
+
+struct FinChild {
+	int x = 7;
+	int getX() const { return x; }
+};
+struct FinOwner {
+	FinChild child;
+	FinChild& childRef() { return child; }
+	~FinOwner() { child.x = -1; } // a read after destruction would see this
+};
+std::shared_ptr<FinOwner> makeSharedFinOwner() { return std::make_shared<FinOwner>(); }
+
+// A reference userdata must not outlive its owner's finalization: the later
+// finalizer gets a Lua error, not a read through a dangling pointer.
+TEST_F(BindingSafetyTest, ReferenceToFinalizedOwnerIsNotUsableFromALaterFinalizer) {
+	Metatable<FinChild>::registerMetatable(lua);
+	Metatable<FinOwner>::registerMetatable(lua);
+	lua.binding.constructor<FinChild>("FinChild");
+	lua.binding.method<FinChild, &FinChild::getX>("getX");
+	lua.binding.constructor<FinOwner>("FinOwner");
+	lua.binding.method<FinOwner, &FinOwner::childRef>("childRef");
+	run(R"(
+		local h = setmetatable({}, { __gc = function(h)
+			ok, err = pcall(function() return h.ref:getX() end)
+		end })
+		local owner = FinOwner()
+		h.ref = owner:childRef()
+		h.ref2 = h.ref  -- a reference to a reference
+		owner, h = nil, nil
+		collectgarbage() collectgarbage()
+	)");
+	EXPECT_EQ(lua.variables.read<bool>("ok"), std::optional<bool>(false));
+	EXPECT_NE(lua.variables.read<std::string>("err").value_or("").find("destroyed"), std::string::npos);
+}
+
+// Same through a shared_ptr box finalized before the script finalizer.
+TEST_F(BindingSafetyTest, SharedBoxFinalizedBeforeLaterFinalizer) {
+	Metatable<FinOwner>::registerMetatable(lua);
+	lua.binding.method<FinOwner, &FinOwner::childRef>("childRef");
+	Metatable<FinChild>::registerMetatable(lua);
+	lua.binding.method<FinChild, &FinChild::getX>("getX");
+	lua.binding.constructor<FinOwner>("FinOwner");
+	lua.binding.staticFunction<&makeSharedFinOwner>("FinOwner", "make");
+	run(R"(
+		local h = setmetatable({}, { __gc = function(h)
+			ok, err = pcall(function() return h.child:getX() end)
+			ok2 = pcall(function() return h.o:childRef() end)
+		end })
+		local o = FinOwner.make()
+		h.o = o
+		h.child = o:childRef()
+		o, h = nil, nil
+		collectgarbage() collectgarbage()
+	)");
+	EXPECT_EQ(lua.variables.read<bool>("ok"), std::optional<bool>(false));
+	EXPECT_EQ(lua.variables.read<bool>("ok2"), std::optional<bool>(false));
+}
+
+// While the owner lives, references keep working.
+TEST_F(BindingSafetyTest, ReferenceToLiveOwnerStillWorks) {
+	Metatable<FinChild>::registerMetatable(lua);
+	Metatable<FinOwner>::registerMetatable(lua);
+	lua.binding.method<FinChild, &FinChild::getX>("getX");
+	lua.binding.constructor<FinOwner>("FinOwner");
+	lua.binding.method<FinOwner, &FinOwner::childRef>("childRef");
+	run("local o = FinOwner() local r = o:childRef() collectgarbage() x = r:getX()");
+	EXPECT_EQ(lua.variables.read<int>("x"), std::optional<int>(7));
 }
 
 // A C++ exception from a bound function is a Lua error with its message.

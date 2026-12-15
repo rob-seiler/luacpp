@@ -57,12 +57,28 @@ void* testUserDataKeyed(lua_State* state, int index, const void* key, const char
 	return match ? block : nullptr;
 }
 
+bool referenceOwnerAlive(lua_State* L, int index) noexcept {
+	// Slot 2 is the root owner (none for kNoAnchor references).
+	if (lua_getiuservalue(L, index, 2) != LUA_TUSERDATA) {
+		lua_pop(L, 1);
+		return true;
+	}
+	const bool alive = lua_getmetatable(L, -1) != 0;
+	lua_pop(L, alive ? 2 : 1);
+	return alive;
+}
+
+void raiseOwnerFinalized(lua_State* L, int index) {
+	luaL_argerror(L, index, "object was already destroyed (its owner was finalized)");
+	std::abort();
+}
+
 void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize,
                            const void* key, const char* metatableName, int anchorIndex) {
 	// Resolve before pushing: a relative anchor index would shift.
 	const int anchor = anchorIndex == kNoAnchor ? kNoAnchor : lua_absindex(state, anchorIndex);
 
-	void** slot = static_cast<void**>(lua_newuserdatauv(state, blockSize, 1));
+	void** slot = static_cast<void**>(lua_newuserdatauv(state, blockSize, 2));
 	*slot = object;
 
 	if (pushMetatable(state, key, metatableName)) {
@@ -74,6 +90,15 @@ void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize
 	if (anchor != kNoAnchor) {
 		lua_pushvalue(state, anchor);
 		lua_setiuservalue(state, -2, 1);
+
+		// Root owner: the anchor's own root if it is a reference, else the
+		// anchor itself. Keeps the liveness check O(1) however long a chain
+		// of references a script builds.
+		if (lua_getiuservalue(state, anchor, 2) != LUA_TUSERDATA) {
+			lua_pop(state, 1);
+			lua_pushvalue(state, anchor);
+		}
+		lua_setiuservalue(state, -2, 2);
 	}
 }
 
@@ -96,7 +121,13 @@ int ownerBoxGc(lua_State* L) {
 	lua_rawgetp(L, LUA_REGISTRYINDEX, &kOwnerBoxKey);
 	const bool ownerBox = lua_rawequal(L, -1, -2);
 	lua_pop(L, 2);
-	if (ownerBox) static_cast<OwnerBox*>(lua_touserdata(L, 1))->~OwnerBox();
+	if (ownerBox) {
+		static_cast<OwnerBox*>(lua_touserdata(L, 1))->~OwnerBox();
+		// References anchored to this box dangle from now on: see
+		// referenceOwnerAlive. Also keeps a second call a no-op.
+		lua_pushnil(L);
+		lua_setmetatable(L, 1);
+	}
 	return 0;
 }
 
@@ -256,6 +287,11 @@ void* castUserDataTo(lua_State* L, int index, const char* targetName,
 	const int record = mt + 1;
 	auto resolve = reinterpret_cast<ResolveFn>(lua_touserdata(L, -1));
 	void* self = resolve(L, index, lua_touserdata(L, index));
+	if (self == nullptr) { // reference to a finalized owner
+		lua_settop(L, mt - 1);
+		if (raiseIfAmbiguous) raiseOwnerFinalized(L, index);
+		return nullptr;
+	}
 
 	// Cached path: apply it without walking the graph.
 	if (lua_getfield(L, record, kCastCacheField) == LUA_TTABLE &&
