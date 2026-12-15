@@ -54,7 +54,9 @@ public:
 	 *
 	 * Counted across nested calls and coroutines created while it is set;
 	 * enforced in steps of up to 1000 instructions. Once exceeded, the call
-	 * keeps failing even if the script catches the error with pcall.
+	 * keeps failing even if the script catches the error with pcall. Its
+	 * count hook costs roughly 25-35 % on tight loops (see
+	 * setInterruptible) and also serves interrupt().
 	 */
 	void setInstructionBudget(std::uint64_t instructions);
 	std::uint64_t instructionBudget() const noexcept;
@@ -76,8 +78,10 @@ public:
 	 * @brief Make protected calls stoppable by interrupt() (default false).
 	 *
 	 * Installs a count hook that checks the interrupt flag every 1000
-	 * instructions; it costs the same as an instruction budget, which also
-	 * serves interrupt(). Call it from the thread that runs the State.
+	 * instructions. Any count hook makes Lua check every instruction,
+	 * whatever the interval: expect roughly 25-35 % on tight loops. An
+	 * instruction budget costs the same and also serves interrupt(). Call it
+	 * from the thread that runs the State.
 	 */
 	void setInterruptible(bool on);
 	bool interruptible() const noexcept;

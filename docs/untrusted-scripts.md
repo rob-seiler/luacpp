@@ -45,6 +45,11 @@ smaller budget), so a call may run up to one step past it. Once exceeded,
 the call keeps failing at the next instruction — a script cannot catch the
 error with `pcall` and carry on.
 
+The budget needs a count hook, and any count hook makes Lua check every
+instruction, whatever the interval: expect roughly 25–35 % on tight loops.
+Scripts that mostly wait in host functions barely notice it. The budget
+also serves `interrupt()`.
+
 ### Memory limit
 
 luacpp counts every allocation of a `State` it created, including the
@@ -59,17 +64,17 @@ while the host works on the state; the next script call is limited again.
 
 ### Interrupt
 
+`interrupt()` has an effect only on a `State` with `setInterruptible(true)`
+or an instruction budget; without either, the script runs on. Call
+`setInterruptible(true)` from the thread that runs the `State`. It costs
+the same as a budget (see above).
+
 `interrupt()` is the one member of `State` that may be called from another
 thread (the `State` must outlive the call). It only sets a flag; luacpp's
 hook, running on the thread that executes the script, checks it every 1000
 instructions and stops the call — also inside `pcall` — with `Interrupted`.
 When no call is running it does nothing: the next call starts normally, so
 a "Stop" button pressed a moment too late does not cancel the next script.
-
-The hook has to be there to see the flag: call `setInterruptible(true)`
-(from the thread that runs the `State`), or set an instruction budget,
-which serves the interrupt as well. Either costs a little time on every
-instruction. Without them `interrupt()` has no effect.
 
 A coroutine stuck in a loop without yielding is reached only if it was
 created while that hook was active (coroutines inherit the hook of the
@@ -136,8 +141,10 @@ A reasonable starting point:
   `LibUTF8` and `LibCoroutine` are fine.
 - **Policy:** `binaryChunks = false`, `restrictedBaseLibrary = true`.
 - **Limits:** an instruction budget and a memory limit for every call, and
-  `interrupt()` wired to the host's stop button or watchdog (with
-  `setInterruptible(true)` when there is no budget).
+  `interrupt()` wired to the host's stop button or watchdog. Call
+  `setInterruptible(true)` (or set an instruction budget) on every state
+  whose scripts must be stoppable — without it, `interrupt()` has no
+  effect.
 - **Bindings:** a script can call everything you bind. Bind a narrow API,
   check arguments, and treat values coming from scripts as untrusted.
   luacpp's own metamethods are safe to call with any arguments (a script
