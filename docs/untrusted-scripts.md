@@ -81,6 +81,10 @@ created while that hook was active (coroutines inherit the hook of the
 thread that created them). Conversely, a coroutine keeps the hook for its
 whole life, also after it is switched off.
 
+Limitation: a coroutine keeps the count hook it was created with. A budget
+or interrupt set (or changed) after its creation does not reach it, and a
+coroutine created while no hook was active is not limited at all.
+
 ### Debug hooks
 
 Lua has a single hook per state. luacpp installs one internal hook that

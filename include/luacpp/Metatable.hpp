@@ -29,10 +29,12 @@ namespace detail {
  * @param index Stack index of the value to check
  * @return Pointer to the validated userdata of type T
  *
- * @note This function uses luaL_checkudata internally, which:
- *       - Validates the value is userdata with matching metatable
+ * @note This function does a keyed lookup of T's type (not a name-based
+ *       luaL_checkudata), then accepts registered derived types via the
+ *       inheritance cast (Bind::base):
+ *       - Validates the value is userdata of T or of a type derived from T
  *       - On success: returns a valid pointer (NEVER nullptr)
- *       - On failure: throws a Lua error via longjmp (NEVER returns)
+ *       - On failure: raises a Lua error via longjmp (NEVER returns)
  *
  * @note Therefore, nullptr checks after calling this function are unnecessary.
  *       If the function returns, the pointer is guaranteed to be valid.

@@ -1,6 +1,6 @@
 # Lua standard libraries
 
-A fresh `Lua::State` opens no standard libraries by default — scripts get a sealed sandbox. You opt into libraries either eagerly (open at startup, globals available immediately) or lazily (register for `require()`, loaded on first use).
+A fresh `Lua::State` opens no standard libraries by default — scripts start without any library access (this alone is not a sandbox; see [untrusted-scripts.md](untrusted-scripts.md)). You opt into libraries either eagerly (open at startup, globals available immediately) or lazily (register for `require()`, loaded on first use).
 
 ## Library bits
 

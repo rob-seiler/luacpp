@@ -82,6 +82,8 @@ clash with a `lua` target of your own project.
 | `LUACPP_INSTALL` | `ON` top-level, else `OFF` | Generate `install()` rules and the package config for `find_package(luacpp)`. |
 | `LUACPP_LUA_VERSION` | `5.5` | Lua version to build against: `5.5` or `5.4` (the bundled sources under `extern/lua/`). 5.5-only features such as [external strings](docs/external-strings.md) are left out on 5.4. |
 | `LUACPP_ENABLE_CMODULE_LOADING` | `OFF` | Allow Lua scripts to load compiled C modules at runtime via `require()`. See [docs/c-modules.md](docs/c-modules.md) for the deployment implications. |
+| `LUACPP_BUILD_MODULE` | `OFF` | Additionally build the C++20 named module `luacpp` (`import luacpp;`). Needs CMake >= 3.28 and a compiler with C++20 module support. |
+| `LUACPP_BUILD_BENCHMARKS` | `OFF` | Build the microbenchmarks under `bench/` (measure in Release). |
 | `LUACPP_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in luacpp's own targets as errors (CI builds with `ON`). |
 | `LUACPP_SANITIZE` | `OFF` | Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC). |
 | `LUACPP_COVERAGE` | `OFF` | Build with `--coverage` instrumentation (GCC/Clang). |
@@ -107,7 +109,7 @@ To load from a file, pass a `Lua::File` (alias for `std::filesystem::path`) — 
 lua.loadAndExecuteScript(Lua::File("scripts/main.lua"));
 ```
 
-A fresh `Lua::State` opens no standard libraries — scripts run in a sealed sandbox by default. To enable `math`, `string`, etc. see [docs/lua-libraries.md](docs/lua-libraries.md).
+A fresh `Lua::State` opens no standard libraries — scripts get no library access by default (this alone is not a sandbox; see [docs/untrusted-scripts.md](docs/untrusted-scripts.md)). To enable `math`, `string`, etc. see [docs/lua-libraries.md](docs/lua-libraries.md).
 
 ## Documentation
 
@@ -170,7 +172,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - **`luaL_Buffer` wrapper** for efficient string building from C++.
 - **Custom `package.searcher` registration** — asset-pack / network module loaders.
 - **Weak table helpers** — `__mode = "k"/"v"/"kv"` convenience.
-- **Coroutine recycling** via `lua_resetthread` (Lua 5.4+).
+- **Coroutine recycling** via `lua_closethread` (Lua 5.4+).
 
 ## License
 
