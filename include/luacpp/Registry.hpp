@@ -6,10 +6,10 @@
 #include "Generic.hpp"
 #include "Table.hpp"
 #include "Stack.hpp"
+#include "File.hpp"
 
 #include <string>
 #include <map>
-#include <filesystem>
 
 struct lua_State;
 
@@ -20,7 +20,7 @@ public:
 	Registry(lua_State* L);
 
 	LuaError::Status loadScript(Generic key, const char* src);
-	LuaError::Status loadScriptFromFile(Generic key, const std::filesystem::path& path);
+	LuaError::Status loadScriptFromFile(Generic key, const File& path);
 
 	template <typename T>
 	LuaError::Status loadScript(T key, const char* src) {
@@ -34,7 +34,7 @@ public:
 	}
 
 	template <typename T>
-	LuaError::Status loadScriptFromFile(T key, const std::filesystem::path& path) {
+	LuaError::Status loadScriptFromFile(T key, const File& path) {
 		LuaError::Status res = loadFile(m_state, path);
 		if (res == LuaError::Status::Ok) {
 			Stack<T>::push(m_state, key);
@@ -60,7 +60,7 @@ public:
 	// Public so State::loadAndExecuteScript(File) can share the same file-read
 	// implementation — see Registry.cpp for why we don't delegate to
 	// luaL_loadfile directly.
-	static LuaError::Status loadFile(lua_State* state, const std::filesystem::path& path);
+	static LuaError::Status loadFile(lua_State* state, const File& path);
 	// Same for source text (State::loadAndExecuteScript(const char*)).
 	static LuaError::Status loadString(lua_State* state, const char* src);
 

@@ -13,7 +13,7 @@ Well the answer is simple. I just wanted to. For me the best way to learn someth
 
 ### Prerequisites
 
-- A C++17 compiler (tested: MSVC, Clang, GCC 8 and later; on GCC 8 metatable names are compiler-specific)
+- A C++17 compiler with a complete C++17 standard library: GCC 9 or later, Clang, MSVC. Older toolchains are not supported; see [Incomplete toolchains](#incomplete-toolchains).
 - CMake 3.10 or later
 - The `googletest` submodule (optional — only needed if you want to build the unit tests)
 
@@ -28,6 +28,37 @@ cmake ..
 cmake --build . --target luacpp
 cmake --build . --target luacpp_test      # optional
 ```
+
+### Incomplete toolchains
+
+Toolchains whose standard library is not complete C++17 (GCC 8, QNX 7.1)
+are not supported; CI builds GCC 8 as best effort only. Two customization
+points let a consumer adapt luacpp from its own CMake without patching it:
+
+- **`LUACPP_HAS_STABLE_TYPENAME=0`** selects the `typeid`-based metatable
+  names (chosen automatically on GCC 8, whose `__PRETTY_FUNCTION__` is not
+  constexpr). The names are then compiler-specific.
+- **`LUACPP_FILE_HEADER` / `LUACPP_FILE_TYPE`** replace the type behind
+  `Lua::File` (default `std::filesystem::path`). The type must be
+  constructible from `const char*`, support `/` with a `const char*`,
+  provide `string()` and `u8string()`, and open a `std::ifstream`.
+
+On GCC 8, link `stdc++fs` yourself. Where `std::filesystem` has no
+implementation at all (QNX 7.1), inject e.g.
+[ghc::filesystem](https://github.com/gulrak/filesystem):
+
+```cmake
+add_subdirectory(luacpp)
+target_compile_definitions(luacpp PUBLIC
+    LUACPP_HAS_STABLE_TYPENAME=0
+    "LUACPP_FILE_HEADER=<ghc/filesystem.hpp>"
+    LUACPP_FILE_TYPE=ghc::filesystem::path)
+target_link_libraries(luacpp PUBLIC ghc_filesystem)
+```
+
+[`ci/file-hook/`](ci/file-hook/) does exactly this in CI, with GCC 8 and
+without `stdc++fs`. On Windows, ghc includes `<windows.h>`; define
+`NOMINMAX` as well.
 
 ### CMake options
 

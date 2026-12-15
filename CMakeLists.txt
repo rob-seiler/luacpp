@@ -80,7 +80,7 @@ if(LUACPP_ENABLE_CMODULE_LOADING)
 	set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 endif()
 
-add_subdirectory(${CMAKE_SOURCE_DIR}/extern/lua)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/extern/lua) # CURRENT: luacpp may be a subproject
 
 project(luacpp)
 add_library(${PROJECT_NAME} STATIC)
@@ -110,11 +110,9 @@ target_link_libraries(
 	lua
 )
 
-# GCC < 9.1 keeps std::filesystem in a separate library (Registry.cpp uses
-# std::filesystem::path, and so do consumers of loadFile).
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.1)
-	target_link_libraries(${PROJECT_NAME} PUBLIC stdc++fs)
-endif()
+# luacpp requires a complete C++17 standard library. Toolchains that keep
+# std::filesystem in a separate library (GCC 8: stdc++fs) link it themselves;
+# toolchains without one inject another Lua::File type (File.hpp).
 
 if(MSVC)
 	target_compile_options(${PROJECT_NAME} PRIVATE /W4)
@@ -220,8 +218,12 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 		LUACPP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data"
 	)
 
-	include(GoogleTest)
-	gtest_discover_tests(${PROJECT_NAME}_test)
+	# Discovery runs the test binary after the build, impossible for a foreign
+	# architecture; a cross build registers the binary as one test instead.
+	if(NOT CMAKE_CROSSCOMPILING)
+		include(GoogleTest)
+		gtest_discover_tests(${PROJECT_NAME}_test)
+	endif()
 
 	add_test(NAME ${PROJECT_NAME}_test COMMAND ${PROJECT_NAME}_test)
 

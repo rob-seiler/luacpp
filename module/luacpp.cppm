@@ -16,6 +16,7 @@ module;
 #include <luacpp/Bind.hpp>
 #include <luacpp/Debug.hpp>
 #include <luacpp/ErrorHandling.hpp>
+#include <luacpp/File.hpp>
 #include <luacpp/Generic.hpp>
 #include <luacpp/Metatable.hpp>
 #include <luacpp/Registry.hpp>
@@ -37,6 +38,7 @@ export namespace Lua {
 using ::Lua::State;
 using ::Lua::Table;
 using ::Lua::Registry;
+using ::Lua::File;
 
 using ::Lua::Variables;
 using ::Lua::Binding;

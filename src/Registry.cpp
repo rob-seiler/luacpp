@@ -22,7 +22,7 @@ namespace {
 // minimum standard to C++20 (planned alongside the module-wrapper work)
 // — until then it is a forward-compatibility insurance policy and is
 // equivalent to a plain copy on every C++17 toolchain we target.
-std::string pathToUtf8(const std::filesystem::path& p) {
+std::string pathToUtf8(const File& p) {
 	auto u8 = p.u8string();
 	if constexpr (std::is_same_v<decltype(u8), std::string>) {
 		return u8;
@@ -52,7 +52,7 @@ LuaError::Status Registry::loadScript(Generic key, const char* src) {
 	}
 }
 
-LuaError::Status Registry::loadScriptFromFile(Generic key, const std::filesystem::path& path) {
+LuaError::Status Registry::loadScriptFromFile(Generic key, const File& path) {
 	switch (key.getType()) {
 		case Type::Boolean: return loadScriptFromFile(key.get<bool>(), path);
 		case Type::Number:
@@ -95,7 +95,7 @@ LuaError::Status Registry::loadString(lua_State* state, const char* src) {
 		luaL_loadbufferx(state, src, std::strlen(src), src, detail::chunkMode(state)));
 }
 
-LuaError::Status Registry::loadFile(lua_State* state, const std::filesystem::path& path) {
+LuaError::Status Registry::loadFile(lua_State* state, const File& path) {
 	// We bypass luaL_loadfile and read the file ourselves so non-ASCII paths
 	// work on Windows:
 	//   - luaL_loadfile uses fopen, which on Windows accepts only the active

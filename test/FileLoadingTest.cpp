@@ -74,6 +74,9 @@ TEST(FileLoadingTest, RuntimeError_ReportsRuntimeErrorPinpointingLine) {
 		<< "runtime error did not reference line 4: " << err.message;
 }
 
+// Exercises std::filesystem::path itself; skipped when LUACPP_FILE_TYPE
+// injects another path type (File.hpp).
+#ifndef LUACPP_FILE_TYPE
 TEST(FileLoadingTest, NonAsciiPath_LoadsAndExecutes) {
 	// Regression guard for the read-via-ifstream rewrite of Registry::loadFile.
 	// Prior to it, paths containing characters outside the system's active
@@ -112,6 +115,7 @@ TEST(FileLoadingTest, NonAsciiPath_LoadsAndExecutes) {
 		<< errors.entries().front().message;
 	EXPECT_EQ(lua.variables.read<int>("x"), 7);
 }
+#endif
 
 TEST(FileLoadingTest, RegistryRoundtrip_LoadFromFileThenExecute) {
 	State lua;
