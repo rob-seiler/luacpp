@@ -131,20 +131,20 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - ~~**Debug hook composition** — the user debug hook coexists with budget and interrupt.~~ ✅
 - ~~**Bitwise operator auto-detection** in `Metatable<T>` — `__band`/`__bor`/`__bxor`/`__bnot`/`__shl`/`__shr`.~~ ✅
 
-### v0.5.0 — Coroutines
+### v0.5.0 — Lua values from C++
+
+- **`LuaRef`** — persistent strong references to Lua tables / functions / userdata.
+- **Function overload resolution** by Lua argument types.
+- **Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.
+
+### v0.6.0 — Coroutines
 
 - **Coroutine creation / resume / yield** from C++.
 - **Yieldable native functions** via `lua_yieldk` continuations.
 - **Multi-threaded host access** — per-`State` lock guard and/or posting work to the thread that owns the VM.
 
-### v0.6.0 — Lua values from C++
-
-- **`LuaRef`** — persistent strong references to Lua tables / functions / userdata.
-- **Function overload resolution** by Lua argument types.
-
 ### Later / unscheduled
 
-- **Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.
 - **Reflection-based auto-binding** (C++26, P2996).
 - **Sequence container binding** — `std::vector` / `std::array` as array-style tables.
 - **`std::variant` and `std::any` conversion.**

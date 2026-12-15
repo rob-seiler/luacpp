@@ -5,6 +5,7 @@
 #include "Basics.hpp"
 #include "Generic.hpp"
 #include "Stack.hpp"
+#include "StackGuard.hpp"
 #include "detail/CString.hpp"
 
 #include <string_view>
@@ -15,25 +16,34 @@ struct lua_State;
 
 namespace Lua {
 
+/**
+ * @brief View of a Lua table on the stack.
+ *
+ * Every access is raw: the host never runs a metamethod the script attached
+ * to the table (it would run outside any pcall, where a Lua error aborts the
+ * process).
+ */
 class Table {
 public:
-	Table(lua_State* state, int index = -1, bool triggerMetaMethods = false);
+	/// Throws std::runtime_error if the value at @p index is not a table.
+	Table(lua_State* state, int index = -1);
 
+	/// Throws std::invalid_argument for a nil or NaN key (Lua cannot store
+	/// one); the stack and the table are then unchanged.
 	template <typename Key, typename Value>
 	void setElement(Key key, Value value) {
+		StackGuard guard(m_state, 0); // drops the key if a push or the check throws
 		Stack<Key>::push(m_state, key);
+		checkKey(m_state, -1);
 		Stack<Value>::push(m_state, value);
-		if (m_triggerMetaMethods) {
-			setTable(m_state, m_tableIndex);
-		} else {
-			setTableRaw(m_state, m_tableIndex);
-		}
+		setTableRaw(m_state, m_tableIndex);
+		guard.release();
 	}
 
 	template <typename T>
 	Type getElement(T key) {
 		Stack<T>::push(m_state, key);
-		return m_triggerMetaMethods ? getTable(m_state, m_tableIndex) : getTableRaw(m_state, m_tableIndex);
+		return getTableRaw(m_state, m_tableIndex);
 	}
 
 	// True if the value at @p index converts to T without raising: exactly
@@ -115,11 +125,15 @@ public:
         }
     }
 
+	/// Throws std::invalid_argument for a nil or NaN key, as setElement.
+	/// Entries written before the throw stay in the table.
 	void writeGeneric(const std::map<Generic, Generic>& map);
 
 	/**
 	 * \brief work on the nested table with the given name
-	 * This method pushes the table with the given name from the table which is currently on the stack onto the stack and calls the given function.
+	 * Pushes the field @p tableName of this table and, if it is a table,
+	 * calls @p workOnTable with it. The stack is restored afterwards, also
+	 * when @p workOnTable throws.
 	*/
 	void withTableDo(const detail::CString& tableName, std::function<void(Table&)> workOnTable);
 
@@ -132,21 +146,14 @@ public:
 	bool assignMetaTable(const char* name);
 	
 protected:
-	/**
-	 * @brief applies the given key to the value on top of the stack
-	 * 
-	 * This method assumes the value to work on is on top of the stack. The second element on the stack is the table to work on.
-	 * The value is popped and will be stored together with the given key in the table.
-	*/
-	static void applyKeyForValue(lua_State* state, const char* key, bool rawset = false);
-
+	/// Pushes t[key] (raw) of the table at @p idx.
 	static Type getField(lua_State* state, int idx, const char* key);
 
-	static Type getTable(lua_State* state, int idx);
 	static Type getTableRaw(lua_State* state, int idx);
-
-	static void setTable(lua_State* state, int idx);
 	static void setTableRaw(lua_State* state, int idx);
+
+	/// Throws std::invalid_argument if the value at @p idx is nil or NaN.
+	static void checkKey(lua_State* state, int idx);
 
 	static int getNext(lua_State* state, int idx);
 
@@ -154,7 +161,6 @@ protected:
 
 	lua_State* m_state;
 	int m_tableIndex;
-	bool m_triggerMetaMethods;
 };
 
 } // namespace Lua

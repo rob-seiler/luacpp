@@ -80,8 +80,9 @@ public:
 	static Generic fromStack(int index, lua_State* state);
 
 	/**
-	 * @brief Pushes the Generic object onto the Lua stack
-	 * This method assumes a lua table is at the top of the stack
+	 * @brief Pushes the Generic object onto the Lua stack; a table as a new
+	 *        table (nested tables too). Throws std::invalid_argument for a
+	 *        nil or NaN key in a table.
 	 */
 	static ErrorCode toStack(const Generic& generic, State& state);
 	static ErrorCode toStack(const Generic& generic, lua_State* state);

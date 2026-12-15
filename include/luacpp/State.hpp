@@ -636,7 +636,6 @@ private:
 	// Shared body of the VM-creating constructors.
 	void initOwned(Library libraries, const Policy& policy);
 	constexpr static const char* const HandleName = "StateHandle";
-	constexpr static const char* const GlobalScope = "_G";
 
 	static int dispatchMethod(lua_State* state);
 

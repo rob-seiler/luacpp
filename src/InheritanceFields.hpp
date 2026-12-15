@@ -5,10 +5,10 @@
 // (Bind::base<Derived, Base>). Shared by the cast path (UserDataRef.cpp) and
 // the member lookup (Bind.cpp).
 //
-// The fields the cast path calls through (resolve, bases, cast cache) live in
-// the class's private record (pushClassRecord), not in its metatable: scripts
-// reach a bound class's metatable through getmetatable(obj) and could swap
-// those function pointers.
+// These fields live in the class's private record (pushClassRecord), not in
+// its metatable: scripts reach a bound class's metatable through
+// getmetatable(obj) and could swap the function pointers the cast path calls
+// through, or corrupt what a later binding from the host reads back.
 
 struct lua_State;
 
@@ -31,8 +31,8 @@ constexpr const char* kBasesField = "bases";
 /// and every class deriving from it (kDerivedField), since a new base can add
 /// a path.
 constexpr const char* kCastCacheField = "casts";
-/// Metatable field, table: { [derived metatable name] = true }: reverse edges of kBasesField.
-constexpr const char* kDerivedField = "__luacpp_derived";
+/// Record field, table: { [derived metatable name] = true }: reverse edges of kBasesField.
+constexpr const char* kDerivedField = "derived";
 /// Guards against cycles and runaway hierarchies in the base graph.
 constexpr int kMaxInheritanceDepth = 16;
 

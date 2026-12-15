@@ -282,7 +282,7 @@ void State::preloadLibrary(Library library) {
 }
 
 void State::addModuleSearchPath(const std::string& pattern, bool forNativeModule) {
-	if (lua_getglobal(m_state, "package") != LUA_TTABLE) {
+	if (Basics::pushGlobal(m_state, "package") != Type::Table) {
 		lua_pop(m_state, 1);
 		return; // LibPackage not loaded — no package table to extend
 	}
@@ -292,7 +292,8 @@ void State::addModuleSearchPath(const std::string& pattern, bool forNativeModule
 
 	std::string combined;
 	{
-		lua_getfield(m_state, -1, fieldName); // push current path/cpath
+		lua_pushstring(m_state, fieldName);
+		lua_rawget(m_state, -2);              // push current path/cpath (raw: no script metamethods)
 		DefaultStackGuard pathGuard(m_state); // pops it even if the string ops below throw bad_alloc
 		size_t currentLen = 0;
 		const char* current = lua_tolstring(m_state, -1, &currentLen);
@@ -305,13 +306,14 @@ void State::addModuleSearchPath(const std::string& pattern, bool forNativeModule
 		}
 	} // pathGuard pops the old path here; `current` is no longer referenced
 
+	lua_pushstring(m_state, fieldName);
 	lua_pushlstring(m_state, combined.data(), combined.size());
-	lua_setfield(m_state, -2, fieldName);
+	lua_rawset(m_state, -3);
 }
 
 void State::registerNativeFunction(const char* name, NativeFunction func, int numUpValues) {
 	lua_pushcclosure(m_state, func, numUpValues);
-	lua_setglobal(m_state, name);
+	Basics::setGlobal(m_state, name);
 }
 
 void State::registerMethod(const char* name, Method method) {
@@ -334,10 +336,10 @@ void State::installDebugHook(DebugHook hook, int mask, int count) {
 }
 
 void State::overrideLuaFunction(const char* name, NativeFunction func) {
-	lua_getglobal(m_state, GlobalScope); //load global scope to stack
-	DefaultStackGuard guard(m_state);    //pops _G on every exit path
-	lua_pushcclosure(m_state, func, 0);  //push function to stack
-	lua_setfield(m_state, -2, name);     //register under the given name (consumes closure)
+	// The globals table itself, not the global "_G" (a script may replace
+	// it), written raw like every global (Basics::setGlobal).
+	lua_pushcclosure(m_state, func, 0);
+	Basics::setGlobal(m_state, name);
 }
 
 LuaError::Status State::loadAndExecuteScript(const char* code) {
@@ -382,7 +384,7 @@ void State::createTable(const char* name, TableFunction workOnTable) {
 	workOnTable(table);
 	guard.release();            // succeeded — commit
 	if (name != nullptr) {
-		lua_setglobal(m_state, name); // consumes the table
+		Basics::setGlobal(m_state, name); // consumes the table
 	}
 	// else: leave the table on the stack as the caller's return value
 }
@@ -390,7 +392,7 @@ void State::createTable(const char* name, TableFunction workOnTable) {
 void State::createMetaTable(const char* name, TableFunction workOnTable) {
 	luaL_newmetatable(m_state, name);
 	DefaultStackGuard guard(m_state);  // always pops the metatable; also on throw
-	Table table(m_state, -1, true); // the table is on top of the stack
+	Table table(m_state, -1); // the table is on top of the stack
 	workOnTable(table);
 }
 
@@ -417,7 +419,7 @@ int State::dispatchMethod(lua_State* state) {
 }
 
 bool State::loadFunction(const detail::CString& funcName) {
-	if (lua_getglobal(m_state, funcName.get()) == LUA_TFUNCTION) {
+	if (Basics::pushGlobal(m_state, funcName.get()) == Type::Function) {
 		return true; // function left on the stack for the caller to invoke
 	}
 	lua_pop(m_state, 1); // not a function — don't leak the pushed value

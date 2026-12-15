@@ -1,4 +1,5 @@
 #include <detail/Enum.hpp>
+#include <Basics.hpp>
 
 #include <lua/lua.hpp>
 
@@ -152,7 +153,7 @@ void registerEnum(lua_State* L, const void* key, const char* luaName,
 	lua_pushcclosure(L, enumNoNewName, 1);
 	lua_setfield(L, -2, "__newindex");
 	lua_setmetatable(L, -2);
-	lua_setglobal(L, luaName);
+	Basics::setGlobal(L, luaName);
 	lua_pop(L, 1); // valueNames
 }
 

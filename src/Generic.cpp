@@ -203,8 +203,16 @@ Generic::ErrorCode Generic::toStack(const Generic& generic, lua_State* state) {
 		}
 		case Type::LightUserData: Basics::pushLightUserData(state, generic.get<void*>()); break;
 		case Type::Table: {
-			Table table(state);
-			table.writeGeneric(generic.get<std::map<Generic, Generic>>());
+			// A new table per level: a key and a value of each enclosing level
+			// are on the stack, so check the room for this one's.
+			if (!lua_checkstack(state, 3)) {
+				throw std::runtime_error("Lua::Generic: table nested too deeply");
+			}
+			const auto& map = std::get<std::map<Generic, Generic>>(generic.m_value);
+			lua_createtable(state, 0, static_cast<int>(map.size()));
+			StackGuard guard(state); // pops the table if writing it throws
+			Table(state, -1).writeGeneric(map);
+			guard.release();
 			break;
 		}
 		case Type::Function:
