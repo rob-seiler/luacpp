@@ -117,7 +117,7 @@ public:
 
 private:
 	int  m_savedTop;
-	int  m_uncaught;
+	[[maybe_unused]] int m_uncaught; // read only without NDEBUG
 	bool m_imbalanceTolerated = false;
 };
 
