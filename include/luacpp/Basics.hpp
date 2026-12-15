@@ -32,13 +32,13 @@ public:
 			return Type::Nil;
 		} else if constexpr (std::is_same_v<T, bool>) {
 			return Type::Boolean;
+		} else if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, std::string_view> || std::is_same_v<T, std::string>) {
+			return Type::String; // before the pointer case: const char* is a string
 		} else if constexpr (std::is_pointer_v<T>) {
 			return Type::LightUserData;
 		} else if constexpr (std::is_floating_point_v<T> || std::is_integral_v<T> ||
 		                     std::is_enum_v<T>) {
 			return Type::Number;
-		} else if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, std::string_view> || std::is_same_v<T, std::string>) {
-			return Type::String;
 		} else if constexpr (std::is_same_v<T, NativeFunction>) {
 			return Type::Function;
 		} else if constexpr (is_map<T>::value) {

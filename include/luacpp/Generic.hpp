@@ -131,6 +131,13 @@ inline const std::map<Generic, Generic>& Generic::get<const std::map<Generic, Ge
 	return std::get<std::map<Generic, Generic>>(m_value);
 }
 
+namespace detail {
+/// Copies the table at @p index (nested tables included). Throws
+/// std::runtime_error for nesting deeper than 100 levels, which covers
+/// cycles (t.self = t has no finite copy). @p depth: nesting so far.
+std::map<Generic, Generic> readGenericTable(lua_State* state, int index, int depth = 0);
+} // namespace detail
+
 } // namespace Lua
 
 #endif // GENERIC_HPP

@@ -131,8 +131,10 @@ public:
 	 *
 	 * Foreign main-thread case is an ownership transfer: the wrapper (or its
 	 * last co-wrapper) closes the VM. **Do not lua_close `state` yourself.**
-	 * Construction throws (registry-insert OOM): the main thread is closed
-	 * before propagating; sub-threads are left untouched.
+	 * A foreign coroutine (sub-thread) only borrows its VM: the last wrapper
+	 * detaches luacpp's hook, warning function and allocator wrapper and
+	 * leaves the VM open. Construction throws (registry-insert OOM): the main
+	 * thread is closed before propagating; sub-threads are left untouched.
 	 */
 	State(lua_State* state);
 

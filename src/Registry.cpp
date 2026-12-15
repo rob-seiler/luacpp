@@ -13,6 +13,17 @@
 namespace Lua {
 
 namespace {
+// Registry key of the scripts table: only its address matters.
+char kScriptsKey = 0;
+
+void pushScripts(lua_State* L) {
+	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kScriptsKey) == LUA_TTABLE) return;
+	lua_pop(L, 1);
+	lua_newtable(L);
+	lua_pushvalue(L, -1);
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &kScriptsKey);
+}
+
 // std::filesystem::path::u8string() returns std::string in C++17 but
 // std::u8string in C++20+. char and char8_t are byte-compatible by design,
 // so we reinterpret in the C++20 branch rather than maintain two impls.
@@ -142,6 +153,22 @@ LuaError::Status Registry::loadFile(lua_State* state, const File& path) {
 		                 detail::chunkMode(state)));
 }
 
+void Registry::storeScript(lua_State* L) {
+	pushScripts(L);     // [chunk, key, scripts]
+	lua_insert(L, -3);  // [scripts, chunk, key]
+	lua_insert(L, -2);  // [scripts, key, chunk]
+	lua_rawset(L, -3);
+	lua_pop(L, 1);
+}
+
+Type Registry::fetchScript(lua_State* L) {
+	pushScripts(L);     // [key, scripts]
+	lua_insert(L, -2);  // [scripts, key]
+	const auto type = static_cast<Type>(lua_rawget(L, -2));
+	lua_remove(L, -2);  // [value]
+	return type;
+}
+
 bool Registry::isUserDefinedEntry(const Registry& registry) {
 	int type = lua_type(registry.m_state, -2);
 	switch (type) {
@@ -151,6 +178,9 @@ bool Registry::isUserDefinedEntry(const Registry& registry) {
 			}
 			break;
 		case LUA_TNUMBER:
+			// Integer keys are Lua's (luaL_ref slots and its free list,
+			// LUA_RIDX_*): copying them would corrupt the other VM's references.
+			if (lua_isinteger(registry.m_state, -2)) return false;
 			break;
 		default:
 			return false;
@@ -163,20 +193,26 @@ bool Registry::isUserDefinedEntry(const Registry& registry) {
 void Registry::copyEntry(lua_State* src, lua_State* dst) {
 	//stack now contains: -1 => value; -2 => key
 
-	if (lua_type(src, -2) == LUA_TSTRING) {
-		lua_pushstring(dst, lua_tostring(src, -2));
-	} else if (lua_type(src, -2) == LUA_TNUMBER) {
-		lua_pushnumber(dst, lua_tonumber(src, -2));
-	} else {
-		return;
-	}
+	// Copies a string or number keeping embedded zeros and the subtype.
+	auto copyValue = [src, dst](int index) {
+		if (lua_type(src, index) == LUA_TSTRING) {
+			size_t len = 0;
+			const char* s = lua_tolstring(src, index, &len);
+			lua_pushlstring(dst, s, len);
+		} else if (lua_isinteger(src, index)) {
+			lua_pushinteger(dst, lua_tointeger(src, index));
+		} else {
+			lua_pushnumber(dst, lua_tonumber(src, index));
+		}
+	};
+
+	if (lua_type(src, -2) != LUA_TSTRING && lua_type(src, -2) != LUA_TNUMBER) return;
+	copyValue(-2);
 
 	switch (lua_type(src, -1)) {
 		case LUA_TSTRING:
-			lua_pushstring(dst, lua_tostring(src, -1));
-			break;
 		case LUA_TNUMBER:
-			lua_pushnumber(dst, lua_tonumber(src, -1));
+			copyValue(-1);
 			break;
 		case LUA_TBOOLEAN:
 			lua_pushboolean(dst, lua_toboolean(src, -1));

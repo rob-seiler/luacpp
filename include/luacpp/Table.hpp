@@ -36,17 +36,12 @@ public:
 		return m_triggerMetaMethods ? getTable(m_state, m_tableIndex) : getTableRaw(m_state, m_tableIndex);
 	}
 
-	// True if the value at @p index converts to T without raising. Numbers and
-	// enums also need a value T can hold (an integer in range, a bound enum
-	// value): a raising Stack<T>::get on the host side has no pcall to land in.
+	// True if the value at @p index converts to T without raising: exactly
+	// what Stack<T>::tryGet accepts, so the Stack<T>::get that follows never
+	// raises (on the host side there is no pcall to land in).
 	template <typename T>
 	bool matches(int index) {
-		if constexpr (std::is_enum_v<T> ||
-		              (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>)) {
-			return Stack<T>::tryGet(m_state, index).has_value();
-		} else {
-			return Basics::isOfType(m_state, Basics::getTypeFor<T>(), index);
-		}
+		return Stack<T>::tryGet(m_state, index).has_value();
 	}
 
 	template <typename T>
