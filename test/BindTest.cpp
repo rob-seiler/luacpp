@@ -454,13 +454,9 @@ TEST(BindConstructorTest, ErrorHandling_WrongArgCount) {
     Metatable<Point>::registerMetatable(lua);
     lua.binding.constructor<Point, float, float>("Point");
 
-    const char* src1 = "p = Point(1)";
-    lua.loadAndExecuteScript(src1);
-
-    Point* p1 = readVar<Point*>(lua,"p");
-    ASSERT_NE(p1, nullptr);
-    EXPECT_FLOAT_EQ(p1->x, 1.0f);
-    EXPECT_FLOAT_EQ(p1->y, 0.0f);
+    // A missing number is an error (std::optional<float> for optional ones).
+    lua.diagnostics.setLogger(nullptr);
+    EXPECT_EQ(lua.loadAndExecuteScript("p = Point(1)"), LuaError::Status::RuntimeError);
 
     const char* src2 = "p = Point(1, 2, 3, 4)";
     lua.loadAndExecuteScript(src2);

@@ -2,6 +2,7 @@
 #define LUACPP_STACK_HPP
 
 #include "Basics.hpp"
+#include "detail/Convert.hpp"
 #include "detail/Enum.hpp"
 #include "detail/TypeName.hpp"
 #include "detail/TypeTraits.hpp"
@@ -36,13 +37,7 @@ const char* enumFallbackName() noexcept {
 // (300 into a uint8_t-based enum). 64-bit types take every Lua integer.
 template <typename E>
 constexpr EnumRange enumRange() noexcept {
-	using U = std::underlying_type_t<E>;
-	if constexpr (sizeof(U) >= sizeof(std::int64_t)) {
-		return {std::numeric_limits<std::int64_t>::min(), std::numeric_limits<std::int64_t>::max()};
-	} else {
-		return {static_cast<std::int64_t>(std::numeric_limits<U>::min()),
-		        static_cast<std::int64_t>(std::numeric_limits<U>::max())};
-	}
+	return integerRange<std::underlying_type_t<E>>();
 }
 
 // Marker trait: detects whether <luacpp/Metatable.hpp> is included at the
@@ -83,16 +78,19 @@ struct Stack {
 		}
 	}
 
+	// Callback context: a value that does not convert raises a Lua error
+	// (see detail/Convert.hpp): no string <-> number coercion, integers only
+	// from exact integer values in T's range.
 	static T get(lua_State* state, int index) {
 		if constexpr (std::is_same_v<T, const char*>) {
-			return Basics::asString(state, index);
+			return detail::checkString(state, index, nullptr);
 		} else if constexpr (std::is_same_v<T, std::string_view>) {
-			size_t len;
-			const char* str = Basics::asString(state, index, &len);
+			size_t len = 0;
+			const char* str = detail::checkString(state, index, &len);
 			return std::string_view(str, len);
 		} else if constexpr (std::is_same_v<T, std::string>) {
-			size_t len;
-			const char* str = Basics::asString(state, index, &len);
+			size_t len = 0;
+			const char* str = detail::checkString(state, index, &len);
 			return std::string(str, len);
 		} else if constexpr (std::is_pointer_v<T>) {
 			using PointeeType = std::remove_pointer_t<T>;
@@ -111,9 +109,9 @@ struct Stack {
 		} else if constexpr (std::is_same_v<T, bool>) {
 			return Basics::asBoolean(state, index);
 		} else if constexpr (std::is_floating_point_v<T>) {
-			return static_cast<T>(Basics::asNumber(state, index));
+			return static_cast<T>(detail::checkNumber(state, index, detail::floatLimit<T>()));
 		} else if constexpr (std::is_integral_v<T>) {
-			return static_cast<T>(Basics::asInteger(state, index));
+			return static_cast<T>(detail::checkInteger(state, index, detail::integerRange<T>()));
 		} else if constexpr (std::is_enum_v<T>) {
 			// An integer, and one of the bound values if the enum is bound
 			// with value checking (Bind::enumeration); raises otherwise.
@@ -135,7 +133,8 @@ struct Stack {
 	 *            without a metatable to identify the pointee type, so we
 	 *            refuse to misrepresent it as T*
 	 *          - value types: exact Lua-type match required (no number<->
-	 *            string coercion)
+	 *            string coercion); integers need an exact integer value in
+	 *            T's range, floats a magnitude T can hold
 	 *
 	 * Use at C++/host boundaries (readVariable) where a mismatch must be a
 	 * query result. get() is for callback context, where a mismatch should
@@ -153,9 +152,9 @@ struct Stack {
 			using PointeeType = std::remove_pointer_t<T>;
 			if constexpr (std::is_class_v<PointeeType>) {
 				static_assert(detail::metatable_visible<PointeeType>::value,
-					"Stack<T*>::tryGet for a class type requires "
-					"<luacpp/Metatable.hpp> to be included (typically pulled in "
-					"transitively via <luacpp/State.hpp>). Add the include and retry.");
+					"Stack<T*>::tryGet for a class type reads a bound object and requires "
+					"<luacpp/Metatable.hpp> (or <luacpp/Bind.hpp>). A raw pointer "
+					"pushed as light userdata reads back as void*.");
 				T obj = detail::testUserDataAs<PointeeType>(
 					state, index, Metatable<PointeeType>::metatableName());
 				if (obj == nullptr) return std::nullopt;
@@ -170,6 +169,14 @@ struct Stack {
 				}
 				return static_cast<T>(Basics::asUserData(state, index));
 			}
+		} else if constexpr (std::is_floating_point_v<T>) {
+			double value = 0;
+			if (!detail::testNumber(state, index, detail::floatLimit<T>(), value)) return std::nullopt;
+			return static_cast<T>(value);
+		} else if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+			std::int64_t value = 0;
+			if (!detail::testInteger(state, index, detail::integerRange<T>(), value)) return std::nullopt;
+			return static_cast<T>(value);
 		} else {
 			// Value types: require an exact Lua-type match before extracting,
 			// so we don't lean on Lua's implicit number<->string coercion.
