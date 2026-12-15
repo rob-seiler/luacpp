@@ -18,38 +18,45 @@ else()
 	add_library(${PROJECT_NAME} STATIC)
 endif()
 
-if(NOT EXISTS "${PROJECT_SOURCE_DIR}/src")
-	message(STATUS "src directory not found. Extracting lua sources from package...")
-
-	file(GLOB LUA_TARBALLS "${PROJECT_SOURCE_DIR}/lua*.tar.gz")
-	if(LUA_TARBALLS)
-		list(GET LUA_TARBALLS 0 LUA_TARBALL) #use the first tarball found
-		execute_process(
-			COMMAND ${CMAKE_COMMAND} -E tar xzf ${LUA_TARBALL}
-			WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-		)
-		#move the src dir one level up
-		string(REGEX REPLACE "\\.tar\\.gz$" "" EXTRACTED_DIR ${LUA_TARBALL})
-		execute_process(
-			COMMAND ${CMAKE_COMMAND} -E rename ${EXTRACTED_DIR}/src ${PROJECT_SOURCE_DIR}/src
-		)
-		execute_process(
-			COMMAND ${CMAKE_COMMAND} -E remove_directory ${EXTRACTED_DIR}
-		)
-	else()
-		message(FATAL_ERROR "No lua*.tar.gz file found in ${PROJECT_SOURCE_DIR}")
-	endif()
+# The Lua sources are unpacked into the build tree, never into the source
+# tree: a read-only checkout and several build directories side by side keep
+# working. A stamp records which tarball was unpacked; a different tarball
+# (an update in extern/lua) replaces the sources on the next configure.
+file(GLOB LUA_TARBALLS "${PROJECT_SOURCE_DIR}/lua*.tar.gz")
+if(NOT LUA_TARBALLS)
+	message(FATAL_ERROR "No lua*.tar.gz file found in ${PROJECT_SOURCE_DIR}")
 endif()
+list(GET LUA_TARBALLS 0 LUA_TARBALL) #use the first tarball found
+get_filename_component(LUA_TARBALL_NAME "${LUA_TARBALL}" NAME)
+string(REGEX REPLACE "\\.tar\\.gz$" "" LUA_DIST_NAME "${LUA_TARBALL_NAME}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LUA_TARBALL}")
 
-file(
-	GLOB_RECURSE
-	SRC_FILES
-	CONFIGURE_DEPENDS
-	LIST_DIRECTORIES true
-	${PROJECT_SOURCE_DIR}/src/*.c
-)
-list(FILTER SRC_FILES EXCLUDE REGEX ".*main\.c") # standalone lua interpreter
-list(FILTER SRC_FILES EXCLUDE REGEX ".*luac\.c") # standalone lua compiler
+set(LUA_EXTRACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/lua-dist")
+set(LUA_STAMP "${LUA_EXTRACT_DIR}/.unpacked")
+set(LUA_UNPACKED "")
+if(EXISTS "${LUA_STAMP}")
+	file(READ "${LUA_STAMP}" LUA_UNPACKED)
+endif()
+if(NOT LUA_UNPACKED STREQUAL LUA_TARBALL_NAME)
+	message(STATUS "Unpacking ${LUA_TARBALL_NAME}")
+	file(REMOVE_RECURSE "${LUA_EXTRACT_DIR}")
+	file(MAKE_DIRECTORY "${LUA_EXTRACT_DIR}")
+	execute_process(
+		COMMAND ${CMAKE_COMMAND} -E tar xzf "${LUA_TARBALL}"
+		WORKING_DIRECTORY "${LUA_EXTRACT_DIR}"
+		RESULT_VARIABLE LUA_UNPACK_RESULT
+	)
+	if(NOT LUA_UNPACK_RESULT EQUAL 0 OR NOT EXISTS "${LUA_EXTRACT_DIR}/${LUA_DIST_NAME}/src/lua.h")
+		message(FATAL_ERROR "Unpacking ${LUA_TARBALL} failed")
+	endif()
+	file(WRITE "${LUA_STAMP}" "${LUA_TARBALL_NAME}")
+endif()
+set(LUA_SRC_DIR "${LUA_EXTRACT_DIR}/${LUA_DIST_NAME}/src")
+
+file(GLOB SRC_FILES "${LUA_SRC_DIR}/*.c")
+# lua.c (the interpreter, with main) and luac.c (the compiler) are programs,
+# not part of the library.
+list(FILTER SRC_FILES EXCLUDE REGEX "/luac?\\.c$")
 target_sources(${PROJECT_NAME} PRIVATE ${SRC_FILES})
 
 # Force C++ compilation of Lua sources. This makes Lua errors propagate as
@@ -60,10 +67,17 @@ target_sources(${PROJECT_NAME} PRIVATE ${SRC_FILES})
 # turns an OOM in the middle of anchorOwned into use-after-free.
 set_source_files_properties(${SRC_FILES} PROPERTIES LANGUAGE CXX)
 
+# Consumers include <lua/lua.hpp>: the headers go to include/lua in the
+# build tree.
+set(LUA_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/include")
+file(GLOB HEADER_FILES "${LUA_SRC_DIR}/*.h*")
+file(MAKE_DIRECTORY "${LUA_INCLUDE_DIR}/lua")
+file(COPY ${HEADER_FILES} DESTINATION "${LUA_INCLUDE_DIR}/lua")
+
 target_include_directories(
 	${PROJECT_NAME}
 	INTERFACE
-	${PROJECT_SOURCE_DIR}/include
+	${LUA_INCLUDE_DIR}
 )
 
 if(UNIX AND NOT APPLE)
@@ -89,12 +103,6 @@ else()
 	)
 endif()
 
-
-#We didn't change the build structure lua provided but it isn't that good to work with when compiling lua as a library.
-#Because of this we do some restructuring here.
-file(GLOB HEADER_FILES "${PROJECT_SOURCE_DIR}/src/*.h*")
-file(MAKE_DIRECTORY ${PROJECT_SOURCE_DIR}/include/lua)
-file(COPY ${HEADER_FILES} DESTINATION ${PROJECT_SOURCE_DIR}/include/lua) # Copy all header files to the new directory
 
 # Force the public Lua API to C linkage even though we compile Lua as C++.
 # This makes Lua-as-C++ binary-compatible with external C consumers — most
@@ -134,15 +142,9 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h
 
 # luaconf.h lives in src/, so the include path must reach it for the
 # force-include's '#include \"luaconf.h\"' to resolve.
-target_include_directories(${PROJECT_NAME} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(${PROJECT_NAME} PRIVATE ${LUA_SRC_DIR})
 
 target_compile_options(${PROJECT_NAME} PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/FI${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h>
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-include${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h>
-)
-
-add_custom_target(lua_cleanSources
-    COMMAND ${CMAKE_COMMAND} -E remove_directory ${PROJECT_SOURCE_DIR}/include
-    COMMAND ${CMAKE_COMMAND} -E remove_directory ${PROJECT_SOURCE_DIR}/src
-    COMMENT "Removing include and src directories"
 )

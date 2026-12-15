@@ -26,8 +26,9 @@ set_target_properties(uuid_module PROPERTIES
 	LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/plugins
 )
 
+# Lua's headers (unpacked into the build tree by extern/lua).
 target_include_directories(uuid_module PRIVATE
-	${CMAKE_CURRENT_SOURCE_DIR}/../../extern/lua/include
+	$<TARGET_PROPERTY:lua,INTERFACE_INCLUDE_DIRECTORIES>
 )
 
 if(WIN32)
