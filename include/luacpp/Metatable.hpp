@@ -232,8 +232,8 @@ inline constexpr bool has_scalar_operand_v =
 
 template <typename T, typename Op>
 void registerBinaryOp(Table& mt) {
-	constexpr bool hasRhs = has_scalar_operand_v<T, Op, true>;
-	constexpr bool hasLhs = has_scalar_operand_v<T, Op, false>;
+	static constexpr bool hasRhs = has_scalar_operand_v<T, Op, true>;
+	static constexpr bool hasLhs = has_scalar_operand_v<T, Op, false>;
 	if constexpr (can_apply<T, T, Op>::value || hasRhs || hasLhs) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			return detail::callCatching(lvm, [lvm]() -> int {
