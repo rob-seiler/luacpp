@@ -2,10 +2,14 @@
 
 #include <Table.hpp>
 #include <State.hpp>
+#include <StackGuard.hpp>
+
+#include <lua/lua.hpp>
 
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 
 namespace {
 
@@ -105,7 +109,41 @@ Generic Generic::fromStack(int index, State& state) {
 	return fromStack(index, state.getState());
 }
 
+namespace {
+constexpr int kMaxTableDepth = 100;
+
+Generic fromStackAt(int index, lua_State* state, int depth);
+} // namespace
+
+namespace detail {
+std::map<Generic, Generic> readGenericTable(lua_State* state, int index, int depth) {
+	// Each level holds a key and a value on the Lua stack and a few C++
+	// frames: bound both (a cycle would otherwise overrun the Lua stack).
+	if (depth > kMaxTableDepth || !lua_checkstack(state, 3)) {
+		throw std::runtime_error("Lua::Generic: table nested too deeply (or cyclic)");
+	}
+	const int table = lua_absindex(state, index);
+	// Drops key and value when a nested level throws. RAII, not catch and
+	// rethrow: MSVC runs catch handlers on top of the throwing frames, so a
+	// rethrow per level would multiply the stack use while unwinding.
+	StackGuard guard(state, 0);
+	std::map<Generic, Generic> result;
+	lua_pushnil(state);
+	while (lua_next(state, table) != 0) {
+		Generic key = fromStackAt(-2, state, depth);
+		result[key] = fromStackAt(-1, state, depth);
+		lua_pop(state, 1); // the value; the key drives the next lua_next
+	}
+	return result;
+}
+} // namespace detail
+
 Generic Generic::fromStack(int index, lua_State* state) {
+	return fromStackAt(index, state, 0);
+}
+
+namespace {
+Generic fromStackAt(int index, lua_State* state, int depth) {
 	Generic generic;
 	switch (Basics::getType(state, index)) {
 		case Type::Nil: 
@@ -131,11 +169,9 @@ Generic Generic::fromStack(int index, lua_State* state) {
 		case Type::LightUserData: 
 			generic.set(Basics::asUserData(state, index));
 			break;
-		case Type::Table: {
-			Table table(state, index);
-			generic.set(table.readGeneric());
+		case Type::Table:
+			generic.set(detail::readGenericTable(state, index, depth + 1));
 			break;
-		}
 		case Type::Function:
 		case Type::UserData:
 		case Type::Thread:
@@ -144,6 +180,7 @@ Generic Generic::fromStack(int index, lua_State* state) {
 	}
 	return generic;
 }
+} // namespace
 
 Generic::ErrorCode Generic::toStack(const Generic& generic, State& state) {
 	return toStack(generic, state.getState());

@@ -1,6 +1,8 @@
 #include <detail/StateRegistry.hpp>
 #include <lua/lua.hpp>
 
+#include "Limits.hpp" // masterHook
+
 #include <cstdio>
 #include <cstring>
 #include <new>
@@ -129,6 +131,7 @@ StateContext* StateRegistry::acquire(lua_State* state, bool& isMain) {
 	}
 
 	isMain = true;
+	ctx->ownsVM = (state == main);
 	++ctx->refCount;
 	return ctx;
 }
@@ -141,6 +144,18 @@ void StateRegistry::release(StateContext* ctx) noexcept {
 	if (ctx->closing) return;
 
 	ctx->closing = true;
+	if (!ctx->ownsVM) {
+		// Borrowed VM (first wrapped through a coroutine): leave it running and
+		// undo what refers to the context. None of these calls allocates.
+		lua_State* L = ctx->state;
+		if (ctx->warning.logger) lua_setwarnf(L, nullptr, nullptr);
+		if (lua_gethook(L) == &masterHook) lua_sethook(L, nullptr, 0, 0);
+		if (ctx->baseAlloc != nullptr) lua_setallocf(L, ctx->baseAlloc, ctx->baseAllocData);
+		lua_pushnil(L);
+		lua_rawsetp(L, LUA_REGISTRYINDEX, &kContextKey); // existing key: no allocation
+		delete ctx;
+		return;
+	}
 	// Detach Lua-side callbacks before close so finalizers can't trigger
 	// our trampolines on a half-destroyed context.
 	lua_setwarnf(ctx->state, nullptr, nullptr);

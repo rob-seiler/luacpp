@@ -141,7 +141,12 @@ struct Stack {
 	 * raise a Lua error to the enclosing pcall.
 	 */
 	static std::optional<T> tryGet(lua_State* state, int index) {
-		if constexpr (std::is_enum_v<T>) {
+		if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, std::string_view> ||
+		              std::is_same_v<T, std::string>) {
+			// Before the pointer branch: const char* is a string, not light userdata.
+			if (Basics::getType(state, index) != Type::String) return std::nullopt;
+			return get(state, index);
+		} else if constexpr (std::is_enum_v<T>) {
 			std::int64_t value = 0;
 			if (!detail::testEnumValue(state, index, detail::typeKey<T>(),
 			                           detail::enumRange<T>(), value)) {

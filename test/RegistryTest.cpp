@@ -72,10 +72,11 @@ TEST_F(RegistryTest, getScriptWithLightUserdataKeyReturnsInvalidKey) {
 }
 
 TEST_F(RegistryTest, copyContent) {
-	constexpr const char* test = "test";
 	m_registry.setElement("test", 42);
-	m_registry.setElement(42, "test");
-	m_registry.setElement(43.0, true);
+	m_registry.setElement("bytes", std::string("a\0b", 3));
+	m_registry.setElement("big", (std::int64_t{1} << 53) + 1); // not exact as a double
+	m_registry.setElement(43.5, true);
+	m_registry.setElement(42, "test"); // integer keys are Lua's (luaL_ref): not copied
 
 	lua_State* otherState = luaL_newstate();
 	Registry cpy(otherState);
@@ -86,15 +87,17 @@ TEST_F(RegistryTest, copyContent) {
 	EXPECT_EQ(cpy.getElement("test"), Type::Number);
 	EXPECT_EQ(Stack<int>::get(otherState, -1), 42);
 
-	EXPECT_EQ(m_registry.getElement(42), Type::String);
-	EXPECT_EQ(Stack<std::string>::get(m_state, -1), "test");
-	EXPECT_EQ(cpy.getElement(42), Type::String);
-	EXPECT_EQ(Stack<std::string>::get(otherState, -1), "test");
+	EXPECT_EQ(cpy.getElement("bytes"), Type::String);
+	EXPECT_EQ(Stack<std::string>::get(otherState, -1), std::string("a\0b", 3));
+	EXPECT_EQ(cpy.getElement("big"), Type::Number);
+	EXPECT_EQ(Stack<std::int64_t>::get(otherState, -1), (std::int64_t{1} << 53) + 1);
 
-	EXPECT_EQ(m_registry.getElement(43.0), Type::Boolean);
+	EXPECT_EQ(m_registry.getElement(43.5), Type::Boolean);
 	EXPECT_EQ(Stack<bool>::get(m_state, -1), true);
-	EXPECT_EQ(cpy.getElement(43.0), Type::Boolean);
+	EXPECT_EQ(cpy.getElement(43.5), Type::Boolean);
 	EXPECT_EQ(Stack<bool>::get(otherState, -1), true);
+
+	EXPECT_EQ(cpy.getElement(42), Type::Nil);
 
 	lua_close(otherState);
 }

@@ -114,22 +114,35 @@ LuaError State::popErrorFromStack(LuaError::Category category, LuaError::Status 
 	// Lua guarantees exactly one error object on the stack top after a failed
 	// luaL_loadstring / lua_pcall — we must consume it on every path, even
 	// when it's not a string (e.g. `error({...})` propagates a table).
-	// luaL_tolstring honors __tostring on tables/userdata, so custom error
-	// objects still surface a useful message.
-	//
-	// Plain StackGuard's top-restore semantics keep the stack balanced
-	// through every failure mode of luaL_tolstring — including the corner
-	// case where a buggy __tostring leaves an extra value behind before
-	// erroring. We use the lean variant here (not AssertionStackGuard)
-	// because the stringification luaL_tolstring pushes on success is an
-	// intentional intermediate value.
+	// StackGuard restores the top below it, whatever is pushed meanwhile.
 	StackGuard guard(m_state);
-	size_t len = 0;
-	const char* s = luaL_tolstring(m_state, -1, &len);
+	std::string text;
+	if (lua_type(m_state, -1) == LUA_TSTRING) {
+		size_t len = 0;
+		const char* s = lua_tolstring(m_state, -1, &len);
+		text.assign(s, len);
+	} else {
+		// luaL_tolstring honors __tostring, so custom error objects surface a
+		// useful message; it runs script code that may raise, and the call
+		// has already returned: stringify under a pcall of its own.
+		lua_pushcfunction(m_state, [](lua_State* L) -> int {
+			luaL_tolstring(L, 1, nullptr);
+			return 1;
+		});
+		lua_pushvalue(m_state, -2);
+		if (lua_pcall(m_state, 1, 1, 0) == LUA_OK && lua_type(m_state, -1) == LUA_TSTRING) {
+			size_t len = 0;
+			const char* s = lua_tolstring(m_state, -1, &len);
+			text.assign(s, len);
+		} else {
+			// As lua.c's message handler does for an object it cannot print.
+			text = std::string("(error object is a ") + luaL_typename(m_state, -2) + " value)";
+		}
+	}
 	// Consume-and-clear unconditionally: the msgh only fills the slot for
 	// the failed call this pop belongs to, and clearing keeps a Load error
 	// (which never runs the msgh) from inheriting an older call's trace.
-	err.message = LuaMessage(std::string(s, len),
+	err.message = LuaMessage(std::move(text),
 	                         std::exchange(m_context->pendingTraceback, std::string{}));
 	return err;
 }
@@ -411,18 +424,22 @@ bool State::loadFunction(const detail::CString& funcName) {
 int State::callFunction(int numArgs, int numResults) {
 	// Budget, interrupt and memory limit apply while this is open; it also
 	// maps a call they stopped to Interrupted / BudgetExceeded.
-	detail::ProtectedCall call(m_context, m_state);
 	// lua_checkstack, not luaL_checkstack: the luaL variant raises, and we
 	// are outside any protected frame here — degrade to a plain pcall
 	// instead of risking a panic over the handler's extra slots.
 	if (!m_context->tracebackEnabled || !lua_checkstack(m_state, 2)) {
+		detail::ProtectedCall call(m_context, m_state);
 		return call.finish(lua_pcall(m_state, numArgs, numResults, 0));
 	}
 	m_context->pendingTraceback.clear(); // never carry a stale trace forward
 	const int base = lua_gettop(m_state) - numArgs; // the function's slot
+	// The handler closure allocates before the pcall protects anything: create
+	// it before ProtectedCall, whose memory limit may refuse growth (the host
+	// may have pushed usage past it) and would then raise unprotected.
 	lua_pushlightuserdata(m_state, m_context);
 	lua_pushcclosure(m_state, tracebackHandler, 1);
 	lua_insert(m_state, base);
+	detail::ProtectedCall call(m_context, m_state);
 	const int rc = lua_pcall(m_state, numArgs, numResults, base);
 	lua_remove(m_state, base); // results shift down; an error object stays on top
 	return call.finish(rc);

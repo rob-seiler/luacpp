@@ -121,6 +121,9 @@ converts between the subtypes under the rules above and throws
 throws `std::bad_variant_access`. As in Lua, `2` and `2.0` compare equal, so
 they are the same key in a `std::map<Generic, Generic>`.
 
+Nested tables are copied up to 100 levels deep; deeper nesting, and a table
+that contains itself (`t.self = t`), throws `std::runtime_error`.
+
 ```c++
 Lua::State state;
 auto map = state.variables.readTableGeneric("table");

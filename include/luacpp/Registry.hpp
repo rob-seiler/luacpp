@@ -8,8 +8,10 @@
 #include "Stack.hpp"
 #include "File.hpp"
 
+#include <cmath>
 #include <string>
 #include <map>
+#include <type_traits>
 
 struct lua_State;
 
@@ -22,24 +24,27 @@ public:
 	LuaError::Status loadScript(Generic key, const char* src);
 	LuaError::Status loadScriptFromFile(Generic key, const File& path);
 
+	// Scripts live in a private table of the registry, not in the registry
+	// itself: its integer keys belong to luaL_ref (and LUA_RIDX_*), so a
+	// script key 1 or 4 would replace Lua's or luacpp's own references.
 	template <typename T>
 	LuaError::Status loadScript(T key, const char* src) {
+		if (isNaNKey(key)) return LuaError::Status::InvalidKey;
 		LuaError::Status res = loadString(m_state, src);
 		if (res == LuaError::Status::Ok) {
 			Stack<T>::push(m_state, key);
-			Basics::insert(m_state, -2);
-			setTableRaw(m_state, m_tableIndex);
+			storeScript(m_state);
 		}
 		return res;
 	}
 
 	template <typename T>
 	LuaError::Status loadScriptFromFile(T key, const File& path) {
+		if (isNaNKey(key)) return LuaError::Status::InvalidKey;
 		LuaError::Status res = loadFile(m_state, path);
 		if (res == LuaError::Status::Ok) {
 			Stack<T>::push(m_state, key);
-			Basics::insert(m_state, -2);
-			setTableRaw(m_state, m_tableIndex);
+			storeScript(m_state);
 		}
 		return res;
 	}
@@ -48,7 +53,8 @@ public:
 
 	template <typename T>
 	LuaError::Status getScript(T key) {
-		if (getElement(key) != Type::Function) {
+		Stack<T>::push(m_state, key);
+		if (fetchScript(m_state) != Type::Function) {
 			Basics::popStack(m_state, 1);
 			return LuaError::Status::RuntimeError;
 		}
@@ -65,6 +71,17 @@ public:
 	static LuaError::Status loadString(lua_State* state, const char* src);
 
 private:
+	// A NaN table key raises (unprotected here, so it would abort).
+	template <typename T>
+	static bool isNaNKey(const T& key) noexcept {
+		if constexpr (std::is_floating_point_v<T>) return std::isnan(key);
+		else return false;
+	}
+	// [chunk, key] -> []: scripts[key] = chunk.
+	static void storeScript(lua_State* state);
+	// [key] -> [scripts[key]], returning its type.
+	static Type fetchScript(lua_State* state);
+
 	static bool isUserDefinedEntry(const Registry& registry);
 	static void copyEntry(lua_State* src, lua_State* dst);
 };

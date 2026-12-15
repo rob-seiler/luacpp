@@ -57,6 +57,10 @@ struct StateContext {
 
 	uint32_t         refCount;
 	bool             closing;
+	// The first wrapper got the main thread (a VM luacpp created, or a
+	// foreign one handed over): the last release closes the VM. A context
+	// first made for a foreign coroutine only borrows the VM.
+	bool             ownsVM = false;
 
 	explicit StateContext(lua_State* s) noexcept
 		: state(s), refCount(0), closing(false) {}
