@@ -6,6 +6,7 @@
 #include "Registry.hpp"
 #include "Generic.hpp"
 #include "Debug.hpp"
+#include "File.hpp"
 #include "Stack.hpp"
 #include "StackGuard.hpp"
 #include "ErrorHandling.hpp"
@@ -30,7 +31,6 @@
 #include <cstdint>
 #include <type_traits>
 #include <utility>
-#include <filesystem>
 
 #if LUACPP_HAS_SPAN
 #include <span>
@@ -46,11 +46,6 @@ void masterHook(lua_State* L, lua_Debug* ar); // src/Limits.cpp
 }
 
 constexpr uint32_t bit(uint32_t n) { return 1 << n; }
-
-// Semantic tag for file-source overloads of script-loading methods.
-// Alias rather than a wrapper type so std::filesystem::path values pass
-// through transparently without an extra construction step.
-using File = std::filesystem::path;
 
 class State {
 public:
@@ -268,8 +263,8 @@ public:
 	/**
 	 * @brief Load a Lua script from a file into the registry
 	 *
-	 * Resolved by the overload set when @p path is a Lua::File (alias for
-	 * std::filesystem::path). Uses luaL_loadfile so Lua tracebacks reference
+	 * Resolved by the overload set when @p path is a Lua::File (see File.hpp).
+	 * The chunk is named after the file, so Lua tracebacks reference
 	 * the actual file path instead of "[string \"...\"]".
 	 *
 	 * @param key  Registry key under which the loaded chunk is stored
@@ -324,8 +319,8 @@ public:
 	/**
 	 * @brief Load and execute a Lua script from a file
 	 *
-	 * Resolved by the overload set when the argument is a Lua::File (alias
-	 * for std::filesystem::path). Reports Load (including FileError) or
+	 * Resolved by the overload set when the argument is a Lua::File (see
+	 * File.hpp). Reports Load (including FileError) or
 	 * Runtime errors via the configured handler and returns the status.
 	 *
 	 * @param path Filesystem path to the .lua source file

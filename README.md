@@ -38,6 +38,7 @@ cmake --build . --target luacpp_test      # optional
 | `LUACPP_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in luacpp's own targets as errors (CI builds with `ON`). |
 | `LUACPP_SANITIZE` | `OFF` | Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC). |
 | `LUACPP_COVERAGE` | `OFF` | Build with `--coverage` instrumentation (GCC/Clang). |
+| `LUACPP_NO_FILESYSTEM` | auto | `Lua::File` without `std::filesystem`, as a plain string path. Turned on automatically when `std::filesystem` does not link (e.g. QNX 7.1); `stdc++fs` is linked only where it is needed (GCC 8). |
 
 ## Quickstart
 
@@ -54,7 +55,7 @@ int main() {
 }
 ```
 
-To load from a file, pass a `Lua::File` (alias for `std::filesystem::path`) — Lua tracebacks then reference the actual file path:
+To load from a file, pass a `Lua::File` (alias for `std::filesystem::path`, or a plain string path with `LUACPP_NO_FILESYSTEM`) — Lua tracebacks then reference the actual file path:
 
 ```c++
 lua.loadAndExecuteScript(Lua::File("scripts/main.lua"));

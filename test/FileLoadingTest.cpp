@@ -4,7 +4,9 @@
 
 #include "TestSupport.hpp" // dataFile
 
+#ifndef LUACPP_NO_FILESYSTEM
 #include <filesystem>
+#endif
 #include <fstream>
 #include <string>
 #include <system_error>
@@ -74,6 +76,7 @@ TEST(FileLoadingTest, RuntimeError_ReportsRuntimeErrorPinpointingLine) {
 		<< "runtime error did not reference line 4: " << err.message;
 }
 
+#ifndef LUACPP_NO_FILESYSTEM // wide-API paths need std::filesystem
 TEST(FileLoadingTest, NonAsciiPath_LoadsAndExecutes) {
 	// Regression guard for the read-via-ifstream rewrite of Registry::loadFile.
 	// Prior to it, paths containing characters outside the system's active
@@ -112,6 +115,7 @@ TEST(FileLoadingTest, NonAsciiPath_LoadsAndExecutes) {
 		<< errors.entries().front().message;
 	EXPECT_EQ(lua.variables.read<int>("x"), 7);
 }
+#endif
 
 TEST(FileLoadingTest, RegistryRoundtrip_LoadFromFileThenExecute) {
 	State lua;

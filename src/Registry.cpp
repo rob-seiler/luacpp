@@ -22,7 +22,11 @@ namespace {
 // minimum standard to C++20 (planned alongside the module-wrapper work)
 // — until then it is a forward-compatibility insurance policy and is
 // equivalent to a plain copy on every C++17 toolchain we target.
-std::string pathToUtf8(const std::filesystem::path& p) {
+#ifdef LUACPP_NO_FILESYSTEM
+// Without std::filesystem a File is already a narrow (UTF-8 on POSIX) string.
+std::string pathToUtf8(const File& p) { return p.string(); }
+#else
+std::string pathToUtf8(const File& p) {
 	auto u8 = p.u8string();
 	if constexpr (std::is_same_v<decltype(u8), std::string>) {
 		return u8;
@@ -32,6 +36,7 @@ std::string pathToUtf8(const std::filesystem::path& p) {
 		return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
 	}
 }
+#endif
 } // namespace
 
 // Status / LUA_* pinning lives in ErrorHandling.cpp now (the canonical home
@@ -52,7 +57,7 @@ LuaError::Status Registry::loadScript(Generic key, const char* src) {
 	}
 }
 
-LuaError::Status Registry::loadScriptFromFile(Generic key, const std::filesystem::path& path) {
+LuaError::Status Registry::loadScriptFromFile(Generic key, const File& path) {
 	switch (key.getType()) {
 		case Type::Boolean: return loadScriptFromFile(key.get<bool>(), path);
 		case Type::Number:
@@ -95,7 +100,7 @@ LuaError::Status Registry::loadString(lua_State* state, const char* src) {
 		luaL_loadbufferx(state, src, std::strlen(src), src, detail::chunkMode(state)));
 }
 
-LuaError::Status Registry::loadFile(lua_State* state, const std::filesystem::path& path) {
+LuaError::Status Registry::loadFile(lua_State* state, const File& path) {
 	// We bypass luaL_loadfile and read the file ourselves so non-ASCII paths
 	// work on Windows:
 	//   - luaL_loadfile uses fopen, which on Windows accepts only the active
@@ -109,7 +114,11 @@ LuaError::Status Registry::loadFile(lua_State* state, const std::filesystem::pat
 	// form as the chunk name (prefixed with '@', the Lua convention that marks
 	// the source as a file path), so tracebacks reference the path correctly
 	// regardless of the system's narrow encoding.
+#ifdef LUACPP_NO_FILESYSTEM
+	std::ifstream stream(path.string(), std::ios::binary);
+#else
 	std::ifstream stream(path, std::ios::binary);
+#endif
 	const std::string u8path = pathToUtf8(path);
 	const std::string chunkname = "@" + u8path;
 
