@@ -2,6 +2,7 @@
 #define LUACPP_BASICS_HPP
 
 #include "Type.hpp"
+#include "detail/Config.hpp"
 
 #include <cstdint>
 #include <string>
@@ -96,10 +97,12 @@ public:
 	 *                 buffer has static lifetime — Lua then never tries to free it.
 	 * @param ud       Opaque pointer forwarded to dealloc as its first argument.
 	 * @note The buffer must remain valid and unmodified until dealloc is invoked.
-	 *       Available since Lua 5.5.
+	 *       Lua 5.5 only (LUACPP_HAS_EXTERNAL_STRINGS).
 	 */
+#if LUACPP_HAS_EXTERNAL_STRINGS
 	static void pushExternalString(lua_State* state, const char* value, size_t len,
 	                               ExternalStringDeallocator dealloc, void* ud);
+#endif
 
 	static void pushCFunction(lua_State* state, NativeFunction value);
 	static void pushLightUserData(lua_State* state, void* value);

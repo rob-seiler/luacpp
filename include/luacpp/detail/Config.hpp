@@ -34,4 +34,19 @@
 #  define LUACPP_HAS_SPAN 0
 #endif
 
+// Lua version luacpp is built against: 504 or 505, as LUA_VERSION_NUM. Set by
+// CMake (LUACPP_LUA_VERSION) on the luacpp target, so the headers need not
+// include lua.h; src/LuaCompat.hpp checks that it matches the Lua headers.
+#ifndef LUACPP_LUA_VERSION_NUM
+#  define LUACPP_LUA_VERSION_NUM 505
+#endif
+
+// lua_pushexternalstring — Lua 5.5. Gates State::pushExternalString and
+// Basics::pushExternalString (transferOwnership works on both versions).
+#if LUACPP_LUA_VERSION_NUM >= 505
+#  define LUACPP_HAS_EXTERNAL_STRINGS 1
+#else
+#  define LUACPP_HAS_EXTERNAL_STRINGS 0
+#endif
+
 #endif // LUACPP_DETAIL_CONFIG_HPP

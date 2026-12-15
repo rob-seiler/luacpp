@@ -62,7 +62,8 @@ public:
 	using Allocator = void* (*)(void* ud, void* ptr, std::size_t osize, std::size_t nsize);
 
 	// Library bits intentionally match Lua 5.5's LUA_*K constants (lualib.h)
-	// so that the enum value can be passed directly to luaL_openselectedlibs.
+	// so that the enum value can be passed directly to luaL_openselectedlibs
+	// (on Lua 5.4 an equivalent in src/LuaCompat.hpp).
 	// Reordering here is a breaking change from the pre-5.5 layout.
 	constexpr static const Library LibNone      = 0;
 	constexpr static const Library LibBase      = bit(0); // LUA_GLIBK
@@ -167,7 +168,7 @@ public:
 	 * Each set bit names a standard Lua library to open right now: its
 	 * open-function runs and its global table becomes available.
 	 *
-	 * @note Backed by Lua 5.5's luaL_openselectedlibs; Library bits are
+	 * @note Same semantics as Lua 5.5's luaL_openselectedlibs (also on 5.4); Library bits are
 	 *       chosen to match LUA_*K so the value is forwarded directly.
 	 */
 	void openLibrary(Library library);
@@ -542,12 +543,14 @@ public:
 	 * reference to it — i.e. either until lua_close, or until transferOwnership
 	 * has handed the holding container to Lua's GC.
 	 *
-	 * @note Available since Lua 5.5 (uses lua_pushexternalstring).
+	 * @note Lua 5.5 only (lua_pushexternalstring; LUACPP_HAS_EXTERNAL_STRINGS).
 	 * @note Mutating @p s while Lua holds a reference is undefined behavior;
 	 *       Lua relies on string immutability for hash caching and interning.
 	 */
+#if LUACPP_HAS_EXTERNAL_STRINGS
 	void pushExternalString(const std::string& s);
 	void pushExternalString(std::string&&) = delete;
+#endif
 
 	/**
 	 * @brief Anchor a C++ object in this state's registry, transferring its
@@ -573,7 +576,7 @@ public:
 	template <typename T>
 	void transferOwnership(T&& obj) {
 		using Owned = std::decay_t<T>;
-		if constexpr (std::is_same_v<Owned, std::string>) {
+		if constexpr (std::is_same_v<Owned, std::string> && LUACPP_HAS_EXTERNAL_STRINGS) {
 			transferStringOwnership(std::forward<T>(obj));
 		} else {
 			auto* raw = new Owned(std::forward<T>(obj));

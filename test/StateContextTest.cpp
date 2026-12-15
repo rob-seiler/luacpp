@@ -43,7 +43,7 @@ struct BudgetAllocator {
 
 TEST(StateContextTest, ConstructorOutOfMemory_ThrowsBadAllocAndClosesVM) {
 	BudgetAllocator allocator{1 << 20};
-	lua_State* raw = lua_newstate(&BudgetAllocator::alloc, &allocator, 0);
+	lua_State* raw = newRawState(&BudgetAllocator::alloc, &allocator);
 	ASSERT_NE(raw, nullptr);
 
 	// No Lua allocation left for the context's registry entry. The wrapper

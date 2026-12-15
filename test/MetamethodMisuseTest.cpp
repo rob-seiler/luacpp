@@ -102,9 +102,13 @@ TEST_F(MetamethodMisuseTest, EveryReachableFunctionSurvivesHostileArguments) {
 		lua.variables.write("constView", constView);
 		lua.variables.write("shared", std::make_shared<Victim>());
 		std::string longText(100, 'x');
+#if LUACPP_HAS_EXTERNAL_STRINGS
 		lua.pushExternalString(longText);
 		lua.transferOwnership(std::move(longText));
 		lua.popStack(1);
+#else
+		lua.transferOwnership(std::move(longText));
+#endif
 
 		const char* src = R"(
 			local objects = {

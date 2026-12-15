@@ -3,7 +3,7 @@
 
 # luacpp
 
-A simple C++17 wrapper for Lua 5.5.
+A simple C++17 wrapper for Lua 5.5 and 5.4.
 
 ## Why another library?
 
@@ -65,6 +65,7 @@ without `stdc++fs`. On Windows, ghc includes `<windows.h>`; define
 | Option | Default | Effect |
 |---|---|---|
 | `BUILD_EXAMPLES` | `ON` | Build the small example programs under `examples/`. |
+| `LUACPP_LUA_VERSION` | `5.5` | Lua version to build against: `5.5` or `5.4` (the bundled sources under `extern/lua/`). 5.5-only features such as [external strings](docs/external-strings.md) are left out on 5.4. |
 | `LUACPP_ENABLE_CMODULE_LOADING` | `OFF` | Allow Lua scripts to load compiled C modules at runtime via `require()`. See [docs/c-modules.md](docs/c-modules.md) for the deployment implications. |
 | `LUACPP_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in luacpp's own targets as errors (CI builds with `ON`). |
 | `LUACPP_SANITIZE` | `OFF` | Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC). |
@@ -135,7 +136,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 
 - **`LuaRef`** — persistent strong references to Lua tables / functions / userdata.
 - **Function overload resolution** by Lua argument types.
-- **Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.
+- ~~**Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.~~ ✅
 
 ### v0.6.0 — Coroutines
 

@@ -2,6 +2,7 @@
 #include <lua/lua.hpp>
 
 #include "Limits.hpp" // masterHook
+#include "LuaCompat.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -87,7 +88,7 @@ lua_State* StateRegistry::newVM() {
 
 lua_State* StateRegistry::newVM(void* (*alloc)(void*, void*, std::size_t, std::size_t), void* ud) {
 	if (alloc == nullptr) return newVM();
-	lua_State* state = lua_newstate(alloc, ud, luaL_makeseed(nullptr));
+	lua_State* state = detail::newState(alloc, ud);
 	if (!state) throw std::bad_alloc{};
 	lua_atpanic(state, &panicHandler);
 	lua_setwarnf(state, &warnOn, state);
