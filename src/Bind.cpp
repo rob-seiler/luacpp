@@ -27,6 +27,8 @@ namespace {
 //                  classes to the dispatcher when an ancestor gains a property
 //                  and to drop cast caches when the base graph changes.
 //   kBaseOrderField  {baseName, ...} in Bind::base declaration order.
+// The function pointers of the cast path (resolve, upcasts, cast cache) are
+// not in the metatable but in the class's private record (pushClassRecord).
 constexpr const char* kBaseOrderField = "__luacpp_baseorder";
 constexpr const char* kSubTables[] = {"__methods", "__getters", "__setters"};
 
@@ -142,8 +144,11 @@ void switchToDispatcher(lua_State* L, int mt, int depth) {
 void clearCastCaches(lua_State* L, int mt, int depth) {
 	if (depth > kMaxInheritanceDepth) return;
 	luaL_checkstack(L, 4, "luacpp: clearCastCaches");
-	lua_pushnil(L);
-	lua_setfield(L, mt, kCastCacheField);
+	if (pushClassRecord(L, mt, false)) {
+		lua_pushnil(L);
+		lua_setfield(L, -2, kCastCacheField);
+	}
+	lua_pop(L, 1); // record (or nil)
 
 	if (lua_getfield(L, mt, kDerivedField) == LUA_TTABLE) {
 		const int derived = lua_gettop(L);
@@ -314,15 +319,17 @@ void addBaseToMetatable(lua_State* L,
 	ensureDispatchersInstalled(L);
 	const int derivedMt = lua_gettop(L);
 
+	pushClassRecord(L, derivedMt, true);
+	const int record = lua_gettop(L);
 	lua_pushlightuserdata(L, reinterpret_cast<void*>(resolve));
-	lua_setfield(L, derivedMt, kResolveField);
+	lua_setfield(L, record, kResolveField);
 
-	getOrCreateTable(L, derivedMt, kBasesField);
+	getOrCreateTable(L, record, kBasesField);
 	const bool alreadyDeclared = lua_getfield(L, -1, baseName) != LUA_TNIL;
 	lua_pop(L, 1);
 	lua_pushlightuserdata(L, reinterpret_cast<void*>(upcast));
 	lua_setfield(L, -2, baseName);
-	lua_pop(L, 1); // bases
+	lua_pop(L, 2); // bases + record
 
 	if (!alreadyDeclared) {
 		getOrCreateTable(L, derivedMt, kBaseOrderField);

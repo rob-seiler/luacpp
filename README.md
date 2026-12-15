@@ -35,6 +35,9 @@ cmake --build . --target luacpp_test      # optional
 |---|---|---|
 | `BUILD_EXAMPLES` | `ON` | Build the small example programs under `examples/`. |
 | `LUACPP_ENABLE_CMODULE_LOADING` | `OFF` | Allow Lua scripts to load compiled C modules at runtime via `require()`. See [docs/c-modules.md](docs/c-modules.md) for the deployment implications. |
+| `LUACPP_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in luacpp's own targets as errors (CI builds with `ON`). |
+| `LUACPP_SANITIZE` | `OFF` | Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC). |
+| `LUACPP_COVERAGE` | `OFF` | Build with `--coverage` instrumentation (GCC/Clang). |
 
 ## Quickstart
 

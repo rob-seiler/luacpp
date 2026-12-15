@@ -47,8 +47,8 @@ void Table::writeGeneric(const std::map<Generic, Generic>& map) {
 	}
 }
 
-void Table::withTableDo(std::string_view tableName, std::function<void(Table&)> workOnTable) {
-	if (lua_getfield(m_state, -1, tableName.data()) == LUA_TTABLE) {
+void Table::withTableDo(const detail::CString& tableName, std::function<void(Table&)> workOnTable) {
+	if (lua_getfield(m_state, -1, tableName.get()) == LUA_TTABLE) {
 		Table table(m_state, -1); //the table is on top of the stack
 		workOnTable(table);
 	}

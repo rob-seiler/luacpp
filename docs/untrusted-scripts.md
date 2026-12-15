@@ -130,6 +130,9 @@ A reasonable starting point:
   `interrupt()` wired to the host's stop button or watchdog.
 - **Bindings:** a script can call everything you bind. Bind a narrow API,
   check arguments, and treat values coming from scripts as untrusted.
+  luacpp's own metamethods are safe to call with any arguments (a script
+  can reach them through `getmetatable`): `__gc` only destroys when Lua's
+  garbage collector runs it as the finalizer.
 - **Globals:** scripts share the state's globals. Give each script its own
   environment table (`_ENV`) if scripts must not see or change each
   other's globals.

@@ -25,6 +25,8 @@ jobs:
       # binary). ON exercises the LuaRocks-compatible path: Lua-as-DLL on
       # Windows, ENABLE_EXPORTS on POSIX, plus the require()-based UUID
       # plugin smoke test on Linux/macOS.
+      #
+      # Clang/OFF additionally runs under ASan + UBSan (LUACPP_SANITIZE).
       matrix:
         os: [ubuntu-latest, windows-latest]
         build_type: [Release]
@@ -40,6 +42,10 @@ jobs:
           - os: ubuntu-latest
             c_compiler: clang
             cpp_compiler: clang++
+          - os: ubuntu-latest
+            c_compiler: clang
+            cmodule_loading: OFF
+            sanitize: ON
         exclude:
           - os: windows-latest
             c_compiler: gcc
@@ -70,6 +76,8 @@ jobs:
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -DLUACPP_ENABLE_CMODULE_LOADING=${{ matrix.cmodule_loading }}
+        -DLUACPP_SANITIZE=${{ matrix.sanitize || 'OFF' }}
+        -DLUACPP_WARNINGS_AS_ERRORS=ON
         -S ${{ github.workspace }}
 
     - name: Build
@@ -80,7 +88,10 @@ jobs:
       working-directory: ${{ steps.strings.outputs.build-output-dir }}
       # Execute tests defined by the CMake configuration. Note that --build-config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
-      run: ctest --build-config ${{ matrix.build_type }}
+      env:
+        ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1
+        UBSAN_OPTIONS: print_stacktrace=1
+      run: ctest --build-config ${{ matrix.build_type }} --output-on-failure
 
   # Separate job for the C++20 module wrapper. Kept off the main matrix
   # because module toolchain support is uneven (MSVC 17.5+, Clang 16+/libc++,
@@ -103,6 +114,7 @@ jobs:
         cmake -B ${{ github.workspace }}/build
         -DCMAKE_BUILD_TYPE=Release
         -DLUACPP_BUILD_MODULE=ON
+        -DLUACPP_WARNINGS_AS_ERRORS=ON
         -S ${{ github.workspace }}
 
     - name: Build
@@ -132,7 +144,7 @@ jobs:
         echo "/opt/cmake-3.28.6-linux-x86_64/bin" >> "$GITHUB_PATH"
 
     - name: Configure CMake
-      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -S .
+      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUACPP_WARNINGS_AS_ERRORS=ON -S .
 
     - name: Build
       run: cmake --build build -j 4
@@ -140,3 +152,101 @@ jobs:
     - name: Test
       working-directory: build
       run: ctest --output-on-failure
+
+  # Static analysis. Every finding goes into the report (job summary and
+  # artifact); the job fails only on findings from checks that are not in
+  # tools/clang-tidy-baseline.txt. Same clang-tidy release as the pip package
+  # used locally, so results are reproducible off CI.
+  clang_tidy:
+    name: clang-tidy
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: true
+
+    - name: Install clang-tidy
+      run: pip install clang-tidy==23.1.7
+
+    - name: Configure CMake
+      run: >
+        cmake -B build -DCMAKE_BUILD_TYPE=Debug
+        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -S .
+
+    - name: Run clang-tidy
+      run: |
+        run-clang-tidy -p build -quiet -j "$(nproc)" "^$GITHUB_WORKSPACE/(src|test)/[^/]*\.cpp$" > clang-tidy.log 2>&1 || true
+
+    - name: Report
+      run: |
+        status=0
+        python3 tools/clang_tidy_report.py clang-tidy.log tools/clang-tidy-baseline.txt clang-tidy.md           --root "$GITHUB_WORKSPACE" --only src/ --only include/luacpp/ || status=$?
+        cat clang-tidy.md >> "$GITHUB_STEP_SUMMARY"
+        exit $status
+
+    - name: Upload report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: clang-tidy-report
+        path: |
+          clang-tidy.md
+          clang-tidy.log
+
+  # Line and branch coverage of src/ and include/luacpp/ (GCC + gcovr):
+  # summary in the job summary, browsable HTML report as artifact.
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: true
+
+    - name: Install gcovr
+      run: pip install gcovr==8.9
+
+    - name: Configure CMake
+      run: >
+        cmake -B build -DCMAKE_BUILD_TYPE=Debug
+        -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+        -DLUACPP_COVERAGE=ON -S .
+
+    - name: Build
+      run: cmake --build build -j "$(nproc)"
+
+    - name: Test
+      working-directory: build
+      run: ctest --output-on-failure
+
+    - name: Coverage report
+      run: |
+        mkdir -p coverage
+        gcovr --root . --object-directory build \
+          --filter 'src/' --filter 'include/luacpp/' \
+          --exclude-unreachable-branches --exclude-throw-branches \
+          --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
+          --html-details coverage/index.html --cobertura coverage/coverage.xml \
+          --markdown coverage/summary.md --markdown-summary coverage/summary-short.md \
+          --print-summary
+        {
+          echo "# Coverage"
+          echo
+          cat coverage/summary-short.md
+          echo
+          echo "<details><summary>Per file</summary>"
+          echo
+          cat coverage/summary.md
+          echo
+          echo "</details>"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-report
+        path: coverage/

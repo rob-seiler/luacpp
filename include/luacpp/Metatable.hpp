@@ -339,10 +339,15 @@ void registerGC(Table& mt) {
 	// Only register __gc for types with non-trivial destructors
 	if constexpr (!std::is_trivially_destructible_v<T>) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
-			// __gc is called by Lua's GC, not from user code, so the type is
-			// guaranteed. Reference userdata share this metatable but own
-			// nothing — only the owned layout runs the destructor.
-			if (!ownsObject<T>(lvm, 1)) return 0;
+			// A script can reach this function (getmetatable(obj).__gc) and
+			// call it with any value, or twice: destroy only when Lua's GC
+			// finalizes a userdata of this type. Reference userdata share
+			// this metatable but own nothing — only the owned layout runs the
+			// destructor.
+			if (!calledAsFinalizer(lvm) || !hasMetatable(lvm, 1, Metatable<T>::metatableName()) ||
+			    !ownsObject<T>(lvm, 1)) {
+				return 0;
+			}
 			T* obj = static_cast<T*>(Basics::asUserData(lvm, 1));
 			if (obj != nullptr) {
 				// Explicitly call destructor (placement delete)

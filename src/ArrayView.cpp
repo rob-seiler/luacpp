@@ -1,4 +1,5 @@
 #include <ArrayView.hpp>
+#include <detail/UserDataRef.hpp> // calledAsFinalizer
 #include <lua/lua.hpp>
 
 #include <cmath>
@@ -72,9 +73,10 @@ int viewNewIndex(lua_State* L) {
 	return 0;
 }
 
-// Idempotent and type-checked: the metatable is hidden from scripts
-// (__metatable), but debug.getmetatable still reaches it.
+// Only as the finalizer, type-checked and idempotent: the metatable is hidden
+// from scripts (__metatable), but debug.getmetatable still reaches it.
 int viewGc(lua_State* L) {
+	if (!calledAsFinalizer(L)) return 0;
 	void* memory = lua_touserdata(L, 1);
 	bool ok = false;
 	if (memory != nullptr && lua_getmetatable(L, 1)) {

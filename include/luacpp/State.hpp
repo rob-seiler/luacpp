@@ -11,6 +11,7 @@
 #include "ErrorHandling.hpp"
 #include "WarningHandling.hpp"
 #include "detail/Bind.hpp"
+#include "detail/CString.hpp"
 #include "detail/Config.hpp"
 #include "detail/StateRegistry.hpp"
 #include "detail/StateVariables.hpp"
@@ -21,6 +22,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 #include <functional>
@@ -336,12 +338,12 @@ public:
 	 *        the status. Status::Ok on success.
 	 */
 	template <int NumRet = 0, typename... Args>
-	LuaError::Status executeFunction(std::string_view name, Args... args) {
-		if (!loadFunction(name.data())) {
+	LuaError::Status executeFunction(const detail::CString& name, Args... args) {
+		if (!loadFunction(name)) {
 			// loadFunction already popped the non-function value on failure.
 			reportError(LuaError{
 			    LuaError::Category::Runtime, LuaError::Status::FunctionNotFound,
-			    std::string("executeFunction: '") + std::string(name) + "' is not a function"});
+			    std::string("executeFunction: '") + std::string(name.view()) + "' is not a function"});
 			return LuaError::Status::FunctionNotFound;
 		}
 		(pushToStack(args), ...);
@@ -349,12 +351,12 @@ public:
 	}
 
 	template <int NumRet = 0, typename T>
-	LuaError::Status executeFunctionWithArgsArray(std::string_view name, const T* args, size_t numArgs) {
-		if (!loadFunction(name.data())) {
+	LuaError::Status executeFunctionWithArgsArray(const detail::CString& name, const T* args, size_t numArgs) {
+		if (!loadFunction(name)) {
 			// loadFunction already popped the non-function value on failure.
 			reportError(LuaError{
 			    LuaError::Category::Runtime, LuaError::Status::FunctionNotFound,
-			    std::string("executeFunctionWithArgsArray: '") + std::string(name) + "' is not a function"});
+			    std::string("executeFunctionWithArgsArray: '") + std::string(name.view()) + "' is not a function"});
 			return LuaError::Status::FunctionNotFound;
 		}
 		for (size_t i = 0; i < numArgs; ++i) {
@@ -376,7 +378,7 @@ public:
 	 * returns, so std::string_view / const char* are rejected at compile time.
 	 */
 	template <typename T, typename... Args>
-	[[nodiscard]] std::optional<T> executeFunctionReturning(std::string_view name, Args... args) {
+	[[nodiscard]] std::optional<T> executeFunctionReturning(const detail::CString& name, Args... args) {
 		if (executeFunction<detail::resultCount<T>()>(name, args...) != LuaError::Status::Ok) {
 			return std::nullopt;
 		}
@@ -387,7 +389,7 @@ public:
 	/// equals the argument element type; it may be neither a tuple nor a
 	/// borrowed string (std::string_view / const char*).
 	template <typename T>
-	[[nodiscard]] std::optional<T> executeFunctionWithArgsArrayReturning(std::string_view name, const T* args, size_t numArgs) {
+	[[nodiscard]] std::optional<T> executeFunctionWithArgsArrayReturning(const detail::CString& name, const T* args, size_t numArgs) {
 		if (executeFunctionWithArgsArray<1>(name, args, numArgs) != LuaError::Status::Ok) {
 			return std::nullopt;
 		}
@@ -410,7 +412,7 @@ public:
 	 * present and unaffected. Forced off by defining LUACPP_NO_MODERN.
 	 */
 	template <int NumRet = 0, typename T, std::size_t Extent>
-	LuaError::Status executeFunctionWithArgsArray(std::string_view name, std::span<T, Extent> args) {
+	LuaError::Status executeFunctionWithArgsArray(const detail::CString& name, std::span<T, Extent> args) {
 		return executeFunctionWithArgsArray<NumRet, std::remove_const_t<T>>(
 		    name, args.data(), args.size());
 	}
@@ -421,7 +423,7 @@ public:
 	/// dynamic-extent spans bind without an explicit conversion.
 	template <typename T, std::size_t Extent>
 	[[nodiscard]] std::optional<std::remove_const_t<T>>
-	executeFunctionWithArgsArrayReturning(std::string_view name, std::span<T, Extent> args) {
+	executeFunctionWithArgsArrayReturning(const detail::CString& name, std::span<T, Extent> args) {
 		return executeFunctionWithArgsArrayReturning<std::remove_const_t<T>>(
 		    name, args.data(), args.size());
 	}
@@ -723,7 +725,7 @@ private:
 	 * @param funcName The name of the function
 	 * @return true if the function was found and loaded, false otherwise
 	*/
-	bool loadFunction(const char* funcName);
+	bool loadFunction(const detail::CString& funcName);
 
 	/**
 	 * @brief calls a function that is on the stack

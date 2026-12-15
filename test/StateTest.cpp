@@ -523,7 +523,7 @@ TEST_F(StateTest, readTable_invalidValueType) {
 
 	bool exceptionRaised = false;
 	try {
-		script.variables.readTable<std::string,int>("map");
+		(void)script.variables.readTable<std::string,int>("map");
 	} catch (const TypeMismatchException& e) {
 		EXPECT_EQ(e.getExpectedType(), Type::Number);
 		EXPECT_EQ(e.getActualType(), Type::String);
@@ -600,6 +600,41 @@ TEST_F(StateTest, withTableDo) {
 	EXPECT_EQ(a, 1);
 	EXPECT_EQ(b, 2);
 	EXPECT_EQ(c, 3);
+}
+
+// Names arrive as std::string_view, which need not be NUL-terminated: only
+// the viewed characters count.
+TEST_F(StateTest, stringViewNamesAreNotReadPastTheirEnd) {
+	State script(State::LibBase);
+	ASSERT_EQ(script.loadAndExecuteScript(R"(
+		function f() called = "f" end
+		function fg() called = "fg" end
+		map = { a = 1, ab = 2, inner = { x = 3 } }
+		mapX = {}
+	)"), LuaError::Status::Ok);
+
+	const std::string_view names = "fgh";
+	ASSERT_EQ(script.executeFunction(names.substr(0, 1)), LuaError::Status::Ok);
+	EXPECT_EQ(readVar<std::string>(script, "called"), "f");
+
+	const std::string_view tables = "mapX";
+	int a = 0;
+	bool inner = false;
+	script.variables.withTableDo(tables.substr(0, 3), [&](Table& table) {
+		EXPECT_TRUE(table.readValue<int>(std::string_view("abc").substr(0, 1), a));
+		table.withTableDo(std::string_view("innerX").substr(0, 5), [&](Table&) { inner = true; });
+	}, false);
+	EXPECT_EQ(a, 1);
+	EXPECT_TRUE(inner);
+
+	// Longer than the inline buffer of detail::CString.
+	const std::string longName(100, 'n');
+	ASSERT_EQ(script.loadAndExecuteScript((longName + " = function() called = 'long' end").c_str()),
+	          LuaError::Status::Ok);
+	const std::string longPlus = longName + "zzz";
+	ASSERT_EQ(script.executeFunction(std::string_view(longPlus).substr(0, 100)), LuaError::Status::Ok);
+	EXPECT_EQ(readVar<std::string>(script, "called"), "long");
+	EXPECT_EQ(script.getStackSize(), 0);
 }
 
 TEST_F(StateTest, nestedTable) {

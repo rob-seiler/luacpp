@@ -12,6 +12,24 @@
 namespace Lua {
 namespace detail {
 
+bool calledAsFinalizer(lua_State* L) noexcept {
+	// Lua flags a finalizer call (CIST_FIN) and lua_getinfo reports it as the
+	// metamethod "__gc"; a script calling mt.__gc(x) gets "field"/"local"/...
+	// and cannot fake it. A finalizer that runs while a debug hook is active
+	// is reported as "hook" instead; a script can only invoke a function as a
+	// hook with (event string, line), which the callers' type checks reject.
+	lua_Debug ar;
+	if (lua_getstack(L, 0, &ar) == 0 || lua_getinfo(L, "n", &ar) == 0) return false;
+	if (ar.namewhat == nullptr) return false;
+	if (std::strcmp(ar.namewhat, "hook") == 0) return true;
+	return std::strcmp(ar.namewhat, "metamethod") == 0 && ar.name != nullptr &&
+	       std::strcmp(ar.name, "__gc") == 0;
+}
+
+bool hasMetatable(lua_State* L, int index, const char* metatableName) noexcept {
+	return luaL_testudata(L, index, metatableName) != nullptr;
+}
+
 bool pushMetatable(lua_State* state, const void* key, const char* name) {
 	if (lua_rawgetp(state, LUA_REGISTRYINDEX, key) == LUA_TTABLE) return true;
 	lua_pop(state, 1);
@@ -69,9 +87,15 @@ struct OwnerBox {
 // Registry keys. Writable so the linker cannot fold them into one address.
 char kOwnerBoxKey = 0;     // metatable of owner boxes
 char kSharedCacheKey = 0;  // { [typeKey] = weak { [ptr] = userdata } }
+char kClassRecordKey = 0;  // { [class metatable] = private record } (InheritanceFields.hpp)
 
 int ownerBoxGc(lua_State* L) {
-	static_cast<OwnerBox*>(lua_touserdata(L, 1))->~OwnerBox();
+	// Only as the finalizer of an owner box (see calledAsFinalizer).
+	if (!calledAsFinalizer(L) || lua_type(L, 1) != LUA_TUSERDATA || !lua_getmetatable(L, 1)) return 0;
+	lua_rawgetp(L, LUA_REGISTRYINDEX, &kOwnerBoxKey);
+	const bool ownerBox = lua_rawequal(L, -1, -2);
+	lua_pop(L, 2);
+	if (ownerBox) static_cast<OwnerBox*>(lua_touserdata(L, 1))->~OwnerBox();
 	return 0;
 }
 
@@ -122,15 +146,16 @@ struct UpcastSearch {
 	int         foundLength = 0;
 };
 
-// Expects a class metatable at @p mtIndex. Follows every declared base path
-// depth-first and records where @p ptr lands as `target`. Two paths that land
-// on different subobjects (a non-virtual diamond) mark the search ambiguous —
-// the same case C++ rejects for static_cast. Two paths to one shared virtual
-// base land on the same address and are fine. Leaves the stack as it found it.
-void collectUpcasts(lua_State* L, int mtIndex, void* ptr, UpcastSearch& search, int depth) {
-	if (search.ambiguous || depth >= kMaxPath || !lua_checkstack(L, 4)) return;
+// Expects a class record (pushClassRecord) at @p record. Follows every
+// declared base path depth-first and records where @p ptr lands as `target`.
+// Two paths that land on different subobjects (a non-virtual diamond) mark
+// the search ambiguous — the same case C++ rejects for static_cast. Two paths
+// to one shared virtual base land on the same address and are fine. Leaves
+// the stack as it found it.
+void collectUpcasts(lua_State* L, int record, void* ptr, UpcastSearch& search, int depth) {
+	if (search.ambiguous || depth >= kMaxPath || !lua_checkstack(L, 5)) return;
 
-	if (lua_getfield(L, mtIndex, kBasesField) != LUA_TTABLE) {
+	if (lua_getfield(L, record, kBasesField) != LUA_TTABLE) {
 		lua_pop(L, 1);
 		return;
 	}
@@ -152,22 +177,23 @@ void collectUpcasts(lua_State* L, int mtIndex, void* ptr, UpcastSearch& search, 
 				search.ambiguous = true;
 			}
 		} else {
-			if (luaL_getmetatable(L, baseName) == LUA_TTABLE) {
+			if (luaL_getmetatable(L, baseName) == LUA_TTABLE &&
+			    pushClassRecord(L, -1, false)) {
 				collectUpcasts(L, lua_gettop(L), basePtr, search, depth + 1);
 			}
-			lua_pop(L, 1); // base metatable (or nil)
+			lua_settop(L, bases + 1); // back to [bases, baseName]
 		}
 	}
 	lua_settop(L, bases - 1); // drops bases and, on early exit, the key
 }
 
-// Stores the found path in the cast cache of the metatable at @p mt.
-void cachePath(lua_State* L, int mt, const void* targetKey, const UpcastSearch& search) {
-	if (lua_getfield(L, mt, kCastCacheField) != LUA_TTABLE) {
+// Stores the found path in the cast cache of the class record at @p record.
+void cachePath(lua_State* L, int record, const void* targetKey, const UpcastSearch& search) {
+	if (lua_getfield(L, record, kCastCacheField) != LUA_TTABLE) {
 		lua_pop(L, 1);
 		lua_newtable(L);
 		lua_pushvalue(L, -1);
-		lua_setfield(L, mt, kCastCacheField);
+		lua_setfield(L, record, kCastCacheField);
 	}
 	const std::size_t bytes = sizeof(UpcastFn) * static_cast<std::size_t>(search.foundLength);
 	void* block = lua_newuserdatauv(L, bytes, 0);
@@ -178,22 +204,56 @@ void cachePath(lua_State* L, int mt, const void* targetKey, const UpcastSearch& 
 
 } // namespace
 
+bool pushClassRecord(lua_State* L, int mt, bool create) {
+	mt = lua_absindex(L, mt);
+	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kClassRecordKey) != LUA_TTABLE) {
+		lua_pop(L, 1);
+		if (!create) {
+			lua_pushnil(L);
+			return false;
+		}
+		lua_newtable(L);
+		lua_pushvalue(L, -1);
+		lua_rawsetp(L, LUA_REGISTRYINDEX, &kClassRecordKey);
+	}
+	lua_pushvalue(L, mt);
+	if (lua_rawget(L, -2) == LUA_TTABLE) {
+		lua_remove(L, -2); // records
+		return true;
+	}
+	lua_pop(L, 1);
+	if (!create) {
+		lua_pop(L, 1);
+		lua_pushnil(L);
+		return false;
+	}
+	lua_newtable(L);
+	lua_pushvalue(L, mt);
+	lua_pushvalue(L, -2);
+	lua_rawset(L, -4); // records[mt] = record
+	lua_remove(L, -2); // records
+	return true;
+}
+
 void* castUserDataTo(lua_State* L, int index, const char* targetName,
                      const void* targetKey, bool raiseIfAmbiguous) {
 	if (lua_type(L, index) != LUA_TUSERDATA) return nullptr;
 	index = lua_absindex(L, index);
-	if (!lua_checkstack(L, 3) || !lua_getmetatable(L, index)) return nullptr;
+	if (!lua_checkstack(L, 5) || !lua_getmetatable(L, index)) return nullptr;
 	const int mt = lua_gettop(L);
-
-	if (lua_getfield(L, mt, kResolveField) != LUA_TLIGHTUSERDATA) {
+	// The record, not the script-reachable metatable, holds the function
+	// pointers called below.
+	if (!pushClassRecord(L, mt, false) ||
+	    lua_getfield(L, mt + 1, kResolveField) != LUA_TLIGHTUSERDATA) {
 		lua_settop(L, mt - 1);
 		return nullptr; // no declared bases
 	}
+	const int record = mt + 1;
 	auto resolve = reinterpret_cast<ResolveFn>(lua_touserdata(L, -1));
 	void* self = resolve(L, index, lua_touserdata(L, index));
 
 	// Cached path: apply it without walking the graph.
-	if (lua_getfield(L, mt, kCastCacheField) == LUA_TTABLE &&
+	if (lua_getfield(L, record, kCastCacheField) == LUA_TTABLE &&
 	    lua_rawgetp(L, -1, targetKey) == LUA_TUSERDATA) {
 		const auto* path = static_cast<const UpcastFn*>(lua_touserdata(L, -1));
 		const std::size_t n = lua_rawlen(L, -1) / sizeof(UpcastFn);
@@ -201,16 +261,17 @@ void* castUserDataTo(lua_State* L, int index, const char* targetName,
 		lua_settop(L, mt - 1);
 		return self;
 	}
-	lua_settop(L, mt);
+	lua_settop(L, record);
 
 	UpcastSearch search{targetName};
-	collectUpcasts(L, mt, self, search, 0);
+	collectUpcasts(L, record, self, search, 0);
 	if (search.found != nullptr && !search.ambiguous) {
-		cachePath(L, mt, targetKey, search);
+		cachePath(L, record, targetKey, search);
 	}
 
 	if (search.ambiguous && raiseIfAmbiguous) {
-		lua_getfield(L, mt, "__name");
+		lua_pushliteral(L, "__name");
+		lua_rawget(L, mt);
 		const char* from = lua_isstring(L, -1) ? lua_tostring(L, -1) : "?";
 		luaL_argerror(L, index, lua_pushfstring(L,
 			"ambiguous conversion from %s to %s (non-virtual diamond)", from, targetName));
