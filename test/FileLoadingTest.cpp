@@ -4,9 +4,7 @@
 
 #include "TestSupport.hpp" // dataFile
 
-#ifndef LUACPP_NO_FILESYSTEM
 #include <filesystem>
-#endif
 #include <fstream>
 #include <string>
 #include <system_error>
@@ -76,7 +74,9 @@ TEST(FileLoadingTest, RuntimeError_ReportsRuntimeErrorPinpointingLine) {
 		<< "runtime error did not reference line 4: " << err.message;
 }
 
-#ifndef LUACPP_NO_FILESYSTEM // wide-API paths need std::filesystem
+// Exercises std::filesystem::path itself; skipped when LUACPP_FILE_TYPE
+// injects another path type (File.hpp).
+#ifndef LUACPP_FILE_TYPE
 TEST(FileLoadingTest, NonAsciiPath_LoadsAndExecutes) {
 	// Regression guard for the read-via-ifstream rewrite of Registry::loadFile.
 	// Prior to it, paths containing characters outside the system's active

@@ -3,53 +3,39 @@
 
 // Lua::File, the semantic tag for file-source overloads of the script-loading
 // methods (State::loadAndExecuteScript(File), State::loadScript(key, File),
-// Registry::loadScriptFromFile).
+// Registry::loadScriptFromFile). This header is its single definition point.
 //
-// Normally an alias of std::filesystem::path, so path values pass through
-// without an extra construction step. Toolchains whose standard library ships
-// <filesystem> without an implementation (QNX 7.1, GCC 8) build with
-// LUACPP_NO_FILESYSTEM, set by CMake when std::filesystem does not link; File
-// is then a plain narrow-string path with the same spelling at the call site:
-// Lua::File("script.lua"), File(dir) / "name.lua", path.string().
+// By default an alias of std::filesystem::path, so path values pass through
+// without an extra construction step.
+//
+// Customization point for toolchains whose standard library has no working
+// std::filesystem (luacpp requires a complete C++17 standard library; such
+// toolchains are the consumer's business): define both
+//   LUACPP_FILE_HEADER  the header to include, e.g. <ghc/filesystem.hpp>
+//   LUACPP_FILE_TYPE    the path type, e.g. ghc::filesystem::path
+// for the luacpp target and everything using it (a PUBLIC compile definition).
+// The type must provide:
+//   - construction from const char*       Lua::File("scripts/main.lua")
+//   - operator/ with a const char*        Lua::File(dir) / "main.lua"
+//   - string() and u8string()             the narrow and the UTF-8 path
+//   - std::ifstream construction from it  (directly or by conversion)
 
-#ifdef LUACPP_NO_FILESYSTEM
-#include <string>
-#include <utility>
+#if defined(LUACPP_FILE_HEADER) != defined(LUACPP_FILE_TYPE)
+#error "Define both LUACPP_FILE_HEADER and LUACPP_FILE_TYPE, or neither"
+#endif
+
+#ifdef LUACPP_FILE_HEADER
+#include LUACPP_FILE_HEADER
 #else
 #include <filesystem>
 #endif
 
 namespace Lua {
 
-#ifdef LUACPP_NO_FILESYSTEM
-
-class File {
-public:
-	File() = default;
-	// Explicit: a std::string argument to loadAndExecuteScript is source code,
-	// never silently a file name.
-	explicit File(std::string path) : m_path(std::move(path)) {}
-	explicit File(const char* path) : m_path(path) {}
-
-	const std::string& string() const noexcept { return m_path; }
-	const char* c_str() const noexcept { return m_path.c_str(); }
-
-	/// Appends @p name with a '/' separator (accepted on every target).
-	File& operator/=(const std::string& name) {
-		if (!m_path.empty() && m_path.back() != '/') m_path += '/';
-		m_path += name;
-		return *this;
-	}
-	friend File operator/(File lhs, const std::string& name) { return lhs /= name; }
-
-private:
-	std::string m_path;
-};
-
+#ifdef LUACPP_FILE_TYPE
+using File = LUACPP_FILE_TYPE;
 #else
-
 using File = std::filesystem::path;
-
 #endif
 
 } // namespace Lua

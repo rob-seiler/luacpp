@@ -80,7 +80,7 @@ if(LUACPP_ENABLE_CMODULE_LOADING)
 	set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 endif()
 
-add_subdirectory(${CMAKE_SOURCE_DIR}/extern/lua)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/extern/lua) # CURRENT: luacpp may be a subproject
 
 project(luacpp)
 add_library(${PROJECT_NAME} STATIC)
@@ -110,49 +110,9 @@ target_link_libraries(
 	lua
 )
 
-# Lua::File is std::filesystem::path. Some standard libraries need a separate
-# library for it (GCC < 9.1: stdc++fs); some ship <filesystem> without any
-# implementation (QNX 7.1). A link check picks the variant that works; with
-# none, LUACPP_NO_FILESYSTEM makes Lua::File a plain string path (File.hpp).
-include(CheckCXXSourceCompiles)
-set(LUACPP_FILESYSTEM_CHECK_SOURCE "
-#include <filesystem>
-int main() {
-	std::filesystem::path p(\"dir\");
-	p /= \"file.lua\";
-	return p.has_filename() && !p.u8string().empty() ? 0 : 1;
-}")
-set(CMAKE_TRY_COMPILE_TARGET_TYPE_SAVED ${CMAKE_TRY_COMPILE_TARGET_TYPE})
-set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE) # must link, also when cross-compiling
-set(CMAKE_REQUIRED_FLAGS_SAVED "${CMAKE_REQUIRED_FLAGS}")
-if(MSVC)
-	set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} /std:c++17")
-else()
-	set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -std=c++17")
-endif()
-check_cxx_source_compiles("${LUACPP_FILESYSTEM_CHECK_SOURCE}" LUACPP_FILESYSTEM_LINKS)
-if(NOT LUACPP_FILESYSTEM_LINKS)
-	set(CMAKE_REQUIRED_LIBRARIES stdc++fs)
-	check_cxx_source_compiles("${LUACPP_FILESYSTEM_CHECK_SOURCE}" LUACPP_FILESYSTEM_LINKS_STDCXXFS)
-	unset(CMAKE_REQUIRED_LIBRARIES)
-endif()
-set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS_SAVED}")
-set(CMAKE_TRY_COMPILE_TARGET_TYPE ${CMAKE_TRY_COMPILE_TARGET_TYPE_SAVED})
-
-if(LUACPP_FILESYSTEM_LINKS OR LUACPP_FILESYSTEM_LINKS_STDCXXFS)
-	set(LUACPP_NO_FILESYSTEM_DEFAULT OFF)
-else()
-	set(LUACPP_NO_FILESYSTEM_DEFAULT ON)
-endif()
-option(LUACPP_NO_FILESYSTEM
-       "Lua::File without std::filesystem (default: ON if std::filesystem does not link)"
-       ${LUACPP_NO_FILESYSTEM_DEFAULT})
-if(LUACPP_NO_FILESYSTEM)
-	target_compile_definitions(${PROJECT_NAME} PUBLIC LUACPP_NO_FILESYSTEM)
-elseif(NOT LUACPP_FILESYSTEM_LINKS AND LUACPP_FILESYSTEM_LINKS_STDCXXFS)
-	target_link_libraries(${PROJECT_NAME} PUBLIC stdc++fs)
-endif()
-message(STATUS "luacpp: std::filesystem ${LUACPP_FILESYSTEM_LINKS}/${LUACPP_FILESYSTEM_LINKS_STDCXXFS} (plain/stdc++fs), LUACPP_NO_FILESYSTEM=${LUACPP_NO_FILESYSTEM}")
+# luacpp requires a complete C++17 standard library. Toolchains that keep
+# std::filesystem in a separate library (GCC 8: stdc++fs) link it themselves;
+# toolchains without one inject another Lua::File type (File.hpp).
 
 if(MSVC)
 	target_compile_options(${PROJECT_NAME} PRIVATE /W4)

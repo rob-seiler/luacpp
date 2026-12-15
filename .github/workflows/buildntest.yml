@@ -124,14 +124,17 @@ jobs:
       working-directory: ${{ github.workspace }}/build
       run: ctest --build-config Release --output-on-failure
 
-  # C++17 baseline: GCC 8 (e.g. QNX 7.1 toolchains ship GCC 8.3). Its
-  # __PRETTY_FUNCTION__ is not constexpr (typeid metatable names) and
-  # std::filesystem needs stdc++fs. Debian buster's apt mirrors are archived,
-  # so CMake comes from the release tarball.
+  # Tier 2, best effort, not supported: GCC 8 with luacpp as a subproject and
+  # ghc::filesystem::path injected as Lua::File (ci/file-hook), no stdc++fs,
+  # like a QNX 7.1 toolchain whose std::filesystem has no implementation.
+  # Warns early when a change breaks old toolchains or the Lua::File hook;
+  # whether to fix it is decided case by case. Debian buster's apt mirrors are
+  # archived, so CMake comes from the release tarball.
   build_gcc8:
-    name: GCC 8 (C++17 baseline)
+    name: GCC 8 + Lua::File hook (best effort)
     runs-on: ubuntu-latest
     container: gcc:8
+    continue-on-error: true
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -144,7 +147,7 @@ jobs:
         echo "/opt/cmake-3.28.6-linux-x86_64/bin" >> "$GITHUB_PATH"
 
     - name: Configure CMake
-      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUACPP_WARNINGS_AS_ERRORS=ON -S .
+      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUACPP_WARNINGS_AS_ERRORS=ON -S ci/file-hook
 
     - name: Build
       run: cmake --build build -j 4

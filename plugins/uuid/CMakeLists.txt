@@ -27,7 +27,7 @@ set_target_properties(uuid_module PROPERTIES
 )
 
 target_include_directories(uuid_module PRIVATE
-	${CMAKE_SOURCE_DIR}/extern/lua/include
+	${CMAKE_CURRENT_SOURCE_DIR}/../../extern/lua/include
 )
 
 if(WIN32)

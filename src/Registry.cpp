@@ -22,10 +22,6 @@ namespace {
 // minimum standard to C++20 (planned alongside the module-wrapper work)
 // — until then it is a forward-compatibility insurance policy and is
 // equivalent to a plain copy on every C++17 toolchain we target.
-#ifdef LUACPP_NO_FILESYSTEM
-// Without std::filesystem a File is already a narrow (UTF-8 on POSIX) string.
-std::string pathToUtf8(const File& p) { return p.string(); }
-#else
 std::string pathToUtf8(const File& p) {
 	auto u8 = p.u8string();
 	if constexpr (std::is_same_v<decltype(u8), std::string>) {
@@ -36,7 +32,6 @@ std::string pathToUtf8(const File& p) {
 		return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
 	}
 }
-#endif
 } // namespace
 
 // Status / LUA_* pinning lives in ErrorHandling.cpp now (the canonical home
@@ -114,11 +109,7 @@ LuaError::Status Registry::loadFile(lua_State* state, const File& path) {
 	// form as the chunk name (prefixed with '@', the Lua convention that marks
 	// the source as a file path), so tracebacks reference the path correctly
 	// regardless of the system's narrow encoding.
-#ifdef LUACPP_NO_FILESYSTEM
-	std::ifstream stream(path.string(), std::ios::binary);
-#else
 	std::ifstream stream(path, std::ios::binary);
-#endif
 	const std::string u8path = pathToUtf8(path);
 	const std::string chunkname = "@" + u8path;
 
