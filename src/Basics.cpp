@@ -46,6 +46,11 @@ int  Basics::getStackTop(lua_State* state)              { return lua_gettop(stat
 void Basics::setStackTop(lua_State* state, int newTop)  { lua_settop(state, newTop); }
 
 void Basics::pushNil(lua_State* state) { lua_pushnil(state); }
+void Basics::removeMetatable(lua_State* state, int index) {
+	index = lua_absindex(state, index);
+	lua_pushnil(state);
+	lua_setmetatable(state, index);
+}
 void Basics::pushBoolean(lua_State* state, bool value) { lua_pushboolean(state, value); }
 void Basics::pushNumber(lua_State* state, double value) { lua_pushnumber(state, value); }
 void Basics::pushInteger(lua_State* state, int64_t value) { lua_pushinteger(state, value); }

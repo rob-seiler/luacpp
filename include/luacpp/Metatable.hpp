@@ -4,6 +4,7 @@
 #include "State.hpp"
 #include "Table.hpp"
 #include "Basics.hpp"
+#include "detail/CallGuard.hpp"
 #include "detail/PushResult.hpp"
 #include "detail/TypeName.hpp"
 #include "detail/UserDataRef.hpp"
@@ -197,37 +198,39 @@ void registerBinaryOp(Table& mt) {
 	           || can_apply<T, Scalar, Op>::value
 	           || can_apply<Scalar, T, Op>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
-			detail::CallState L(lvm);
-			Type t1 = Basics::getType(lvm, 1);
-			Type t2 = Basics::getType(lvm, 2);
-			if constexpr (can_apply<T, T, Op>::value) {
-				if (t1 == Type::UserData && t2 == Type::UserData) {
-					T* a = checkUserData<T>(lvm, 1);
-					T* b = checkUserData<T>(lvm, 2);
-					[[maybe_unused]] auto lock = lockObjects(*a, *b);
-					pushResult(L, Op::apply(*a, *b));
-					return 1;
+			return detail::callCatching(lvm, [lvm]() -> int {
+				detail::CallState L(lvm);
+				Type t1 = Basics::getType(lvm, 1);
+				Type t2 = Basics::getType(lvm, 2);
+				if constexpr (can_apply<T, T, Op>::value) {
+					if (t1 == Type::UserData && t2 == Type::UserData) {
+						T* a = checkUserData<T>(lvm, 1);
+						T* b = checkUserData<T>(lvm, 2);
+						[[maybe_unused]] auto lock = lockObjects(*a, *b);
+						pushResult(L, Op::apply(*a, *b));
+						return 1;
+					}
 				}
-			}
-			if constexpr (can_apply<T, Scalar, Op>::value) {
-				if (t1 == Type::UserData && t2 == Type::Number) {
-					T* a = checkUserData<T>(lvm, 1);
-					Scalar b = readScalarOperand<Scalar>(lvm, 2);
-					[[maybe_unused]] auto lock = lockObject(*a);
-					pushResult(L, Op::apply(*a, b));
-					return 1;
+				if constexpr (can_apply<T, Scalar, Op>::value) {
+					if (t1 == Type::UserData && t2 == Type::Number) {
+						T* a = checkUserData<T>(lvm, 1);
+						Scalar b = readScalarOperand<Scalar>(lvm, 2);
+						[[maybe_unused]] auto lock = lockObject(*a);
+						pushResult(L, Op::apply(*a, b));
+						return 1;
+					}
 				}
-			}
-			if constexpr (can_apply<Scalar, T, Op>::value) {
-				if (t1 == Type::Number && t2 == Type::UserData) {
-					Scalar a = readScalarOperand<Scalar>(lvm, 1);
-					T* b = checkUserData<T>(lvm, 2);
-					[[maybe_unused]] auto lock = lockObject(*b);
-					pushResult(L, Op::apply(a, *b));
-					return 1;
+				if constexpr (can_apply<Scalar, T, Op>::value) {
+					if (t1 == Type::Number && t2 == Type::UserData) {
+						Scalar a = readScalarOperand<Scalar>(lvm, 1);
+						T* b = checkUserData<T>(lvm, 2);
+						[[maybe_unused]] auto lock = lockObject(*b);
+						pushResult(L, Op::apply(a, *b));
+						return 1;
+					}
 				}
-			}
-			return Basics::error(lvm, Op::errorMsg);
+				return Basics::error(lvm, Op::errorMsg);
+			});
 		};
 		mt.setElement(Op::slot, func);
 	}
@@ -237,11 +240,13 @@ template <typename T>
 void registerBitwiseNot(Table& mt) {
 	if constexpr (has_bitwise_not_operator<T>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
-			T* obj = checkUserData<T>(lvm, 1);
-			[[maybe_unused]] auto lock = lockObject(*obj);
-			detail::CallState L(lvm);
-			pushResult(L, ~(*obj));
-			return 1;
+			return detail::callCatching(lvm, [lvm]() -> int {
+				T* obj = checkUserData<T>(lvm, 1);
+				[[maybe_unused]] auto lock = lockObject(*obj);
+				detail::CallState L(lvm);
+				pushResult(L, ~(*obj));
+				return 1;
+			});
 		};
 		mt.setElement(State::MetaTable::BitwiseNot, func);
 	}
@@ -251,12 +256,14 @@ template <typename T>
 void registerUnaryMinus(Table& mt) {
 	if constexpr (has_unary_minus_operator<T>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
-			State L(lvm);
-			T* obj = checkUserData<T>(lvm, 1);
-			[[maybe_unused]] auto lock = lockObject(*obj);
-			T result = -(*obj);
-			Metatable<T>::create(L, result);
-			return 1;
+			return detail::callCatching(lvm, [lvm]() -> int {
+				State L(lvm);
+				T* obj = checkUserData<T>(lvm, 1);
+				[[maybe_unused]] auto lock = lockObject(*obj);
+				T result = -(*obj);
+				Metatable<T>::create(L, result);
+				return 1;
+			});
 		};
 		mt.setElement(State::MetaTable::UnaryMinus, func);
 	}
@@ -266,15 +273,11 @@ void registerUnaryMinus(Table& mt) {
 // Comparison operator dispatch
 // ----------------------------------------------------------------------------
 // Same Op-tag pattern as the binary arithmetic ops, but the result is always
-// pushed as a Lua boolean and only the (T, T) operand combination is dispatched
-// (Lua's __eq/__lt/__le are only invoked when both operands share a type).
-
-// Comparison op tags carry an `errorMsg` for symmetry with the arithmetic
-// tags, even though `registerComparison` does not currently surface it:
-// Lua only invokes __eq/__lt/__le when both operands share a metatable, so
-// `checkUserData<T>` handles the mismatch path before any fallback would
-// run. The field documents the intended message and keeps the tag shape
-// uniform across the file.
+// pushed as a Lua boolean and only the (T, T) operand combination is dispatched.
+// Lua 5.5 calls __eq for any two userdata (the first operand's metamethod,
+// else the second's): a value of another class compares unequal. __lt/__le
+// are called for any operand types: a mismatch raises from checkUserData<T>.
+// The tags' `errorMsg` is not surfaced; it keeps the tag shape uniform.
 struct EqOp {
 	template <typename A, typename B>
 	static auto apply(const A& a, const B& b) -> decltype(a == b) { return a == b; }
@@ -300,11 +303,23 @@ template <typename T, typename Op>
 void registerComparison(Table& mt) {
 	if constexpr (can_apply<T, T, Op>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
-			T* lhs = checkUserData<T>(lvm, 1);
-			T* rhs = checkUserData<T>(lvm, 2);
-			[[maybe_unused]] auto lock = lockObjects(*lhs, *rhs);
-			Basics::pushBoolean(lvm, static_cast<bool>(Op::apply(*lhs, *rhs)));
-			return 1;
+			return detail::callCatching(lvm, [lvm]() -> int {
+				if constexpr (std::is_same_v<Op, EqOp>) {
+					// Lua calls __eq for any two userdata (the first operand's,
+					// else the second's): another class is simply not equal.
+					const char* name = Metatable<T>::metatableName();
+					if (testUserDataAs<T>(lvm, 1, name) == nullptr ||
+					    testUserDataAs<T>(lvm, 2, name) == nullptr) {
+						Basics::pushBoolean(lvm, false);
+						return 1;
+					}
+				}
+				T* lhs = checkUserData<T>(lvm, 1);
+				T* rhs = checkUserData<T>(lvm, 2);
+				[[maybe_unused]] auto lock = lockObjects(*lhs, *rhs);
+				Basics::pushBoolean(lvm, static_cast<bool>(Op::apply(*lhs, *rhs)));
+				return 1;
+			});
 		};
 		mt.setElement(Op::slot, func);
 	}
@@ -314,12 +329,14 @@ template <typename T>
 void registerToString(Table& mt) {
 	if constexpr (has_to_string<T>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
-			State L(lvm);
-			T* obj = checkUserData<T>(lvm, 1);
-			[[maybe_unused]] auto lock = lockObject(*obj);
-			std::string result = obj->toString();
-			L.pushToStack(result.c_str());
-			return 1;
+			return detail::callCatching(lvm, [lvm]() -> int {
+				State L(lvm);
+				T* obj = checkUserData<T>(lvm, 1);
+				[[maybe_unused]] auto lock = lockObject(*obj);
+				std::string result = obj->toString();
+				L.pushToStack(result.c_str());
+				return 1;
+			});
 		};
 		mt.setElement(State::MetaTable::Tostring, func);
 	}
@@ -353,6 +370,10 @@ void registerGC(Table& mt) {
 				// Explicitly call destructor (placement delete)
 				obj->~T();
 			}
+			// A finalizer that runs later (Lua finalizes newest first) can
+			// still reach this userdata: without its metatable every access
+			// is a Lua error instead of a call on the destroyed object.
+			Basics::removeMetatable(lvm, 1);
 			return 0;
 		};
 		mt.setElement(State::MetaTable::GC, func);
