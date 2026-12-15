@@ -94,8 +94,11 @@ class AssertionStackGuard : public StackGuard {
 public:
 	explicit AssertionStackGuard(lua_State* state, int popCount = 1) noexcept
 	    : StackGuard(state, popCount),
-	      m_savedTop(Basics::getStackTop(state)),
-	      m_uncaught(std::uncaught_exceptions()) {}
+	      m_savedTop(Basics::getStackTop(state)) {
+#ifndef NDEBUG
+		m_uncaught = std::uncaught_exceptions();
+#endif
+	}
 
 	~AssertionStackGuard() noexcept {
 #ifndef NDEBUG
@@ -117,7 +120,9 @@ public:
 
 private:
 	int  m_savedTop;
-	[[maybe_unused]] int m_uncaught; // read only without NDEBUG
+#ifndef NDEBUG
+	int  m_uncaught = 0; // exceptions in flight at construction
+#endif
 	bool m_imbalanceTolerated = false;
 };
 
