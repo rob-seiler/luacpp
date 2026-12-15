@@ -383,6 +383,25 @@ TEST_F(StateTest, getUpValue) {
 	EXPECT_EQ(readVar<int>(script, "result"), 42);
 }
 
+// The pattern from docs/embedding-functions.md: a pointer to a plain (unbound)
+// struct travels as light userdata and is read back as void*.
+TEST_F(StateTest, getUpValue_pointerToUnboundStruct) {
+	struct User { const char* name; };
+	User user{"John"};
+	static std::string greeted;
+	greeted.clear();
+
+	State script(State::LibNone);
+	script.registerNativeFunctionWithUpvalues("sayHello", [](lua_State* lvm) -> int {
+		State lua(lvm);
+		const auto* u = static_cast<const User*>(lua.getUpValue<const void*>(1));
+		greeted = u->name;
+		return 0;
+	}, &user);
+	ASSERT_EQ(script.loadAndExecuteScript("sayHello()"), LuaError::Status::Ok);
+	EXPECT_EQ(greeted, "John");
+}
+
 TEST_F(StateTest, registerMethod) {
 	const char* src = R"(
 		count(10);
