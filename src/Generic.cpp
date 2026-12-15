@@ -35,12 +35,18 @@ int compareIntFloat(int64_t i, double d) {
 	return floor == d ? 0 : -1; // i == floor(d) < d
 }
 
+// -1, 0 or 1 for two values of one type (not nan).
+template <typename T>
+int threeWay(T a, T b) {
+	return static_cast<int>(a > b) - static_cast<int>(a < b);
+}
+
 // Numeric comparison of two numbers of either subtype. False if unordered (nan).
 bool compareNumbers(const Lua::Generic::Value& a, const Lua::Generic::Value& b, int& result) {
 	const auto* ai = std::get_if<int64_t>(&a);
 	const auto* bi = std::get_if<int64_t>(&b);
 	if (ai && bi) {
-		result = *ai < *bi ? -1 : (*ai > *bi ? 1 : 0);
+		result = threeWay(*ai, *bi);
 		return true;
 	}
 	if (ai) {
@@ -57,7 +63,7 @@ bool compareNumbers(const Lua::Generic::Value& a, const Lua::Generic::Value& b, 
 	}
 	const double bd = std::get<double>(b);
 	if (std::isnan(bd)) return false;
-	result = ad < bd ? -1 : (ad > bd ? 1 : 0);
+	result = threeWay(ad, bd);
 	return true;
 }
 
