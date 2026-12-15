@@ -60,11 +60,26 @@ target_link_libraries(luacpp PUBLIC ghc_filesystem)
 without `stdc++fs`. On Windows, ghc includes `<windows.h>`; define
 `NOMINMAX` as well.
 
+### Installing and `find_package`
+
+`cmake --install build --prefix <dir>` installs the library, its headers and
+the bundled Lua (headers in `include/lua`). Consumers then use:
+
+```cmake
+find_package(luacpp REQUIRED)
+target_link_libraries(app PRIVATE luacpp::luacpp)
+```
+
+Bundled Lua is the target `luacpp_lua` (alias `luacpp::lua`), so it does not
+clash with a `lua` target of your own project.
+
 ### CMake options
 
 | Option | Default | Effect |
 |---|---|---|
-| `BUILD_EXAMPLES` | `ON` | Build the small example programs under `examples/`. |
+| `BUILD_EXAMPLES` | `ON` top-level, else `OFF` | Build the small example programs under `examples/`. |
+| `LUACPP_BUILD_TESTS` | `ON` top-level, else `OFF` | Build luacpp's own tests (needs the googletest submodule). |
+| `LUACPP_INSTALL` | `ON` top-level, else `OFF` | Generate `install()` rules and the package config for `find_package(luacpp)`. |
 | `LUACPP_LUA_VERSION` | `5.5` | Lua version to build against: `5.5` or `5.4` (the bundled sources under `extern/lua/`). 5.5-only features such as [external strings](docs/external-strings.md) are left out on 5.4. |
 | `LUACPP_ENABLE_CMODULE_LOADING` | `OFF` | Allow Lua scripts to load compiled C modules at runtime via `require()`. See [docs/c-modules.md](docs/c-modules.md) for the deployment implications. |
 | `LUACPP_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in luacpp's own targets as errors (CI builds with `ON`). |
