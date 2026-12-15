@@ -134,5 +134,17 @@ TEST(ArithmeticIntegerOperandTest, FloatOperandIsNotTruncated) {
 	EXPECT_NE(readVar<std::string>(lua, "err").find("no integer representation"), std::string::npos);
 }
 
+// An integer beyond the operator's int parameter raises instead of wrapping.
+TEST(ArithmeticIntegerOperandTest, OutOfRangeIntegerRaises) {
+	State lua(State::LibBase);
+	Metatable<IntScaled>::registerMetatable(lua);
+	lua.binding.constructor<IntScaled, int>("IntScaled");
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		a = IntScaled(1)
+		ok = pcall(function() return a * 4294967296 end)
+	)"), LuaError::Status::Ok);
+	EXPECT_FALSE(readVar<bool>(lua, "ok"));
+}
+
 } // namespace
 } // namespace Lua

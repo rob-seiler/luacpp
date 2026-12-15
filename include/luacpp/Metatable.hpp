@@ -177,6 +177,31 @@ Scalar readScalarOperand(lua_State* lvm, int index) {
 	}
 }
 
+// Integer operand handed to an arithmetic operator that takes only an
+// integral parameter (the int64_t read of a Lua number). The narrowing to the
+// operator's own parameter type happens here, explicitly and range-checked,
+// so no implicit int64_t -> int conversion (MSVC C4244) occurs in apply().
+struct IntegerOperand {
+	std::int64_t value;
+	template <typename U, typename = std::enable_if_t<std::is_integral_v<U>>>
+	operator U() const {
+		const auto r = static_cast<U>(value);
+		bool ok = static_cast<std::int64_t>(r) == value;
+		if constexpr (std::is_unsigned_v<U>) ok = ok && value >= 0;
+		if (!ok)
+			throw std::range_error("number has no integer representation in operator parameter type");
+		return r;
+	}
+};
+
+template <typename Op, typename Scalar>
+auto wrapScalarOperand(Scalar v) {
+	if constexpr (std::is_floating_point_v<typename Op::Scalar> && std::is_integral_v<Scalar>)
+		return IntegerOperand{v};
+	else
+		return v;
+}
+
 template <typename A, typename B, typename Op, typename = void>
 struct can_apply : std::false_type { };
 
@@ -255,7 +280,7 @@ void registerBinaryOp(Table& mt) {
 						T* a = checkUserData<T>(lvm, 1);
 						Scalar b = readScalarOperand<Scalar>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*a);
-						pushResult(L, Op::apply(*a, b));
+						pushResult(L, Op::apply(*a, wrapScalarOperand<Op>(b)));
 						return 1;
 					}
 				}
@@ -265,7 +290,7 @@ void registerBinaryOp(Table& mt) {
 						Scalar a = readScalarOperand<Scalar>(lvm, 1);
 						T* b = checkUserData<T>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*b);
-						pushResult(L, Op::apply(a, *b));
+						pushResult(L, Op::apply(wrapScalarOperand<Op>(a), *b));
 						return 1;
 					}
 				}
