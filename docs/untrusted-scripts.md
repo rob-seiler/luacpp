@@ -105,11 +105,15 @@ without the policy.
 
 ## Custom allocator
 
+<!-- snippet-prelude
+extern int myPool;
+extern Lua::State::Policy policy;
+-->
 ```c++
 void* poolAlloc(void* ud, void* ptr, size_t osize, size_t nsize); // a lua_Alloc
 
 Lua::State lua(Lua::State::LibBase, &poolAlloc, &myPool);
-Lua::State lua(Lua::State::LibBase, &poolAlloc, &myPool, policy);
+Lua::State restricted(Lua::State::LibBase, &poolAlloc, &myPool, policy); // with a policy
 ```
 
 The allocator follows the [`lua_Alloc`](https://www.lua.org/manual/5.5/manual.html#lua_Alloc)

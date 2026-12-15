@@ -11,7 +11,7 @@ For simple functions with no dependencies, the lightest option is `registerNativ
 #include <chrono>
 #include <thread>
 
-int sleep(lua_State* lvm) {
+int luaSleep(lua_State* lvm) {
     Lua::State lua(lvm);
     const int sleepTime = lua.getArgument<int>(1);
     std::this_thread::sleep_for(std::chrono::seconds(sleepTime));
@@ -22,7 +22,7 @@ int main() {
     const char* src = "sleep(2)";
 
     Lua::State lua;
-    lua.registerNativeFunction("sleep", sleep);
+    lua.registerNativeFunction("sleep", luaSleep);
     lua.loadAndExecuteScript(src);
     return 0;
 }

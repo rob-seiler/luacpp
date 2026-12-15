@@ -13,6 +13,9 @@ If neither applies, prefer the copying APIs — they have no lifetime contract t
 
 ## Referencing a host-owned buffer
 
+<!-- snippet-prelude
+std::string loadHugePayload();
+-->
 ```c++
 #include <luacpp/State.hpp>
 
@@ -33,6 +36,7 @@ lua.setGlobalFromStack("payload");
 
 Pushing a temporary by rvalue is explicitly deleted on the API to prevent accidental dangling references:
 
+<!-- snippet: skip -->
 ```c++
 lua.pushExternalString(std::string("oops"));  // does not compile
 ```
@@ -45,6 +49,9 @@ Short strings often live inside the `std::string` object itself (Short String Op
 
 If you want to publish a string into Lua and *then* forget about it on the C++ side, `transferOwnership` moves the holding container into a userdata that Lua's `__gc` will clean up:
 
+<!-- snippet-prelude
+std::string loadHugePayload();
+-->
 ```c++
 std::string payload = loadHugePayload();
 

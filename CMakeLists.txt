@@ -178,6 +178,32 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 	luacpp_strict_warnings(${PROJECT_NAME}_header_check)
 	add_dependencies(${PROJECT_NAME}_test ${PROJECT_NAME}_header_check)
 
+	# Documentation snippets: every C++ block of README.md and docs/*.md must
+	# compile (tools/doc_snippets.py; compiled only, never linked). Warnings
+	# stay warnings: snippets show calls without using their results.
+	if(NOT CMAKE_VERSION VERSION_LESS 3.12)
+		find_package(Python3 COMPONENTS Interpreter QUIET)
+	endif()
+	if(Python3_Interpreter_FOUND)
+		file(GLOB LUACPP_DOC_FILES ${PROJECT_SOURCE_DIR}/docs/*.md)
+		list(APPEND LUACPP_DOC_FILES ${PROJECT_SOURCE_DIR}/README.md
+		                             ${PROJECT_SOURCE_DIR}/tools/doc_snippets.py)
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LUACPP_DOC_FILES})
+		execute_process(
+			COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/doc_snippets.py
+			        ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/doc_snippets
+			RESULT_VARIABLE LUACPP_DOC_SNIPPETS_RESULT)
+		if(NOT LUACPP_DOC_SNIPPETS_RESULT EQUAL 0)
+			message(FATAL_ERROR "tools/doc_snippets.py failed")
+		endif()
+		file(GLOB LUACPP_DOC_SNIPPET_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/doc_snippets/*.cpp)
+		add_library(${PROJECT_NAME}_doc_snippets OBJECT ${LUACPP_DOC_SNIPPET_SOURCES})
+		target_link_libraries(${PROJECT_NAME}_doc_snippets PRIVATE ${PROJECT_NAME})
+		add_dependencies(${PROJECT_NAME}_test ${PROJECT_NAME}_doc_snippets)
+	else()
+		message(STATUS "luacpp: Python 3 not found, documentation snippets are not compiled")
+	endif()
+
 	target_link_libraries(
 		${PROJECT_NAME}_test
 		PRIVATE

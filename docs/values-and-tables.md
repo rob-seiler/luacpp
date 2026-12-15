@@ -133,6 +133,9 @@ Copying thousands of numbers into a Lua table for every call is expensive. A
 (`std::vector`, `std::array`, a C array, or pointer + size) instead. Like
 `std::span`, the element type says whether Lua may write:
 
+<!-- snippet-prelude
+std::vector<double> measure();
+-->
 ```c++
 #include <luacpp/ArrayView.hpp>
 

@@ -139,6 +139,9 @@ value.
 
 `binding.staticField` and `binding.staticFunction` attach values or free functions to the constructor table, so calls like `Vec.EPSILON` or `Vec.fromAngle(pi)` work as well:
 
+<!-- snippet-prelude
+struct Vec { float x, y; Vec(float ax, float ay) : x(ax), y(ay) {} };
+-->
 ```c++
 constexpr float kEpsilon = 1e-6f;
 lua.binding.staticField("Vec", "EPSILON", kEpsilon);
@@ -187,6 +190,9 @@ With aliases (two names for one value) `Color(v)` returns the name bound first.
 For bit flags, whose combinations are not in the list, pass `EnumCheck::None`:
 the names are created, any integer is accepted.
 
+<!-- snippet-prelude
+enum class Perm : unsigned { Read = 1, Write = 2 };
+-->
 ```c++
 lua.binding.enumeration<Perm>("Perm", {{"Read", Perm::Read}, {"Write", Perm::Write}},
                               Lua::EnumCheck::None);
@@ -273,6 +279,9 @@ template instantiations (spelling of arguments differs) and types in
 anonymous namespaces. For those — or to pick a custom name — specialize
 `Metatable<T>`:
 
+<!-- snippet-prelude
+namespace myns { struct Grid {}; }
+-->
 ```c++
 template <>
 struct Lua::Metatable<myns::Grid> {
@@ -307,6 +316,9 @@ A bound object lives in Lua either as an **owned** value or as a **reference**:
 A reference writes through to the C++ object, so nested access behaves the
 way it reads:
 
+<!-- snippet-prelude
+struct Vec { float x, y; Vec(float ax, float ay) : x(ax), y(ay) {} };
+-->
 ```c++
 struct Body { Vec pos; Vec& position() { return pos; } };
 lua.binding.property<Body, &Body::pos>("pos");
@@ -344,6 +356,10 @@ your own `__gc`, skip destruction for references:
 class work as parameters, results, properties and variables. The object stays
 alive as long as C++ **or** Lua holds it:
 
+<!-- snippet-prelude
+struct Enemy { explicit Enemy(std::string n) : name(std::move(n)) {} std::string name; };
+struct Item {};
+-->
 ```c++
 std::shared_ptr<Enemy> spawn(std::string name);     // result: Lua shares ownership
 std::unique_ptr<Item>  craft(int id);               // result: Lua takes ownership
@@ -406,6 +422,9 @@ light userdata. To give Lua a reference to an object that C++ keeps alive —
 a global, a subsystem, anything that outlives the scripts using it — return or
 write a `std::reference_wrapper<T>`:
 
+<!-- snippet-prelude
+struct Config { int volume = 0; };
+-->
 ```c++
 Config g_config;
 std::reference_wrapper<Config> config() { return std::ref(g_config); }

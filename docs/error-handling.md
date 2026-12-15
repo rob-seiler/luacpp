@@ -8,6 +8,7 @@ routed through two per-VM slots: a passive **logger** and an active
 
 ## LuaError
 
+<!-- snippet: skip -->
 ```c++
 struct LuaError {
     Category   category; // Load or Runtime
@@ -59,6 +60,9 @@ Lua error strings follow the format `<chunkname>:<line>: <text>`.
 `LuaMessage` keeps the original string and parses that prefix on demand,
 best-effort:
 
+<!-- snippet-prelude
+extern Lua::LuaError err;
+-->
 ```c++
 const Lua::LuaMessage& msg = err.message;
 msg.raw();    // the full original string
@@ -86,6 +90,9 @@ From then on, every protected call luacpp makes (`loadAndExecuteScript`,
 message handler, and `LuaError::message` carries the call stack **alongside**
 the error text — captured out-of-band, not glued into the message string:
 
+<!-- snippet-prelude
+extern Lua::LuaMessage msg;
+-->
 ```c++
 msg.raw();       // "[string "..."]:3: attempt to index a nil value ..."
 msg.text();      // error text only — no prefix
@@ -106,6 +113,11 @@ contain the phrase `stack traceback:` cannot be mistaken for one.
 `asList()` — one `Frame` per stack level, ready for a clickable stack
 panel:
 
+<!-- snippet-prelude
+extern Lua::LuaError err;
+struct StackPanel { template <typename... A> void addRow(A&&...) {} };
+extern StackPanel stackPanel;
+-->
 ```c++
 if (auto tb = err.message.traceback()) {
     for (const auto& frame : tb->asList()) {
