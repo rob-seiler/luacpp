@@ -191,12 +191,46 @@ struct can_apply<A, B, Op,
 		|| (!std::is_convertible_v<B, A> && !std::is_convertible_v<A, B>)
 	  > { };
 
+// Probes converting only to a floating-point / integral type (never across the
+// two): `can_apply` with a probe tells whether the operator takes that kind of
+// scalar parameter directly, not through a double -> int conversion.
+struct FloatProbe {
+	template <typename U, typename = std::enable_if_t<std::is_floating_point_v<U>>>
+	operator U() const;
+};
+struct IntProbe {
+	template <typename U, typename = std::enable_if_t<std::is_integral_v<U>>>
+	operator U() const;
+};
+
+// C++ type the Lua number operand is read as: Op::Scalar when the operator
+// takes that kind of parameter; for arithmetic ops on an operator taking only
+// an integral type, int64_t (checked read: 2.5 raises instead of truncating).
+// void if the operator takes no scalar.
+template <typename T, typename Op, bool TLeft>
+struct scalar_operand {
+	template <typename P>
+	static constexpr bool ok = TLeft ? can_apply<T, P, Op>::value : can_apply<P, T, Op>::value;
+	static auto pick() {
+		if constexpr (std::is_floating_point_v<typename Op::Scalar>) {
+			if constexpr (ok<FloatProbe>) return typename Op::Scalar{};
+			else if constexpr (ok<IntProbe>) return std::int64_t{};
+		} else {
+			if constexpr (ok<typename Op::Scalar>) return typename Op::Scalar{};
+		}
+	}
+	using type = decltype(pick());
+};
+
+template <typename T, typename Op, bool TLeft>
+inline constexpr bool has_scalar_operand_v =
+	!std::is_void_v<typename scalar_operand<T, Op, TLeft>::type>;
+
 template <typename T, typename Op>
 void registerBinaryOp(Table& mt) {
-	using Scalar = typename Op::Scalar;
-	if constexpr (can_apply<T, T, Op>::value
-	           || can_apply<T, Scalar, Op>::value
-	           || can_apply<Scalar, T, Op>::value) {
+	constexpr bool hasRhs = has_scalar_operand_v<T, Op, true>;
+	constexpr bool hasLhs = has_scalar_operand_v<T, Op, false>;
+	if constexpr (can_apply<T, T, Op>::value || hasRhs || hasLhs) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			return detail::callCatching(lvm, [lvm]() -> int {
 				detail::CallState L(lvm);
@@ -211,8 +245,9 @@ void registerBinaryOp(Table& mt) {
 						return 1;
 					}
 				}
-				if constexpr (can_apply<T, Scalar, Op>::value) {
+				if constexpr (hasRhs) {
 					if (t1 == Type::UserData && t2 == Type::Number) {
+						using Scalar = typename scalar_operand<T, Op, true>::type;
 						T* a = checkUserData<T>(lvm, 1);
 						Scalar b = readScalarOperand<Scalar>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*a);
@@ -220,8 +255,9 @@ void registerBinaryOp(Table& mt) {
 						return 1;
 					}
 				}
-				if constexpr (can_apply<Scalar, T, Op>::value) {
+				if constexpr (hasLhs) {
 					if (t1 == Type::Number && t2 == Type::UserData) {
+						using Scalar = typename scalar_operand<T, Op, false>::type;
 						Scalar a = readScalarOperand<Scalar>(lvm, 1);
 						T* b = checkUserData<T>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*b);

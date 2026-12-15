@@ -107,5 +107,32 @@ TEST_F(BitwiseOperatorTest, TypesWithoutOperatorsGetNoMetamethods) {
 	EXPECT_TRUE(readVar<bool>(lua, "none"));
 }
 
+// Arithmetic operator taking only an integral scalar: a float operand must not
+// be truncated silently (issue #62).
+struct IntScaled {
+	int v = 0;
+	IntScaled() = default;
+	explicit IntScaled(int x) : v(x) {}
+	int get() const { return v; }
+	IntScaled operator*(int k) const { return IntScaled(v * k); }
+};
+
+TEST(ArithmeticIntegerOperandTest, FloatOperandIsNotTruncated) {
+	State lua(State::LibBase);
+	Metatable<IntScaled>::registerMetatable(lua);
+	lua.binding.constructor<IntScaled, int>("IntScaled");
+	lua.binding.method<IntScaled, &IntScaled::get>("get");
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		a = IntScaled(5)
+		r1 = (a * 2):get()
+		r2 = (a * 2.0):get()
+		ok, err = pcall(function() return a * 2.5 end)
+	)"), LuaError::Status::Ok);
+	EXPECT_EQ(readVar<int>(lua, "r1"), 10);
+	EXPECT_EQ(readVar<int>(lua, "r2"), 10);
+	EXPECT_FALSE(readVar<bool>(lua, "ok"));
+	EXPECT_NE(readVar<std::string>(lua, "err").find("no integer representation"), std::string::npos);
+}
+
 } // namespace
 } // namespace Lua
