@@ -56,6 +56,7 @@ public:
 
 	template <typename T>
 	bool readValue(const detail::CString& key, T& value) {
+		assertOwnedRead<T>();
 		getField(m_state, m_tableIndex, key.get());
 		const bool retVal = matches<T>(-1);
 		if (retVal) {
@@ -69,6 +70,8 @@ public:
 
 	template <typename Key, typename Value>
 	std::map<Key, Value> read() {
+		assertOwnedRead<Key>();
+		assertOwnedRead<Value>();
 		std::map<Key, Value> result;
 
 		Basics::pushNil(m_state);  // Push a nil key to start the iteration
@@ -98,6 +101,8 @@ public:
 
 	template <typename Key, typename Value>
 	std::map<Key, Value> readIfMatching() noexcept {
+		assertOwnedRead<Key>();
+		assertOwnedRead<Value>();
 		std::map<Key, Value> result;
 
 		Basics::pushNil(m_state);  // Push a nil key to start the iteration
@@ -146,6 +151,16 @@ public:
 	bool assignMetaTable(const char* name);
 	
 protected:
+	// Reads pop the value (and key) before returning: a borrowed string would
+	// point into a Lua string nothing keeps alive any more.
+	template <typename T>
+	static constexpr void assertOwnedRead() {
+		static_assert(!detail::is_borrowed_string_v<T>,
+		              "luacpp: std::string_view / const char* cannot be read from a "
+		              "table — the Lua string may be freed once the table changes. "
+		              "Use std::string.");
+	}
+
 	/// Pushes t[key] (raw) of the table at @p idx.
 	static Type getField(lua_State* state, int idx, const char* key);
 

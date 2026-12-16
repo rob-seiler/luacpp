@@ -8,11 +8,15 @@
 #include "TestSupport.hpp"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <vector>
 
 // Host-side API calls run outside any pcall: a Lua error raised there goes to
 // the panic handler and aborts the process. Each test below reaches such a
@@ -234,6 +238,61 @@ TEST(HostSafetyTest, ThrowingTableCallbacksKeepTheStackBalanced) {
 		table.withTableDo("inner", throwing);
 	}, false), std::runtime_error);
 	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// A host call gets only LUA_MINSTACK free slots: arguments beyond that must
+// grow the stack instead of writing past it.
+TEST(HostSafetyTest, ManyHostCallArgumentsGrowTheStack) {
+	State lua(State::LibBase);
+	ASSERT_EQ(lua.loadAndExecuteScript(
+	              "function sum(...) local t, s = { ... }, 0 for i = 1, #t do s = s + t[i] end return s end"),
+	          Status::Ok);
+	for (const std::size_t count : {std::size_t{100}, std::size_t{1000}}) {
+		std::vector<std::int64_t> args(count);
+		std::iota(args.begin(), args.end(), std::int64_t{1});
+		const auto expected = static_cast<std::int64_t>(count * (count + 1) / 2);
+		EXPECT_EQ(lua.executeFunctionWithArgsArrayReturning("sum", args.data(), args.size()), expected);
+		EXPECT_EQ(lua.getStackSize(), 0);
+	}
+
+	// More than the stack can ever hold: reported, nothing pushed.
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	const std::vector<int> tooMany(1100000, 1);
+	EXPECT_EQ(lua.executeFunctionWithArgsArray("sum", tooMany.data(), tooMany.size()),
+	          Status::StackOverflow);
+	ASSERT_FALSE(log.entries().empty());
+	EXPECT_EQ(log.entries().back().status, Status::StackOverflow);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// Room for many results is reserved too.
+TEST(HostSafetyTest, ManyHostCallResultsGrowTheStack) {
+	State lua(State::LibBase);
+	ASSERT_EQ(lua.loadAndExecuteScript(
+	              "function many() return 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, "
+	              "16, 17, 18, 19, 20, 21, 22, 23, 24, 25 end"),
+	          Status::Ok);
+	using Many = std::tuple<int, int, int, int, int, int, int, int, int, int, int, int, int,
+	                        int, int, int, int, int, int, int, int, int, int, int, int>;
+	const auto result = lua.executeFunctionReturning<Many>("many");
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ(std::get<0>(*result), 1);
+	EXPECT_EQ(std::get<24>(*result), 25);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// An argument push that throws takes the function and earlier arguments with it.
+TEST(HostSafetyTest, ThrowingArgumentPushKeepsTheStackBalanced) {
+	State lua(State::LibBase);
+	ASSERT_EQ(lua.loadAndExecuteScript("function f() end"), Status::Ok);
+	lua.pushGlobalToStack("f"); // unrelated value below the call
+	const std::map<Generic, Generic> nanKey{{Generic(std::nan("")), Generic(1)}};
+	EXPECT_THROW(lua.executeFunction("f", 1, 2, Generic(nanKey)), std::invalid_argument);
+	EXPECT_EQ(lua.getStackSize(), 1);
+	const Generic badArgs[] = {Generic(1), Generic(nanKey)};
+	EXPECT_THROW(lua.executeFunctionWithArgsArray("f", badArgs, 2), std::invalid_argument);
+	EXPECT_EQ(lua.getStackSize(), 1);
+	lua.popStack(1);
 }
 
 struct MBase { int v = 1; };

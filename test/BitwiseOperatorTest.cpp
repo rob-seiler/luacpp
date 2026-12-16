@@ -33,6 +33,19 @@ struct Flags {
 	}
 };
 
+// Narrow integral parameters: the int64_t operand must not be truncated.
+struct NarrowFlags {
+	std::uint32_t bits = 0;
+	NarrowFlags() = default;
+	explicit NarrowFlags(std::uint32_t b) : bits(b) {}
+	std::uint32_t get() const { return bits; }
+	NarrowFlags operator<<(int n) const { return NarrowFlags(bits << n); }
+	NarrowFlags operator&(std::uint32_t mask) const { return NarrowFlags(bits & mask); }
+	friend NarrowFlags operator|(int lhs, const NarrowFlags& f) {
+		return NarrowFlags(static_cast<std::uint32_t>(lhs) | f.bits);
+	}
+};
+
 struct Plain { int v = 0; }; // no operators: no metamethods
 
 class BitwiseOperatorTest : public ::testing::Test {
@@ -93,6 +106,33 @@ TEST_F(BitwiseOperatorTest, ErrorsForUnsupportedOperands) {
 	EXPECT_NE(readVar<std::string>(lua, "e1").find("no integer representation"), std::string::npos);
 	EXPECT_FALSE(readVar<bool>(lua, "ok2"));
 	EXPECT_NE(readVar<std::string>(lua, "e2").find("operator&"), std::string::npos);
+}
+
+// An operand outside the operator's integral parameter type raises instead of
+// being narrowed (0x100000001 would otherwise shift by 1).
+TEST_F(BitwiseOperatorTest, NarrowIntegralParameterIsRangeChecked) {
+	State lua(State::LibBase);
+	Metatable<NarrowFlags>::registerMetatable(lua);
+	lua.binding.constructor<NarrowFlags, std::uint32_t>("NarrowFlags");
+	lua.binding.method<NarrowFlags, &NarrowFlags::get>("get");
+	run(lua, R"(
+		a = NarrowFlags(3)
+		shl = (a << 2):get()
+		band = (a & 1):get()
+		bor = (4 | a):get()
+		ok1, e1 = pcall(function() return a << 0x100000001 end)
+		ok2 = pcall(function() return a & -1 end)          -- negative into uint32_t
+		ok3 = pcall(function() return a & 0x100000000 end)
+		ok4 = pcall(function() return 0x100000004 | a end)
+	)");
+	EXPECT_EQ(readVar<std::int64_t>(lua, "shl"), 12);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "band"), 1);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "bor"), 7);
+	EXPECT_FALSE(readVar<bool>(lua, "ok1"));
+	EXPECT_NE(readVar<std::string>(lua, "e1").find("no integer representation"), std::string::npos);
+	EXPECT_FALSE(readVar<bool>(lua, "ok2"));
+	EXPECT_FALSE(readVar<bool>(lua, "ok3"));
+	EXPECT_FALSE(readVar<bool>(lua, "ok4"));
 }
 
 TEST_F(BitwiseOperatorTest, TypesWithoutOperatorsGetNoMetamethods) {

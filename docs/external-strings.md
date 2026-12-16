@@ -64,7 +64,7 @@ lua.setGlobalFromStack("payload");
 lua.transferOwnership(std::move(payload));   // payload is moved-from
 ```
 
-After the call, the original `std::string` is moved-from — don't access it. The buffer survives until `lua_close()` or until you explicitly release the registry reference (not currently exposed in the API).
+After the call, the original `std::string` is moved-from — don't access it. `transferOwnership` takes rvalues only: passing an lvalue (or a `const` object) is a compile error, since a copy would leave the original — and the buffer Lua references — with the caller. The buffer survives until `lua_close()` or until you explicitly release the registry reference (not currently exposed in the API).
 
 ## Transferring containers, not just strings
 

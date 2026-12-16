@@ -194,14 +194,6 @@ struct IntegerOperand {
 	}
 };
 
-template <typename Op, typename Scalar>
-auto wrapScalarOperand(Scalar v) {
-	if constexpr (std::is_floating_point_v<typename Op::Scalar> && std::is_integral_v<Scalar>)
-		return IntegerOperand{v};
-	else
-		return v;
-}
-
 template <typename A, typename B, typename Op, typename = void>
 struct can_apply : std::false_type { };
 
@@ -258,6 +250,30 @@ template <typename T, typename Op, bool TLeft>
 inline constexpr bool has_scalar_operand_v =
 	!std::is_void_v<typename scalar_operand<T, Op, TLeft>::type>;
 
+// Converts to nothing: an operator accepting it is a template (or takes any
+// type), so an IntegerOperand would be deduced as its parameter type.
+struct OpaqueProbe {};
+
+// Hands the int64_t read of a Lua number to the operator. When the operator's
+// parameter is integral it goes through IntegerOperand, so a narrower type
+// (int, uint32_t) is range-checked instead of silently truncated
+// (`f << 0x100000001` must not shift by 1). Raw int64_t when the parameter
+// is not a single integral type (template operator, several integral
+// overloads — then int64_t itself must match exactly).
+template <typename Op, typename T, bool TLeft, typename Scalar>
+auto wrapScalarOperand(Scalar v) {
+	using Probe = scalar_operand<T, Op, TLeft>;
+	// A float Op::Scalar reads an integer only for an operator taking an
+	// integral type (scalar_operand); an integral one needs the probes.
+	if constexpr (std::is_integral_v<Scalar> &&
+	              (std::is_floating_point_v<typename Op::Scalar> ||
+	               (Probe::template ok<IntProbe> && !Probe::template ok<OpaqueProbe>))) {
+		return IntegerOperand{v};
+	} else {
+		return v;
+	}
+}
+
 template <typename T, typename Op>
 void registerBinaryOp(Table& mt) {
 	static constexpr bool hasRhs = has_scalar_operand_v<T, Op, true>;
@@ -283,7 +299,7 @@ void registerBinaryOp(Table& mt) {
 						T* a = checkUserData<T>(lvm, 1);
 						Scalar b = readScalarOperand<Scalar>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*a);
-						pushResult(L, Op::apply(*a, wrapScalarOperand<Op>(b)));
+						pushResult(L, Op::apply(*a, wrapScalarOperand<Op, T, true>(b)));
 						return 1;
 					}
 				}
@@ -293,7 +309,7 @@ void registerBinaryOp(Table& mt) {
 						Scalar a = readScalarOperand<Scalar>(lvm, 1);
 						T* b = checkUserData<T>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*b);
-						pushResult(L, Op::apply(wrapScalarOperand<Op>(a), *b));
+						pushResult(L, Op::apply(wrapScalarOperand<Op, T, false>(a), *b));
 						return 1;
 					}
 				}

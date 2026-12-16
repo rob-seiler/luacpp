@@ -8,8 +8,8 @@
 // message, no message handler, and inside a coroutine corrupted CallInfo
 // flags. Every luacpp trampoline therefore runs the bound code through
 // callCatching, which turns a std::exception into an ordinary Lua error
-// carrying its what(). Lua's own errors are not std::exceptions and pass
-// through unchanged.
+// carrying its what(), and any other C++ exception into "C++ exception:
+// unknown". Lua's own errors pass through unchanged.
 
 #include <exception>
 #include <string>
@@ -27,6 +27,11 @@ int callCatching(lua_State* state, Body&& body) {
 	std::string what;
 	try {
 		return body();
+	} catch (void*) { // NOLINT(misc-throw-by-value-catch-by-reference,cert-err09-cpp,cert-err61-cpp)
+		// A Lua error: ldo.c throws its lua_longjmp* (an object pointer, so it
+		// converts to void*; the type itself is private to ldo.c). Lua's own
+		// catch must see it untouched.
+		throw;
 	} catch (const std::exception& e) {
 		// Copy and leave the handler before raising: the Lua error is itself
 		// a C++ exception and must not be thrown from inside this catch.
@@ -35,6 +40,9 @@ int callCatching(lua_State* state, Body&& body) {
 		} catch (...) {
 			what.clear();
 		}
+	} catch (...) {
+		// Not a std::exception (throw 42): no message to carry.
+		what = "unknown";
 	}
 	raiseCppException(state, what.c_str());
 }

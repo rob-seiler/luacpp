@@ -28,6 +28,7 @@
 #include <vector>
 #include <functional>
 #include <memory>
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
@@ -337,28 +338,28 @@ public:
 	 */
 	template <int NumRet = 0, typename... Args>
 	LuaError::Status executeFunction(const detail::CString& name, Args... args) {
-		if (!loadFunction(name)) {
-			// loadFunction already popped the non-function value on failure.
-			reportError(LuaError{
-			    LuaError::Category::Runtime, LuaError::Status::FunctionNotFound,
-			    std::string("executeFunction: '") + std::string(name.view()) + "' is not a function"});
-			return LuaError::Status::FunctionNotFound;
+		const auto rc = prepareCall("executeFunction", name, sizeof...(args), NumRet);
+		if (rc != LuaError::Status::Ok) return rc;
+		{
+			// A throwing push (e.g. a non-owning shared_ptr) must not leave the
+			// function and the earlier arguments behind.
+			StackGuard pushGuard(m_state);
+			(pushToStack(args), ...);
+			pushGuard.release();
 		}
-		(pushToStack(args), ...);
 		return reportStatus(LuaError::Category::Runtime, callFunction(sizeof...(args), NumRet));
 	}
 
 	template <int NumRet = 0, typename T>
 	LuaError::Status executeFunctionWithArgsArray(const detail::CString& name, const T* args, size_t numArgs) {
-		if (!loadFunction(name)) {
-			// loadFunction already popped the non-function value on failure.
-			reportError(LuaError{
-			    LuaError::Category::Runtime, LuaError::Status::FunctionNotFound,
-			    std::string("executeFunctionWithArgsArray: '") + std::string(name.view()) + "' is not a function"});
-			return LuaError::Status::FunctionNotFound;
-		}
-		for (size_t i = 0; i < numArgs; ++i) {
-			pushToStack<T>(args[i]);
+		const auto rc = prepareCall("executeFunctionWithArgsArray", name, numArgs, NumRet);
+		if (rc != LuaError::Status::Ok) return rc;
+		{
+			StackGuard pushGuard(m_state); // see executeFunction
+			for (size_t i = 0; i < numArgs; ++i) {
+				pushToStack<T>(args[i]);
+			}
+			pushGuard.release();
 		}
 		return reportStatus(LuaError::Category::Runtime, callFunction(static_cast<int>(numArgs), NumRet));
 	}
@@ -444,6 +445,15 @@ public:
 	*/
 	template <class T, typename... Args>
 	T* createUserData(Args&&... args) {
+		// Lua aligns userdata memory only for LUAI_MAXALIGN (lua_Number,
+		// double, void*, lua_Integer, long): 8 bytes, less than
+		// std::max_align_t on most 64-bit ABIs. Placement new of a more
+		// strictly aligned T there would be misaligned.
+		union LuaMaxAlign { double n; void* p; long long i; long l; };
+		static_assert(alignof(T) <= alignof(LuaMaxAlign),
+		              "luacpp: over-aligned types (alignment beyond Lua's userdata alignment, 8 bytes) "
+		              "cannot live in a Lua userdata by value; bind them through "
+		              "std::shared_ptr<T> (or std::unique_ptr<T>) instead");
 		void* userData = Basics::allocateUserData(m_state, sizeof(T)); //allocate the userdata on the lua stack
 		return new (userData) T(std::forward<Args>(args)...); //call constructor via placement new
 	}
@@ -575,6 +585,11 @@ public:
 	 */
 	template <typename T>
 	void transferOwnership(T&& obj) {
+		// An lvalue would be copied: the caller's original keeps the buffer
+		// pushExternalString published and frees it, leaving Lua dangling.
+		static_assert(!std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>,
+		              "luacpp: transferOwnership takes an rvalue — pass std::move(obj); "
+		              "a copy would not keep the pushed external strings alive");
 		using Owned = std::decay_t<T>;
 		if constexpr (std::is_same_v<Owned, std::string> && LUACPP_HAS_EXTERNAL_STRINGS) {
 			transferStringOwnership(std::forward<T>(obj));
@@ -725,6 +740,18 @@ private:
 	 * @return true if the function was found and loaded, false otherwise
 	*/
 	bool loadFunction(const detail::CString& funcName);
+
+	/**
+	 * @brief First half of the executeFunction* calls: reserve Lua stack room
+	 *        for @p numArgs arguments and @p numResults results, then push the
+	 *        function @p name.
+	 *
+	 * Reports FunctionNotFound or StackOverflow itself (with @p api in the
+	 * message) and leaves the stack unchanged on failure. On Ok the function
+	 * is on top.
+	 */
+	LuaError::Status prepareCall(const char* api, const detail::CString& name,
+	                             std::size_t numArgs, int numResults);
 
 	/**
 	 * @brief calls a function that is on the stack

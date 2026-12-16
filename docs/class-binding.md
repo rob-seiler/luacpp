@@ -35,6 +35,8 @@ int main() {
 
 `binding.constructor` creates a callable Lua table so `Vector(1, 2)` in Lua constructs the object directly into Lua-owned userdata — no extra copy, no factory function required.
 
+A C++ exception thrown by a bound constructor, method, property or operator becomes a Lua error (catchable with `pcall`): `C++ exception: <what()>` for a `std::exception`, `C++ exception: unknown` for anything else.
+
 ## Member functions and data members
 
 You can also expose member functions and data members:
@@ -99,7 +101,9 @@ class reference aliases like a class-typed field (see
 operand is passed as `int64_t`; a float with an exact integer value converts,
 any other float raises `number has no integer representation`. As with the
 arithmetic operators, `T op int64_t` and `int64_t op T` are dispatched only if
-that C++ expression exists.
+that C++ expression exists. An operator taking a narrower integral type (`int`,
+`uint32_t`) gets a range-checked value: `f << 0x100000001` raises instead of
+shifting by 1, and a negative number for an unsigned parameter raises too.
 
 ### Optional values, multiple returns and strings
 
@@ -343,6 +347,12 @@ runs `~T` — only the owning userdata does. Two limits remain, as in C++:
   lifetime contract as the C++ reference itself;
 - Lua has no `const`: a reference obtained from `const T&` is writable.
 
+An owned value lives in Lua's userdata memory, which is aligned for 8 bytes
+only (Lua's `LUAI_MAXALIGN`): a more strictly aligned `T` (`alignas(16)`, SIMD
+types, `long double` on x86-64 Linux) is
+rejected at compile time when it would be stored by value. Hand those to Lua
+as `std::shared_ptr<T>` / `std::unique_ptr<T>` or `binding.sharedConstructor`.
+
 Assigning to a class-typed property (`b.pos = other.pos`) copies the value
 into the member, as `operator=` would. Hosts reading a reference via
 `variables.read<T*>` get the address of the referenced object.
@@ -513,3 +523,10 @@ object alive while it exists.
   member (`account.owner.name`) is locked by `Synchronize<Owner>`, if any —
   use a guard on the outer object for multi-step access.
 - Like any mutex, locking several objects in varying order can deadlock.
+- A guard keeps a shared-owned object (`shared_ptr`, `unique_ptr`) alive even
+  through finalizers. A Lua-owned value object can still be finalized while a
+  guard holds its lock: Lua finalizes newest first, so a guard taken inside a
+  `__gc` that runs before the object's own one outlives it. That guard then
+  skips the unlock (the object is gone), but the object was destroyed with its
+  mutex locked — undefined behaviour for most mutexes. Don't take guards in
+  finalizers.

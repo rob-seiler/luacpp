@@ -7,7 +7,9 @@
 #include "TestSupport.hpp"
 
 #include <atomic>
+#include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 
@@ -28,11 +30,37 @@ struct Counter {
 
 struct Plain { int v = 0; };
 
+// Mutex that records an unlock after its owner was destroyed, judged by its
+// address alone (no member is read).
+struct ProbeMutex {
+	inline static std::set<const ProbeMutex*> live;
+	inline static int unlocksAfterDestruction = 0;
+	ProbeMutex() { live.insert(this); }
+	ProbeMutex(const ProbeMutex&) = delete;
+	ProbeMutex& operator=(const ProbeMutex&) = delete;
+	~ProbeMutex() { live.erase(this); }
+	void lock() {}
+	void unlock() {
+		if (live.count(this) == 0) ++unlocksAfterDestruction;
+	}
+};
+
+struct Account {
+	ProbeMutex m;
+	int balance = 0;
+};
+std::shared_ptr<Account> makeSharedAccount() { return std::make_shared<Account>(); }
+
 } // namespace
 
 template <>
 struct Lua::Synchronize<Counter> {
 	static std::recursive_mutex& mutex(Counter& c) { return c.m; }
+};
+
+template <>
+struct Lua::Synchronize<Account> {
+	static ProbeMutex& mutex(Account& a) { return a.m; }
 };
 
 namespace Lua {
@@ -194,6 +222,59 @@ TEST_F(SynchronizeTest, MethodsWorkWhileTheGuardIsHeld) {
 		end
 	)");
 	EXPECT_EQ(readVar<int>(lua, "v"), 2);
+}
+
+// Lua finalizes newest first: a guard taken in a newer finalizer outlives the
+// object's own __gc. Unlocking it must not touch the destroyed object.
+TEST(SynchronizeFinalizerTest, GuardDoesNotUnlockADestroyedObject) {
+	ProbeMutex::live.clear();
+	ProbeMutex::unlocksAfterDestruction = 0;
+	State lua(State::LibBase);
+	Metatable<Account>::registerMetatable(lua);
+	lua.binding.constructor<Account>("Account");
+	lua.binding.lockGuard<Account>("locked");
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		local o = Account()
+		local h = setmetatable({ o = o }, { __gc = function(h) keep = h.o:locked() end })
+		o, h = nil, nil
+		collectgarbage() collectgarbage()
+	)"), LuaError::Status::Ok);
+	ASSERT_TRUE(ProbeMutex::live.empty()) << "the object's __gc did not run";
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		keep:unlock()
+		still = keep:isLocked()
+		keep = nil
+		collectgarbage() collectgarbage()
+	)"), LuaError::Status::Ok);
+	EXPECT_FALSE(readVar<bool>(lua, "still"));
+	EXPECT_TRUE(ProbeMutex::live.empty());
+	EXPECT_EQ(ProbeMutex::unlocksAfterDestruction, 0);
+}
+
+// A shared-owned object stays alive while a guard holds it, so the guard still
+// unlocks it after the owner box was finalized.
+TEST(SynchronizeFinalizerTest, GuardKeepsASharedObjectAliveThroughFinalizers) {
+	ProbeMutex::live.clear();
+	ProbeMutex::unlocksAfterDestruction = 0;
+	State lua(State::LibBase);
+	Metatable<Account>::registerMetatable(lua);
+	lua.binding.constructor<Account>("Account");
+	lua.binding.staticFunction<&makeSharedAccount>("Account", "make");
+	lua.binding.lockGuard<Account>("locked");
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		local o = Account.make()
+		local h = setmetatable({ o = o }, { __gc = function(h) keep = h.o:locked() end })
+		o, h = nil, nil
+		collectgarbage() collectgarbage()
+	)"), LuaError::Status::Ok);
+	EXPECT_EQ(ProbeMutex::live.size(), 1u) << "the guard must keep the object alive";
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		keep:unlock()
+		keep = nil
+		collectgarbage() collectgarbage()
+	)"), LuaError::Status::Ok);
+	EXPECT_TRUE(ProbeMutex::live.empty());
+	EXPECT_EQ(ProbeMutex::unlocksAfterDestruction, 0);
 }
 
 } // namespace

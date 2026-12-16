@@ -3,6 +3,7 @@
 #include <luacpp/State.hpp>
 #include <luacpp/Metatable.hpp>
 #include <luacpp/Bind.hpp>
+#include <lua/lua.hpp>
 
 #include "TestSupport.hpp"
 
@@ -40,6 +41,10 @@ struct Tracked {
 
 struct Thrower {
 	int fail(int) { throw std::runtime_error("boom from C++"); }
+	int failInt(int) { throw 42; }
+	// A Lua error raised from bound code must reach Lua untouched.
+	int failLua(int) { luaL_error(lastState, "plain lua error"); return 0; }
+	inline static lua_State* lastState = nullptr;
 };
 
 struct EqA {
@@ -194,6 +199,32 @@ TEST_F(BindingSafetyTest, CppExceptionBecomesALuaError) {
 
 	EXPECT_EQ(lua.loadAndExecuteScript("Thrower():fail(1)"), Status::RuntimeError);
 	EXPECT_NE(lastMessage(log).find("boom from C++"), std::string::npos) << lastMessage(log);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// Any other C++ exception is a Lua error too (Lua itself would map it to a
+// message-less status -1); Lua's own errors keep their message.
+TEST_F(BindingSafetyTest, NonStdExceptionBecomesALuaError) {
+	Metatable<Thrower>::registerMetatable(lua);
+	lua.binding.constructor<Thrower>("Thrower");
+	lua.binding.method<Thrower, &Thrower::failInt>("failInt");
+	lua.binding.method<Thrower, &Thrower::failLua>("failLua");
+	Thrower::lastState = lua.getState();
+	run(R"(
+		local t = Thrower()
+		ok, msg = pcall(t.failInt, t, 5)
+		ok2, msg2 = pcall(t.failLua, t, 5)
+	)");
+	EXPECT_EQ(lua.variables.read<bool>("ok"), false);
+	EXPECT_NE(lua.variables.read<std::string>("msg").value_or("").find("C++ exception: unknown"),
+	          std::string::npos);
+	EXPECT_EQ(lua.variables.read<bool>("ok2"), false);
+	const auto msg2 = lua.variables.read<std::string>("msg2").value_or("");
+	EXPECT_NE(msg2.find("plain lua error"), std::string::npos) << msg2;
+	EXPECT_EQ(msg2.find("C++ exception"), std::string::npos) << msg2;
+
+	EXPECT_EQ(lua.loadAndExecuteScript("Thrower():failInt(1)"), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("C++ exception: unknown"), std::string::npos) << lastMessage(log);
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
