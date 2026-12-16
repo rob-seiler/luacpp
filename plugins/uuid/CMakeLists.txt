@@ -3,7 +3,8 @@
 # Symbol resolution at runtime:
 #   POSIX:   the .so has UNRESOLVED lua_* references. The dynamic loader
 #            resolves them at dlopen time against the host executable's
-#            exported symbols (which ENABLE_EXPORTS provides).
+#            exported symbols (--export-dynamic, which luacpp_lua hands to
+#            the executable; see extern/lua/CMakeLists.txt).
 #   Windows: links against the lua DLL's import library at build time.
 #            The PE/COFF loader has no equivalent to POSIX's globally
 #            searchable symbol table, so the DLL must be a real dependency.

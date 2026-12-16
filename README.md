@@ -70,8 +70,14 @@ find_package(luacpp REQUIRED)
 target_link_libraries(app PRIVATE luacpp::luacpp)
 ```
 
-Bundled Lua is the target `luacpp_lua` (alias `luacpp::lua`), so it does not
-clash with a `lua` target of your own project.
+Bundled Lua is the target `luacpp::lua` (subproject and installed; the
+underlying target is `luacpp_lua`), so it does not clash with a `lua` target
+of your own project.
+
+As a subproject (`add_subdirectory` / FetchContent), set luacpp's options as
+normal variables before adding it, e.g. `set(LUACPP_LUA_VERSION 5.4)`.
+`LUACPP_INSTALL` is then `OFF`: turn it `ON` if your project
+`install(EXPORT)`s targets that link `luacpp::luacpp`.
 
 ### CMake options
 
@@ -79,7 +85,7 @@ clash with a `lua` target of your own project.
 |---|---|---|
 | `BUILD_EXAMPLES` | `ON` top-level, else `OFF` | Build the small example programs under `examples/`. |
 | `LUACPP_BUILD_TESTS` | `ON` top-level, else `OFF` | Build luacpp's own tests (needs the googletest submodule). |
-| `LUACPP_INSTALL` | `ON` top-level, else `OFF` | Generate `install()` rules and the package config for `find_package(luacpp)`. |
+| `LUACPP_INSTALL` | `ON` top-level, else `OFF` | Generate `install()` rules and the package config for `find_package(luacpp)`. Needs `ON` in a parent project that `install(EXPORT)`s targets linking `luacpp::luacpp`. |
 | `LUACPP_LUA_VERSION` | `5.5` | Lua version to build against: `5.5` or `5.4` (the bundled sources under `extern/lua/`). 5.5-only features such as [external strings](docs/external-strings.md) are left out on 5.4. |
 | `LUACPP_ENABLE_CMODULE_LOADING` | `OFF` | Allow Lua scripts to load compiled C modules at runtime via `require()`. See [docs/c-modules.md](docs/c-modules.md) for the deployment implications. |
 | `LUACPP_BUILD_MODULE` | `OFF` | Additionally build the C++20 named module `luacpp` (`import luacpp;`). Needs CMake >= 3.28 and a compiler with C++20 module support. |
@@ -149,11 +155,14 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - ~~**Debug hook composition** — the user debug hook coexists with budget and interrupt.~~ ✅
 - ~~**Bitwise operator auto-detection** in `Metatable<T>` — `__band`/`__bor`/`__bxor`/`__bnot`/`__shl`/`__shr`.~~ ✅
 
+### v0.4.1
+
+- ~~**Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.~~ ✅
+
 ### v0.5.0 — Lua values from C++
 
 - **`LuaRef`** — persistent strong references to Lua tables / functions / userdata.
 - **Function overload resolution** by Lua argument types.
-- ~~**Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.~~ ✅
 
 ### v0.6.0 — Coroutines
 

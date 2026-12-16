@@ -17,8 +17,7 @@ FetchContent_Declare(ghc_filesystem
 FetchContent_MakeAvailable(ghc_filesystem)
 
 enable_testing()
-set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(LUACPP_BUILD_TESTS ON CACHE BOOL "" FORCE) # off by default for a subproject
+set(LUACPP_BUILD_TESTS ON) # off by default for a subproject; CMP0077 lets this win
 add_subdirectory(../.. luacpp)
 
 target_compile_definitions(luacpp PUBLIC

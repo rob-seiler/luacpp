@@ -4,6 +4,8 @@
 
 #include <lua/lua.hpp> //needed to compare the version
 
+#include <string>
+
 namespace Lua {
 
 TEST(VersionTest, EncodesComponents) {
@@ -24,6 +26,17 @@ TEST(VersionTest, FormatsTwoDigitComponents) {
 	EXPECT_STREQ(v.asString().data(), "5.4.10");
 }
 
+TEST(VersionTest, FormatsThreeDigitComponents) {
+	constexpr Version v{255, 100, 199};
+	EXPECT_STREQ(v.asString().data(), "255.100.199");
+	EXPECT_STREQ(Version(5, 5, 255).asString().data(), "5.5.255");
+}
+
+TEST(VersionTest, LuaCppVersionMatchesProjectVersion) {
+	// CMake reads project(VERSION) from detail/ProjectVersion.hpp: both agree.
+	EXPECT_STREQ(LuaCppVersion.asString().data(), LUACPP_TEST_PROJECT_VERSION);
+}
+
 TEST(VersionTest, getLuaVersion) {
 	Version version = Version::getLuaVersion();
 
@@ -39,6 +52,9 @@ TEST(VersionTest, readLuaVersion) {
 	EXPECT_EQ(version.getMajor(), atoi(LUA_VERSION_MAJOR));
 	EXPECT_EQ(version.getMinor(), atoi(LUA_VERSION_MINOR));
 	EXPECT_EQ(version.getPatch(), 255);
+
+	const std::string expected = std::string(LUA_VERSION_MAJOR) + "." + LUA_VERSION_MINOR + ".255";
+	EXPECT_EQ(version.asString().data(), expected);
 }
 
 } // namespace Lua<

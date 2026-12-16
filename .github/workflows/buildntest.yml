@@ -23,8 +23,8 @@ jobs:
       #
       # OFF is the default embedded-friendly configuration (static Lua, single
       # binary). ON exercises the LuaRocks-compatible path: Lua-as-DLL on
-      # Windows, ENABLE_EXPORTS on POSIX, plus the require()-based UUID
-      # plugin smoke test on Linux/macOS.
+      # Windows, --export-dynamic on Linux, plus the require()-based UUID
+      # plugin smoke test (Linux and Windows; there is no macOS job).
       #
       # Clang/OFF additionally runs under ASan + UBSan (LUACPP_SANITIZE).
       #
