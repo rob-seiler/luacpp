@@ -19,16 +19,17 @@ std::uint64_t Limits::instructionBudget() const noexcept {
 void Limits::setMemoryLimit(std::size_t bytes) {
 	detail::StateContext* ctx = m_state.m_context;
 	detail::trackMemory(ctx); // no-op for owned States (tracked from the start)
-	ctx->memoryLimit = bytes;
+	ctx->memory->limit = bytes;
 }
 
 std::size_t Limits::memoryLimit() const noexcept {
-	return m_state.m_context->memoryLimit;
+	const detail::MemoryTracker* mem = m_state.m_context->memory;
+	return mem != nullptr ? mem->limit : 0;
 }
 
 std::size_t Limits::memoryUsed() const noexcept {
 	const detail::StateContext* ctx = m_state.m_context;
-	if (ctx->baseAlloc != nullptr) return ctx->memoryUsed;
+	if (ctx->memory != nullptr) return ctx->memory->used;
 	// A wrapped foreign VM before setMemoryLimit: Lua's count (without
 	// external strings).
 	lua_State* L = ctx->state;

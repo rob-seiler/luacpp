@@ -75,6 +75,16 @@ msg.text();   // "attempt to index a nil value (field 'position')"
 prefix (e.g. `error({...})` with a table, or `error(msg, 0)`); `text()`
 then falls back to the raw string.
 
+An error object that is not a string is converted like `tostring` does,
+honoring `__tostring`. That metamethod runs under the
+[execution limits](untrusted-scripts.md); if it fails or is stopped, the
+message is `(error object is a <type> value)`.
+
+A C++ exception thrown by a debug hook (`diagnostics.registerDebugHook`)
+becomes a Lua error `C++ exception: <what()>`, like one from a bound
+function; outside a call luacpp protects it is dropped. An exception
+thrown by a warning logger drops that warning: warnings never raise.
+
 ## Traceback support (opt-in)
 
 By default a failed call reports only Lua's error message. For embedding
@@ -158,4 +168,5 @@ See [`examples/traceback/`](../examples/traceback/) for a complete
   panicking.
 - An error raised *inside* the message handler surfaces as
   `Status::MsgHandlerError` (`LUA_ERRERR`), reported through the same
-  logger/handler pipeline.
+  logger/handler pipeline. If the traceback cannot be copied (out of
+  memory), the error is reported without one.

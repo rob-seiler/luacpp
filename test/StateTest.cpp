@@ -436,6 +436,35 @@ TEST_F(StateTest, registerDebugHook) {
 	EXPECT_EQ(callCount, 3);
 }
 
+TEST_F(StateTest, debugInfoMatchesLuaDebugLayout) {
+	// DebugInfo is the lua_Debug the hook received: fields behind the ones
+	// that differ between Lua 5.4 and 5.5 (short_src) must read correctly.
+	State script(State::LibNone);
+	int calls = 0;
+	std::string shortSrc;
+	int line = 0;
+	script.diagnostics.registerDebugHook([&](State& s, const DebugInfo& info) {
+		if (calls++ != 0) return;
+		auto* ar = const_cast<lua_Debug*>(reinterpret_cast<const lua_Debug*>(&info));
+		ASSERT_NE(lua_getinfo(s.getState(), "Sl", ar), 0);
+		EXPECT_STREQ(info.short_src, ar->short_src);
+		EXPECT_EQ(info.currentline, ar->currentline);
+		EXPECT_EQ(info.linedefined, ar->linedefined);
+		EXPECT_EQ(info.istailcall, ar->istailcall);
+		EXPECT_EQ(info.ftransfer, ar->ftransfer);
+		EXPECT_EQ(info.ntransfer, ar->ntransfer);
+#if LUA_VERSION_NUM >= 505
+		EXPECT_EQ(info.extraargs, ar->extraargs);
+#endif
+		shortSrc = info.short_src;
+		line = info.currentline;
+	}, MaskLine, 0);
+	script.loadAndExecuteScript("x = 1\ny = 2");
+	EXPECT_GT(calls, 0);
+	EXPECT_NE(shortSrc.find("[string \"x = 1"), std::string::npos) << shortSrc;
+	EXPECT_EQ(line, 1);
+}
+
 TEST_F(StateTest, registerMethodRejectedOnBorrowedState) {
 	// A borrowed wrapper must not register methods: dispatchMethod captures
 	// `this` and m_callbacks is instance-local, so the closure would dangle

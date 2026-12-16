@@ -74,9 +74,57 @@ TEST(FileLoadingTest, RuntimeError_ReportsRuntimeErrorPinpointingLine) {
 		<< "runtime error did not reference line 4: " << err.message;
 }
 
+TEST(FileLoadingTest, ShebangLineIsSkippedKeepingLineNumbers) {
+	State lua;
+	auto& errors = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.loadAndExecuteScript(dataFile("shebang.lua"));
+
+	ASSERT_EQ(errors.entries().size(), 1u);
+	const auto& err = errors.entries().front();
+	EXPECT_EQ(err.category, LuaError::Category::Runtime) << err.message;
+	EXPECT_EQ(err.message.line().value_or(-1), 5) << err.message;
+	EXPECT_EQ(lua.variables.read<int>("x"), 7);
+}
+
+TEST(FileLoadingTest, DirectoryIsAFileErrorNotAnEmptyChunk) {
+	State lua;
+	auto& errors = lua.diagnostics.installLogger<MemoryLogger>();
+	EXPECT_EQ(lua.loadAndExecuteScript(Lua::File(LUACPP_TEST_DATA_DIR)), LuaError::Status::FileError);
+
+	ASSERT_EQ(errors.entries().size(), 1u);
+	EXPECT_EQ(errors.entries().front().category, LuaError::Category::Load);
+}
+
 // Exercises std::filesystem::path itself; skipped when LUACPP_FILE_TYPE
 // injects another path type (File.hpp).
 #ifndef LUACPP_FILE_TYPE
+TEST(FileLoadingTest, ShebangLineBeforeABinaryChunk) {
+	// As luaL_loadfile: no newline kept, the chunk must start with its signature.
+	std::string chunk;
+	{
+		State dumper(State::LibBase | State::LibString);
+		ASSERT_EQ(dumper.loadAndExecuteScript("b = string.dump(function() x = 42 end)"),
+		          LuaError::Status::Ok);
+		chunk = *dumper.variables.read<std::string>("b");
+	}
+	const Lua::File path = std::filesystem::temp_directory_path() / "luacpp_shebang_binary.luac";
+	{
+		std::ofstream out(path, std::ios::binary);
+		ASSERT_TRUE(out.is_open());
+		out << "#!/usr/bin/env lua\n" << chunk;
+	}
+
+	State lua;
+	auto& errors = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.loadAndExecuteScript(path);
+
+	std::error_code rmErr;
+	std::filesystem::remove(path, rmErr);
+
+	EXPECT_TRUE(errors.entries().empty()) << errors.entries().front().message;
+	EXPECT_EQ(lua.variables.read<int>("x"), 42);
+}
+
 TEST(FileLoadingTest, NonAsciiPath_LoadsAndExecutes) {
 	// Regression guard for the read-via-ifstream rewrite of Registry::loadFile.
 	// Prior to it, paths containing characters outside the system's active

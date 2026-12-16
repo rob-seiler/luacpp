@@ -4,9 +4,10 @@
 #include "Limits.hpp" // detail::chunkMode
 
 #include <cerrno>
+#include <cstddef>
 #include <cstring>
 #include <fstream>
-#include <sstream>
+#include <string>
 #include <system_error>
 #include <type_traits>
 
@@ -136,16 +137,51 @@ LuaError::Status Registry::loadFile(lua_State* state, const File& path) {
 		return LuaError::Status::FileError;
 	}
 
-	std::ostringstream buf;
-	buf << stream.rdbuf();
-	std::string contents = std::move(buf).str();
+	// A directory opens on POSIX and then fails to read (or, with some
+	// standard libraries, reads as empty): report it like luaL_loadfile
+	// ("cannot read") instead of loading an empty chunk. An injected File
+	// type (File.hpp) has no std::filesystem query: only the stream state.
+	std::error_code readError;
+#ifndef LUACPP_FILE_TYPE
+	std::error_code statusError;
+	if (std::filesystem::is_directory(path, statusError)) {
+		readError = std::make_error_code(std::errc::is_a_directory);
+	}
+#endif
+	std::string contents;
+	if (!readError) {
+		errno = 0;
+		char chunk[4096];
+		while (stream.read(chunk, sizeof chunk) || stream.gcount() > 0) {
+			contents.append(chunk, static_cast<std::size_t>(stream.gcount()));
+		}
+		if (stream.bad()) {
+			readError = std::error_code(errno != 0 ? errno : EIO, std::generic_category());
+		}
+	}
+	if (readError) {
+		const std::string reason = readError.message();
+		lua_pushfstring(state, "cannot read %s: %s", u8path.c_str(), reason.c_str());
+		return LuaError::Status::FileError;
+	}
 
-	// Strip a leading UTF-8 BOM if present. luaL_loadfile does this implicitly;
-	// without it, Lua's tokenizer would choke on the 0xEF byte. Notepad on
-	// Windows writes the BOM by default for UTF-8 files.
+	// What luaL_loadfile skips before the chunk (lauxlib.c, skipcomment):
+	// a UTF-8 BOM (Notepad writes one by default; the tokenizer would choke
+	// on 0xEF), then a first line starting with '#' (a Unix "#!" line). The
+	// comment's newline stays so line numbers keep matching the file, except
+	// before a binary chunk, which must start with its signature.
 	static constexpr char utf8Bom[3] = {'\xEF', '\xBB', '\xBF'};
 	if (contents.size() >= 3 && std::memcmp(contents.data(), utf8Bom, 3) == 0) {
 		contents.erase(0, 3);
+	}
+	if (!contents.empty() && contents.front() == '#') {
+		std::size_t end = contents.find('\n');
+		if (end == std::string::npos) {
+			contents = "\n";
+		} else {
+			if (end + 1 < contents.size() && contents[end + 1] == LUA_SIGNATURE[0]) ++end;
+			contents.erase(0, end);
+		}
 	}
 
 	return static_cast<LuaError::Status>(

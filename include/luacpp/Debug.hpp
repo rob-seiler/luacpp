@@ -2,19 +2,23 @@
 #define LUACPP_DEBUG_HPP
 
 #include "Generic.hpp"
+#include "detail/Config.hpp" // LUACPP_LUA_VERSION_NUM
 
+#include <cstddef>
 #include <vector>
 
 struct lua_State;
 
 namespace Lua {
 
-constexpr static const int srcSize = 60;
+constexpr static const int srcSize = 60; // LUA_IDSIZE
 
 // Layout-compatible view of Lua's `lua_Debug` — field types must match
 // Lua's exactly (unsigned char, unsigned short) because we reinterpret_cast
 // a lua_Debug& into a DebugInfo& inside the debug-hook trampoline. Do NOT
 // switch to uint8_t/uint16_t even where they're identical on this platform.
+// The layout differs between Lua 5.4 and 5.5; src/Debug.cpp checks every
+// field against lua.h.
 struct DebugInfo {
 	int event;
 	const char* name;
@@ -28,9 +32,16 @@ struct DebugInfo {
 	unsigned char nups;
 	unsigned char nparams;
 	char isvararg;
+#if LUACPP_LUA_VERSION_NUM >= 505
+	unsigned char extraargs; // Lua 5.5
+	char istailcall;
+	int ftransfer;
+	int ntransfer;
+#else
 	char istailcall;
 	unsigned short ftransfer;
 	unsigned short ntransfer;
+#endif
 	char short_src[srcSize];
 	// Ignore the private part
 };

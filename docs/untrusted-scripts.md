@@ -35,7 +35,23 @@ the error goes to the logger and handler (see
 The limits apply to protected execution: `loadAndExecuteScript`,
 `executeScript`, `executeFunction` and everything a script calls from
 there, including bound C++ functions that call back into Lua. The budget
-and the interrupt flag are reset at the start of each outermost call.
+and the interrupt flag are reset at the start of each outermost call. A
+call that was stopped reports the stop even if a script `pcall` caught the
+error and the call then returned normally.
+
+Turning a failed call's error object into the message runs its
+`__tostring` metamethod, if any, under the limits as well (with a fresh
+budget). If that is stopped or fails too, the message becomes
+`(error object is a table value)`.
+
+Limitation: Lua runs finalizers (`__gc` metamethods) with hooks disabled,
+so neither the budget nor `interrupt()` can stop a script finalizer that
+loops forever. Finalizers run during garbage collection inside a call, and
+at the latest when the state is closed (`~State`), outside any call. A
+script that can call `setmetatable` can install one; to rule this out,
+do not give untrusted scripts `setmetatable` (remove it from the globals
+after opening `LibBase`) — or accept that an endless finalizer hangs the
+thread that collects or closes the state.
 
 ### Instruction budget
 
@@ -61,6 +77,16 @@ Host-side API calls (`variables.write`, bindings, ...) are counted but
 never refused: Lua cannot report a failed allocation outside a protected
 call except by aborting the process. Usage can therefore exceed the limit
 while the host works on the state; the next script call is limited again.
+
+A `State` that wraps a coroutine of a VM luacpp does not own installs its
+counting allocator on the first `setMemoryLimit`. When the last wrapper of
+that VM goes away, the VM keeps running: on Lua 5.4 its own allocator is
+put back; on Lua 5.5 the counting allocator stays in place, without a
+limit, because long strings created meanwhile free their buffers through
+it. It goes away with the VM (`lua_close`). A warning function the host
+had set before a warning logger was installed cannot be restored (Lua has
+no `lua_getwarnf`): the VM gets Lua's default one back, which starts off
+(`warn("@on")`), and the host has to set its own again.
 
 ### Interrupt
 

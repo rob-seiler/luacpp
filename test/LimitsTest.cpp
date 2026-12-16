@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -41,6 +42,34 @@ TEST(LimitsTest, BudgetCannotBeEscapedWithPcall) {
 	EXPECT_EQ(lua.loadAndExecuteScript(R"(
 		while true do pcall(function() while true do end end) end
 	)"), Status::BudgetExceeded);
+}
+
+TEST(LimitsTest, StopCaughtByPcallInATailCallStillFails) {
+	// The script's pcall catches the abort and the tail call returns without
+	// another instruction: the call must still report the stop, and its
+	// results must not stay on the stack.
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.limits.setInstructionBudget(10000);
+	EXPECT_EQ(lua.loadAndExecuteScript("return pcall(function() while true do end end)"),
+	          Status::BudgetExceeded);
+	EXPECT_NE(lastMessage(log).find("instruction budget exceeded"), std::string::npos);
+	EXPECT_EQ(lua.getStackSize(), 0);
+	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok);
+}
+
+TEST(LimitsTest, ErrorObjectTostringRunsUnderTheBudget) {
+	// The message is made after the call returned; an endless __tostring
+	// must not hang the host.
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.limits.setInstructionBudget(10000);
+	EXPECT_EQ(lua.loadAndExecuteScript(
+		"error(setmetatable({}, {__tostring = function() while true do end end}))"),
+		Status::RuntimeError);
+	EXPECT_EQ(lastMessage(log), "(error object is a table value)");
+	EXPECT_EQ(lua.getStackSize(), 0);
+	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok);
 }
 
 TEST(LimitsTest, BudgetIsPerOutermostCall) {
@@ -85,6 +114,18 @@ TEST(LimitsTest, UserCountHookKeepsItsInterval) {
 	ASSERT_EQ(lua.loadAndExecuteScript("for i = 1, 10000 do end"), Status::Ok);
 	EXPECT_GT(counts, 50);
 	EXPECT_EQ(withBudget, counts);
+}
+
+TEST(LimitsTest, ThrowingDebugHookBecomesALuaError) {
+	// Not status -1 (Lua's catch-all for foreign exceptions): a Lua error
+	// carrying what(), with the stack left balanced.
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.diagnostics.registerDebugHook(
+		[](State&, const DebugInfo&) { throw std::runtime_error("hook failed"); }, MaskLine);
+	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("C++ exception: hook failed"), std::string::npos);
+	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
 // ---- interrupt --------------------------------------------------------------
