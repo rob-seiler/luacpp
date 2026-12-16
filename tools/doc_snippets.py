@@ -53,6 +53,7 @@ FRAGMENT_INCLUDES = """#include <luacpp/State.hpp>
 #include <luacpp/ArrayView.hpp>
 #include <luacpp/Synchronize.hpp>
 #include <luacpp/Registry.hpp>
+#include <luacpp/PoolAllocator.hpp>
 
 #include <cmath>
 #include <cstddef>
