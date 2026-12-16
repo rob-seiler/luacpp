@@ -146,5 +146,24 @@ TEST(ArithmeticIntegerOperandTest, OutOfRangeIntegerRaises) {
 	EXPECT_FALSE(readVar<bool>(lua, "ok"));
 }
 
+// float and double overloads side by side: still bound, the double one wins.
+struct MixedScaled {
+	double v = 0;
+	MixedScaled() = default;
+	explicit MixedScaled(double x) : v(x) {}
+	double get() const { return v; }
+	MixedScaled operator*(float k) const { return MixedScaled(-1.0 * k); }
+	MixedScaled operator*(double k) const { return MixedScaled(v * k); }
+};
+
+TEST(ArithmeticIntegerOperandTest, FloatAndDoubleOverloadsAreBound) {
+	State lua(State::LibBase);
+	Metatable<MixedScaled>::registerMetatable(lua);
+	lua.binding.constructor<MixedScaled, double>("MixedScaled");
+	lua.binding.method<MixedScaled, &MixedScaled::get>("get");
+	ASSERT_EQ(lua.loadAndExecuteScript("r = (MixedScaled(1.5) * 2):get()"), LuaError::Status::Ok);
+	EXPECT_EQ(readVar<double>(lua, "r"), 3.0);
+}
+
 } // namespace
 } // namespace Lua
