@@ -273,7 +273,7 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 		                 -DBUILD_DIR=${CMAKE_BINARY_DIR}
 		                 -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
 		                 -DWORK_DIR=${CMAKE_BINARY_DIR}/cmake_consumer
-		                 -DBUILD_TYPE=${CMAKE_BUILD_TYPE}
+		                 -DBUILD_TYPE=$<CONFIG>
 		                 -DCOVERAGE=${LUACPP_COVERAGE}
 		                 -P ${PROJECT_SOURCE_DIR}/test/cmake_consumer.cmake)
 	endif()
