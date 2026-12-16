@@ -18,6 +18,7 @@ FetchContent_MakeAvailable(ghc_filesystem)
 
 enable_testing()
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LUACPP_BUILD_TESTS ON CACHE BOOL "" FORCE) # off by default for a subproject
 add_subdirectory(../.. luacpp)
 
 target_compile_definitions(luacpp PUBLIC
