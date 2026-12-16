@@ -242,11 +242,11 @@ struct scalar_operand {
 	static constexpr bool ok = TLeft ? can_apply<T, P, Op>::value : can_apply<P, T, Op>::value;
 	static auto pick() {
 		if constexpr (std::is_floating_point_v<typename Op::Scalar>) {
-			if constexpr (ok<FloatProbe>) return typename Op::Scalar{};
+			// Several floating-point overloads (float and double) make
+			// FloatProbe ambiguous; Op::Scalar itself still selects one.
+			if constexpr (ok<FloatProbe> || (!ok<IntProbe> && ok<typename Op::Scalar>))
+				return typename Op::Scalar{};
 			else if constexpr (ok<IntProbe>) return std::int64_t{};
-			// Several floating-point overloads (float and double) make the
-			// probe ambiguous; Op::Scalar itself still selects one of them.
-			else if constexpr (ok<typename Op::Scalar>) return typename Op::Scalar{};
 		} else {
 			if constexpr (ok<typename Op::Scalar>) return typename Op::Scalar{};
 		}
