@@ -408,9 +408,43 @@ struct LockGuardBox {
 	void* object;
 	LockFn unlock;
 	bool locked;
+	// The root owner of a shared-owned object: the object cannot be destroyed
+	// (and its mutex with it) while the guard holds it.
+	std::shared_ptr<void> keepAlive;
 };
 
 char kLockGuardKey = 0; // registry: metatable of lock guards
+
+// The shared_ptr owning the object behind the userdata at @p index: its root
+// owner (user value 2) when that is a live owner box. Covers shared references
+// and references to members of shared objects; empty for anything else.
+std::shared_ptr<void> rootSharedOwner(lua_State* L, int index) {
+	std::shared_ptr<void> owner;
+	if (lua_getiuservalue(L, index, 2) == LUA_TUSERDATA && lua_getmetatable(L, -1)) {
+		lua_rawgetp(L, LUA_REGISTRYINDEX, &kOwnerBoxKey);
+		if (lua_rawequal(L, -1, -2)) owner = static_cast<OwnerBox*>(lua_touserdata(L, -3))->owner;
+		lua_pop(L, 2);
+	}
+	lua_pop(L, 1);
+	return owner;
+}
+
+// False once the guarded object was destroyed. Lua finalizes newest first: a
+// guard made in an older finalizer outlives the __gc that ran ~T (the class
+// __gc and ownerBoxGc remove the metatable, see referenceOwnerAlive), and its
+// unlock must not touch the object then.
+bool lockGuardTargetAlive(lua_State* L, int guard) {
+	const LockGuardBox* box = static_cast<const LockGuardBox*>(lua_touserdata(L, guard));
+	if (box->keepAlive) return true;
+	if (lua_getiuservalue(L, guard, 1) != LUA_TUSERDATA || !lua_getmetatable(L, -1)) {
+		lua_pop(L, 1);
+		return false;
+	}
+	lua_pop(L, 1); // the metatable
+	const bool alive = referenceOwnerAlive(L, -1);
+	lua_pop(L, 1); // the anchor
+	return alive;
+}
 
 // The guard at @p index; raises a Lua error for anything else (guard.unlock
 // can be called with any value from Lua).
@@ -430,8 +464,16 @@ int lockGuardRelease(lua_State* L) {
 	LockGuardBox* box = checkLockGuard(L, 1);
 	if (box->locked) {
 		box->locked = false;
-		box->unlock(box->object);
+		// A destroyed object is not unlocked: its mutex is gone with it.
+		if (lockGuardTargetAlive(L, 1)) box->unlock(box->object);
 	}
+	return 0;
+}
+
+int lockGuardGc(lua_State* L) {
+	lockGuardRelease(L);
+	// Only the real finalizer drops the owner (a script can call __gc too).
+	if (calledAsFinalizer(L)) checkLockGuard(L, 1)->keepAlive.reset();
 	return 0;
 }
 
@@ -446,7 +488,7 @@ void pushLockGuardMetatable(lua_State* L) {
 	lua_createtable(L, 0, 5);
 	lua_pushcfunction(L, lockGuardRelease);
 	lua_setfield(L, -2, "__close");
-	lua_pushcfunction(L, lockGuardRelease);
+	lua_pushcfunction(L, lockGuardGc);
 	lua_setfield(L, -2, "__gc");
 	lua_pushliteral(L, "luacpp.lockguard");
 	lua_setfield(L, -2, "__name");
@@ -465,13 +507,15 @@ void pushLockGuardMetatable(lua_State* L) {
 void pushLockGuard(lua_State* L, void* object, LockFn lock, LockFn unlock,
                    int anchorIndex) {
 	const int anchor = lua_absindex(L, anchorIndex);
+	// A C++ local until the box holds it: a raising allocation below unwinds it.
+	std::shared_ptr<void> owner = rootSharedOwner(L, anchor);
 	// Everything that can raise happens before locking, so a failure never
 	// leaves the mutex locked.
 	pushLockGuardMetatable(L);
-	auto* box = static_cast<LockGuardBox*>(lua_newuserdatauv(L, sizeof(LockGuardBox), 1));
-	*box = LockGuardBox{object, unlock, false};
+	void* mem = lua_newuserdatauv(L, sizeof(LockGuardBox), 1);
+	auto* box = new (mem) LockGuardBox{object, unlock, false, std::move(owner)};
 	lua_insert(L, -2);
-	lua_setmetatable(L, -2);
+	lua_setmetatable(L, -2); // no allocation: __gc now drops the owner
 	lua_pushvalue(L, anchor);
 	lua_setiuservalue(L, -2, 1);
 

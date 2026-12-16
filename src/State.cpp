@@ -5,13 +5,22 @@
 #include "LuaCompat.hpp"
 #include <detail/CallGuard.hpp>
 
+#include <algorithm> //std::max
 #include <cassert>
+#include <cstddef>
 #include <stdexcept> //std::logic_error
 #include <string>
 #include <limits>    //std::numeric_limits
 #include <utility>   //std::exchange
 
 namespace {
+// Lua's stack limit (ldo.c; luaconf.h may override it).
+#if defined(LUAI_MAXSTACK)
+constexpr std::size_t kMaxStackSlots = LUAI_MAXSTACK;
+#else
+constexpr std::size_t kMaxStackSlots = 1000000;
+#endif
+
 #if LUACPP_HAS_EXTERNAL_STRINGS
 // Detects whether s.data() points into the std::string object itself (Short
 // String Optimization). Portable across libstdc++, libc++ and MSVC. uintptr_t
@@ -429,6 +438,35 @@ bool State::loadFunction(const detail::CString& funcName) {
 	}
 	lua_pop(m_state, 1); // not a function — don't leak the pushed value
 	return false;
+}
+
+LuaError::Status State::prepareCall(const char* api, const detail::CString& name,
+                                    std::size_t numArgs, int numResults) {
+	// A host call only has the stack Lua left it (LUA_MINSTACK on a fresh VM)
+	// and the API does not check pushes: reserve the function slot, every
+	// argument and the fixed results up front, plus LUA_MINSTACK so pushing
+	// one composite argument keeps the headroom it had before. lua_checkstack,
+	// not luaL_checkstack: we are outside any protected frame.
+	// A request past LUAI_MAXSTACK is refused up front: a failing
+	// lua_checkstack leaves the stack at its error size until the next GC.
+	const std::size_t results = numResults > 0 ? static_cast<std::size_t>(numResults) : 0;
+	const std::size_t needed = std::max(numArgs, results) + 1 + LUA_MINSTACK;
+	if (numArgs > kMaxStackSlots || needed > kMaxStackSlots ||
+	    !lua_checkstack(m_state, static_cast<int>(needed))) {
+		reportError(LuaError{
+		    LuaError::Category::Runtime, LuaError::Status::StackOverflow,
+		    std::string(api) + ": '" + std::string(name.view()) + "': Lua stack cannot hold " +
+		    std::to_string(numArgs) + " arguments and " + std::to_string(results) + " results"});
+		return LuaError::Status::StackOverflow;
+	}
+	if (!loadFunction(name)) {
+		// loadFunction already popped the non-function value on failure.
+		reportError(LuaError{
+		    LuaError::Category::Runtime, LuaError::Status::FunctionNotFound,
+		    std::string(api) + ": '" + std::string(name.view()) + "' is not a function"});
+		return LuaError::Status::FunctionNotFound;
+	}
+	return LuaError::Status::Ok;
 }
 
 int State::callFunction(int numArgs, int numResults) {

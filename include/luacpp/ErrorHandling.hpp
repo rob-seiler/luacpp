@@ -121,6 +121,7 @@ struct LuaError {
 		InvalidKey          = -3,  // Registry: key Generic carries an unsupported type
 		Interrupted         = -4,  // state.limits.interrupt() stopped the call
 		BudgetExceeded      = -5,  // state.limits instruction budget used up
+		StackOverflow       = -6,  // executeFunction*: stack cannot hold the arguments / results
 	};
 
 	Category   category;

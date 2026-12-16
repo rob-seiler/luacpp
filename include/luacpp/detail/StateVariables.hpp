@@ -79,8 +79,13 @@ public:
 	[[nodiscard]] std::map<Generic, Generic> readTableGeneric(const char* tableName);
 
 	/// Read a global table as a Key→Value map (may throw TypeMismatchException).
+	/// Strings as std::string, as for read().
 	template <typename Key, typename Value>
 	[[nodiscard]] std::map<Key, Value> readTable(const char* tableName) {
+		static_assert(!detail::is_borrowed_string_v<Key> && !detail::is_borrowed_string_v<Value>,
+		              "luacpp: std::string_view / const char* cannot be read from a "
+		              "table — the Lua string may be freed once the table changes. "
+		              "Use std::string.");
 		std::map<Key, Value> result;
 		const Type t = Basics::pushGlobal(m_state, tableName);
 		DefaultStackGuard guard(m_state); // table.read can throw TypeMismatchException
@@ -94,6 +99,10 @@ public:
 	/// Read a global table, skipping entries whose key/value don't match Key/Value.
 	template <typename Key, typename Value>
 	[[nodiscard]] std::map<Key, Value> readTableIfMatching(const std::string& tableName) {
+		static_assert(!detail::is_borrowed_string_v<Key> && !detail::is_borrowed_string_v<Value>,
+		              "luacpp: std::string_view / const char* cannot be read from a "
+		              "table — the Lua string may be freed once the table changes. "
+		              "Use std::string.");
 		std::map<Key, Value> result;
 		const Type t = Basics::pushGlobal(m_state, tableName.c_str());
 		DefaultStackGuard guard(m_state);

@@ -101,6 +101,8 @@ Tables come in several flavors depending on how much you know about their conten
 
 The simplest case is a table where every value has the same type. `variables.readTable` throws `Lua::TypeMismatchException` on a type mismatch; `variables.readTableIfMatching` silently skips offending entries.
 
+Read strings as `std::string`, as keys and as values: every table read (also `Table::read`, `readIfMatching` and `readValue`) pops what it read before returning, so `std::string_view` / `const char*` would point into a Lua string nothing keeps alive. They are rejected at compile time.
+
 ```c++
 Lua::State state;
 try {

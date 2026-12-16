@@ -22,9 +22,17 @@ errors); `Category::Runtime` means a protected call failed. Positive
 `Status` values mirror Lua's own codes (`RuntimeError`, `SyntaxError`,
 `MemoryError`, `MsgHandlerError`, `FileError`); negative values are
 detections made by luacpp itself (`FunctionNotFound`,
-`RegistryKeyNotFound`, `InvalidKey`, and `Interrupted` / `BudgetExceeded`
-from [execution limits](untrusted-scripts.md)) — `isLuacppError()` tells
-the two apart. `describe(status)` returns a stable name for logging.
+`RegistryKeyNotFound`, `InvalidKey`, `StackOverflow`, and `Interrupted` /
+`BudgetExceeded` from [execution limits](untrusted-scripts.md)) —
+`isLuacppError()` tells the two apart. `describe(status)` returns a stable
+name for logging.
+
+`StackOverflow` means an `executeFunction*` call needs more Lua stack than
+the VM can provide for its arguments and results (the limit is
+`LUAI_MAXSTACK`, one million slots by default); nothing was called. If
+pushing an argument throws (e.g. a non-owning `shared_ptr`, a `Generic`
+table with a NaN key), the exception propagates and the stack is left as it
+was before the call.
 
 ## Logger and handler slots
 
