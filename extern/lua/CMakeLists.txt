@@ -1,7 +1,9 @@
 # Specify the minimum version for CMake
 cmake_minimum_required(VERSION 3.10)
 
-project(lua)
+# Not plain "lua": the name would clash with a consumer's own `lua` target
+# when luacpp is used via add_subdirectory / FetchContent.
+project(luacpp_lua)
 set(CMAKE_CXX_STANDARD 17)
 
 # When the embedder enables C-module loading on Windows we need lua as a
@@ -10,6 +12,7 @@ set(CMAKE_CXX_STANDARD 17)
 # resolve lua_* against the host executable's exported symbols.
 if(LUACPP_ENABLE_CMODULE_LOADING AND WIN32)
 	add_library(${PROJECT_NAME} SHARED)
+	set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME lua) # lua.dll
 	target_compile_definitions(${PROJECT_NAME}
 		PRIVATE   LUA_BUILD_AS_DLL  # inside lua.dll: LUA_API -> dllexport
 		INTERFACE LUA_BUILD_AS_DLL  # consumers:     LUA_API -> dllimport
@@ -17,6 +20,7 @@ if(LUACPP_ENABLE_CMODULE_LOADING AND WIN32)
 else()
 	add_library(${PROJECT_NAME} STATIC)
 endif()
+add_library(luacpp::lua ALIAS ${PROJECT_NAME})
 
 # The Lua sources are unpacked into the build tree, never into the source
 # tree: a read-only checkout and several build directories side by side keep
@@ -82,8 +86,21 @@ file(COPY ${HEADER_FILES} DESTINATION "${LUA_INCLUDE_DIR}/lua")
 target_include_directories(
 	${PROJECT_NAME}
 	INTERFACE
-	${LUA_INCLUDE_DIR}
+	$<BUILD_INTERFACE:${LUA_INCLUDE_DIR}>
+	$<INSTALL_INTERFACE:include>
 )
+
+if(LUACPP_INSTALL)
+	include(GNUInstallDirs)
+	install(TARGETS ${PROJECT_NAME}
+		EXPORT luacppTargets
+		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+	)
+	# <lua/lua.hpp>: the headers land in include/lua of the prefix.
+	install(DIRECTORY "${LUA_INCLUDE_DIR}/lua" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+endif()
 
 if(UNIX AND NOT APPLE)
 	target_compile_definitions(

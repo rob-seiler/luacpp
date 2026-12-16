@@ -56,6 +56,9 @@ bool testInteger(lua_State* state, int index, IntegerRange range, std::int64_t& 
 double checkNumber(lua_State* state, int index, double limit);
 bool testNumber(lua_State* state, int index, double limit, double& out) noexcept;
 
+/// A Lua boolean: no truthiness (0, "" and nil are not booleans).
+bool checkBoolean(lua_State* state, int index);
+
 /// A Lua string (numbers are not converted). @p len receives its length.
 const char* checkString(lua_State* state, int index, std::size_t* len);
 

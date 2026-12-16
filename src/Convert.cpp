@@ -78,6 +78,14 @@ bool testNumber(lua_State* L, int index, double limit, double& out) noexcept {
 	return true;
 }
 
+bool checkBoolean(lua_State* L, int index) {
+	if (lua_type(L, index) != LUA_TBOOLEAN) {
+		if (index > 0) luaL_typeerror(L, index, "boolean");
+		luaL_error(L, "boolean expected, got %s", luaL_typename(L, index));
+	}
+	return lua_toboolean(L, index) != 0;
+}
+
 const char* checkString(lua_State* L, int index, std::size_t* len) {
 	if (lua_type(L, index) != LUA_TSTRING) {
 		if (index > 0) luaL_typeerror(L, index, "string");

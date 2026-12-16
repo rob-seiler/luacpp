@@ -14,6 +14,8 @@
 #include <type_traits>
 #include <utility>
 #include <string>
+#include <string_view>
+#include <stdexcept>
 #include "detail/OperatorTraits.hpp"
 
 namespace Lua {
@@ -27,10 +29,12 @@ namespace detail {
  * @param index Stack index of the value to check
  * @return Pointer to the validated userdata of type T
  *
- * @note This function uses luaL_checkudata internally, which:
- *       - Validates the value is userdata with matching metatable
+ * @note This function does a keyed lookup of T's type (not a name-based
+ *       luaL_checkudata), then accepts registered derived types via the
+ *       inheritance cast (Bind::base):
+ *       - Validates the value is userdata of T or of a type derived from T
  *       - On success: returns a valid pointer (NEVER nullptr)
- *       - On failure: throws a Lua error via longjmp (NEVER returns)
+ *       - On failure: raises a Lua error via longjmp (NEVER returns)
  *
  * @note Therefore, nullptr checks after calling this function are unnecessary.
  *       If the function returns, the pointer is guaranteed to be valid.
@@ -173,6 +177,31 @@ Scalar readScalarOperand(lua_State* lvm, int index) {
 	}
 }
 
+// Integer operand handed to an arithmetic operator that takes only an
+// integral parameter (the int64_t read of a Lua number). The narrowing to the
+// operator's own parameter type happens here, explicitly and range-checked,
+// so no implicit int64_t -> int conversion (MSVC C4244) occurs in apply().
+struct IntegerOperand {
+	std::int64_t value;
+	template <typename U, typename = std::enable_if_t<std::is_integral_v<U>>>
+	operator U() const {
+		const auto r = static_cast<U>(value);
+		bool ok = static_cast<std::int64_t>(r) == value;
+		if constexpr (std::is_unsigned_v<U>) ok = ok && value >= 0;
+		if (!ok)
+			throw std::range_error("number has no integer representation in operator parameter type");
+		return r;
+	}
+};
+
+template <typename Op, typename Scalar>
+auto wrapScalarOperand(Scalar v) {
+	if constexpr (std::is_floating_point_v<typename Op::Scalar> && std::is_integral_v<Scalar>)
+		return IntegerOperand{v};
+	else
+		return v;
+}
+
 template <typename A, typename B, typename Op, typename = void>
 struct can_apply : std::false_type { };
 
@@ -191,12 +220,46 @@ struct can_apply<A, B, Op,
 		|| (!std::is_convertible_v<B, A> && !std::is_convertible_v<A, B>)
 	  > { };
 
+// Probes converting only to a floating-point / integral type (never across the
+// two): `can_apply` with a probe tells whether the operator takes that kind of
+// scalar parameter directly, not through a double -> int conversion.
+struct FloatProbe {
+	template <typename U, typename = std::enable_if_t<std::is_floating_point_v<U>>>
+	operator U() const;
+};
+struct IntProbe {
+	template <typename U, typename = std::enable_if_t<std::is_integral_v<U>>>
+	operator U() const;
+};
+
+// C++ type the Lua number operand is read as: Op::Scalar when the operator
+// takes that kind of parameter; for arithmetic ops on an operator taking only
+// an integral type, int64_t (checked read: 2.5 raises instead of truncating).
+// void if the operator takes no scalar.
+template <typename T, typename Op, bool TLeft>
+struct scalar_operand {
+	template <typename P>
+	static constexpr bool ok = TLeft ? can_apply<T, P, Op>::value : can_apply<P, T, Op>::value;
+	static auto pick() {
+		if constexpr (std::is_floating_point_v<typename Op::Scalar>) {
+			if constexpr (ok<FloatProbe>) return typename Op::Scalar{};
+			else if constexpr (ok<IntProbe>) return std::int64_t{};
+		} else {
+			if constexpr (ok<typename Op::Scalar>) return typename Op::Scalar{};
+		}
+	}
+	using type = decltype(pick());
+};
+
+template <typename T, typename Op, bool TLeft>
+inline constexpr bool has_scalar_operand_v =
+	!std::is_void_v<typename scalar_operand<T, Op, TLeft>::type>;
+
 template <typename T, typename Op>
 void registerBinaryOp(Table& mt) {
-	using Scalar = typename Op::Scalar;
-	if constexpr (can_apply<T, T, Op>::value
-	           || can_apply<T, Scalar, Op>::value
-	           || can_apply<Scalar, T, Op>::value) {
+	static constexpr bool hasRhs = has_scalar_operand_v<T, Op, true>;
+	static constexpr bool hasLhs = has_scalar_operand_v<T, Op, false>;
+	if constexpr (can_apply<T, T, Op>::value || hasRhs || hasLhs) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			return detail::callCatching(lvm, [lvm]() -> int {
 				detail::CallState L(lvm);
@@ -211,21 +274,23 @@ void registerBinaryOp(Table& mt) {
 						return 1;
 					}
 				}
-				if constexpr (can_apply<T, Scalar, Op>::value) {
+				if constexpr (hasRhs) {
 					if (t1 == Type::UserData && t2 == Type::Number) {
+						using Scalar = typename scalar_operand<T, Op, true>::type;
 						T* a = checkUserData<T>(lvm, 1);
 						Scalar b = readScalarOperand<Scalar>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*a);
-						pushResult(L, Op::apply(*a, b));
+						pushResult(L, Op::apply(*a, wrapScalarOperand<Op>(b)));
 						return 1;
 					}
 				}
-				if constexpr (can_apply<Scalar, T, Op>::value) {
+				if constexpr (hasLhs) {
 					if (t1 == Type::Number && t2 == Type::UserData) {
+						using Scalar = typename scalar_operand<T, Op, false>::type;
 						Scalar a = readScalarOperand<Scalar>(lvm, 1);
 						T* b = checkUserData<T>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*b);
-						pushResult(L, Op::apply(a, *b));
+						pushResult(L, Op::apply(wrapScalarOperand<Op>(a), *b));
 						return 1;
 					}
 				}
@@ -401,6 +466,17 @@ void registerOperators(Table& mt) {
 
 template <typename T>
 void registerDefaultMetatable(State& state) {
+	// Types in anonymous namespaces of different translation units get the
+	// same default name; a shared metatable would mix up their userdata and
+	// destructors. (Other same-name/different-key cases are the same type in
+	// host and plugin binaries and are fine.)
+	if (std::string_view(Metatable<T>::metatableName()).find("anonymous") != std::string_view::npos &&
+	    !claimMetatableName(state.getState(), Metatable<T>::metatableName(), typeKey<T>())) {
+		throw std::logic_error(
+			std::string("luacpp: metatable name '") + Metatable<T>::metatableName() +
+			"' is already registered for a different type (types in anonymous namespaces "
+			"share a name). Specialize Lua::Metatable<T> with an explicit metatableName().");
+	}
 	state.createMetaTable(Metatable<T>::metatableName(), [](Table& mt) {
 		registerOperators<T>(mt);
 		registerGC<T>(mt);
@@ -419,7 +495,9 @@ void registerDefaultMetatable(State& state) {
  * (e.g. "luacpp.myns::Grid"), identical across MSVC/GCC/Clang for named,
  * non-template types — so hosts and plugins built with different compilers
  * agree on the registry key. Template instantiations and anonymous-namespace
- * types are deterministic per compiler only. See docs/class-binding.md.
+ * types are deterministic per compiler only; registering two different
+ * anonymous-namespace types under the same name in one lua_State throws
+ * std::logic_error (give them a Metatable<T> specialization with a name). See docs/class-binding.md.
  */
 template <typename T>
 struct Metatable {

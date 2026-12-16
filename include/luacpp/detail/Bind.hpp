@@ -55,21 +55,6 @@ public:
 	static void sharedConstructor(State& state, const char* name);
 
 	/**
-	 * @brief Bind an enum: creates the global table @p name with one integer
-	 *        field per value, and (with EnumCheck::Values, the default) makes
-	 *        E parameters/properties accept only these values.
-	 *
-	 * Enums travel as Lua integers. Reading a name that does not exist
-	 * (`Color.Rde`) raises, as does adding one. Calling the table maps a value
-	 * back to its name (`Color(4)` -> "Blue", nil if unknown). Use
-	 * EnumCheck::None for bit flags, whose combinations are not listed.
-	 *
-	 * @code
-	 * Bind::enumeration<Color>(lua, "Color", {{"Red", Color::Red}, {"Green", Color::Green}});
-	 * // Lua: paint(Color.Red)
-	 * @endcode
-	 */
-	/**
 	 * @brief Add a method @p name returning a lock guard for T's mutex
 	 *        (Lua::Synchronize<T>), for multi-step access from Lua:
 	 *
@@ -88,6 +73,21 @@ public:
 	template <typename T>
 	static void lockGuard(State& state, const char* name);
 
+	/**
+	 * @brief Bind an enum: creates the global table @p name with one integer
+	 *        field per value, and (with EnumCheck::Values, the default) makes
+	 *        E parameters/properties accept only these values.
+	 *
+	 * Enums travel as Lua integers. Reading a name that does not exist
+	 * (`Color.Rde`) raises, as does adding one. Calling the table maps a value
+	 * back to its name (`Color(4)` -> "Blue", nil if unknown). Use
+	 * EnumCheck::None for bit flags, whose combinations are not listed.
+	 *
+	 * @code
+	 * Bind::enumeration<Color>(lua, "Color", {{"Red", Color::Red}, {"Green", Color::Green}});
+	 * // Lua: paint(Color.Red)
+	 * @endcode
+	 */
 	template <typename E>
 	static void enumeration(State& state, const char* name,
 	                        std::initializer_list<std::pair<const char*, E>> values,

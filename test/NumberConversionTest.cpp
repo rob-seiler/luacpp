@@ -31,6 +31,7 @@ int asUint8(std::uint8_t v) { return v; }
 std::uint64_t asUint64(std::uint64_t v) { return v; }
 double asFloat(float v) { return v; }
 double asDouble(double v) { return v; }
+bool negate(bool v) { return !v; }
 std::size_t textLength(const std::string& s) { return s.size(); }
 std::uint64_t uint64Max() { return std::numeric_limits<std::uint64_t>::max(); }
 
@@ -62,6 +63,7 @@ protected:
 		lua.binding.staticFunction<&asUint64>("F", "uint64");
 		lua.binding.staticFunction<&asFloat>("F", "float");
 		lua.binding.staticFunction<&asDouble>("F", "double");
+		lua.binding.staticFunction<&negate>("F", "negate");
 		lua.binding.staticFunction<&textLength>("F", "len");
 		lua.binding.staticFunction<&uint64Max>("F", "uint64Max");
 	}
@@ -113,6 +115,22 @@ TEST_F(NumberConversionTest, StringParameters) {
 	fails("F.len({})", "string expected, got table");
 	fails("F.len(42)", "string expected, got number");
 	fails("F.len()", "string expected, got no value");
+}
+
+TEST_F(NumberConversionTest, BooleanParametersAreStrict) {
+	// Like numbers and strings: no Lua truthiness (0 and '' are not booleans).
+	run("assert(F.negate(true) == false and F.negate(false) == true)");
+	fails("F.negate(0)", "boolean expected, got number");
+	fails("F.negate('')", "boolean expected, got string");
+	fails("F.negate(nil)", "boolean expected, got nil");
+	fails("F.negate()", "boolean expected, got no value");
+}
+
+TEST_F(NumberConversionTest, BooleanGetAndTryGetAgree) {
+	run("t = 0; f = false; n = nil");
+	EXPECT_EQ(lua.variables.read<bool>("t"), std::nullopt);
+	EXPECT_EQ(lua.variables.read<bool>("f"), std::optional<bool>(false));
+	EXPECT_EQ(lua.variables.read<bool>("n"), std::nullopt);
 }
 
 TEST_F(NumberConversionTest, PropertySetters) {

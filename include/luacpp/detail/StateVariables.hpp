@@ -15,6 +15,7 @@
 #include <string_view>
 
 #include "CString.hpp"
+#include "TypeTraits.hpp"
 
 struct lua_State;
 
@@ -47,9 +48,17 @@ public:
 	 *
 	 * Does NOT invoke the configured error handler — "this global isn't there /
 	 * isn't a T" is a query result, not a Lua-side error.
+	 *
+	 * Read strings as std::string: the value is popped before this returns, so
+	 * a std::string_view / const char* would dangle as soon as the global is
+	 * reassigned or collected. Those types are rejected at compile time.
 	 */
 	template <typename T>
 	[[nodiscard]] std::optional<T> read(const char* name) {
+		static_assert(!detail::is_borrowed_string_v<T>,
+		              "luacpp: std::string_view / const char* cannot be read from a "
+		              "global — the Lua string may be freed once the global changes. "
+		              "Use std::string.");
 		Basics::pushGlobal(m_state, name);
 		// tryGet never raises a Lua error (uses testUserData for class pointers),
 		// so the plain popStack below always runs — no stack-cleanup hazard even
