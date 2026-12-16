@@ -22,6 +22,25 @@ namespace detail {
 
 using DebugHook = std::function<void(State&, const DebugInfo&)>;
 
+struct StateContext;
+
+// The memory-limit allocator wrapper's ud (src/Limits.cpp, limitedAlloc).
+// Separate from StateContext because Lua 5.5 records the allocator in force
+// inside long strings built by luaL_Buffer and frees them through it later:
+// a borrowed VM can outlive its context, so on release the tracker is
+// detached (ctx = nullptr, pass-through) and deletes itself on the VM's last
+// free, at lua_close.
+struct MemoryTracker {
+	void* (*baseAlloc)(void*, void*, std::size_t, std::size_t) = nullptr;
+	void*         baseAllocData = nullptr;
+	std::size_t   used = 0;       // bytes allocated through the wrapper
+	std::size_t   limit = 0;      // 0 = unlimited
+	StateContext* ctx = nullptr;  // nullptr once detached
+	// False once a free exceeded the count: then 0 no longer proves the VM
+	// is gone, and a detached tracker is leaked rather than freed early.
+	bool          exact = true;
+};
+
 // Per-VM shared state for all State wrappers around the same lua_State.
 // Lifetime is driven by an intrusive refCount; `closing` guards re-entry
 // from __gc finalizers that briefly construct and drop transient wrappers
@@ -45,11 +64,9 @@ struct StateContext {
 	std::atomic<bool> hookDirty{false};          // an abort switched to a per-instruction hook
 	std::uint8_t      abortReason = 0;           // detail::AbortReason
 	int               protectedDepth = 0;        // nesting of State::callFunction
-	// Memory limit: an allocator wrapper installed on first setMemoryLimit.
-	void* (*baseAlloc)(void*, void*, std::size_t, std::size_t) = nullptr;
-	void*             baseAllocData = nullptr;
-	std::size_t       memoryUsed = 0;            // tracked once the wrapper is in
-	std::size_t       memoryLimit = 0;           // 0 = unlimited
+	// Memory limit: an allocator wrapper, installed at construction (owned
+	// VMs) or on first setMemoryLimit (borrowed ones); nullptr before.
+	MemoryTracker*    memory = nullptr;
 
 	// StatePolicy (fixed at construction).
 	bool              binaryChunks = true;

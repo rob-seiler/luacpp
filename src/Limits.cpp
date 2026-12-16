@@ -1,10 +1,13 @@
 #include "Limits.hpp"
 
 #include <State.hpp>
+#include <detail/CallGuard.hpp> // raiseCppException
 #include <lua/lua.hpp>
 
 #include <algorithm>
+#include <exception>
 #include <numeric>
+#include <string>
 
 namespace Lua {
 namespace detail {
@@ -69,6 +72,28 @@ void abortEveryInstruction(StateContext* ctx, lua_State* L) {
 	}
 }
 
+// Runs the user's debug hook; false (with @p what) if it threw. A C++
+// exception must not cross Lua: its catch (...) would make it status -1 and
+// leak the error object. Lua's own errors (a lua_longjmp*, caught as void*)
+// pass through untouched.
+bool callDebugHook(const DebugHook& hook, State& state, const lua_Debug* ar, std::string& what) {
+	try {
+		hook(state, reinterpret_cast<const DebugInfo&>(*ar));
+		return true;
+	} catch (void*) {
+		throw;
+	} catch (const std::exception& e) {
+		try {
+			what = e.what();
+		} catch (...) {
+			what.clear();
+		}
+	} catch (...) {
+		what = "unknown exception";
+	}
+	return false;
+}
+
 } // namespace
 
 void masterHook(lua_State* L, lua_Debug* ar) {
@@ -110,8 +135,15 @@ void masterHook(lua_State* L, lua_Debug* ar) {
 		callUser = ctx->debugHook && (ctx->debugMask & hookEventMask(ar->event));
 	}
 	if (callUser) {
-		State state(ctx, L); // borrowed view (friend access)
-		ctx->debugHook(state, reinterpret_cast<const DebugInfo&>(*ar));
+		std::string what;
+		{
+			State state(ctx, L); // borrowed view (friend access)
+			if (callDebugHook(ctx->debugHook, state, ar, what)) return;
+		}
+		// A thrown exception becomes a Lua error, raised outside the catch
+		// (it is itself a C++ exception), or is dropped outside a protected
+		// call, where raising would end in the panic handler.
+		if (protectedCall) raiseCppException(L, what.c_str());
 	}
 }
 
@@ -141,29 +173,51 @@ void applyHook(StateContext* ctx, lua_State* thread) noexcept {
 }
 
 void* limitedAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize) {
-	auto* ctx = static_cast<StateContext*>(ud);
+	auto* mem = static_cast<MemoryTracker*>(ud);
 	const std::size_t old = ptr != nullptr ? osize : 0; // osize is a type tag for new blocks
 	// Only growth inside a protected call may fail: Lua requires shrinking to
 	// succeed, and an unprotected allocation failure aborts the process.
-	if (nsize > old && ctx->memoryLimit != 0 && ctx->protectedDepth > 0 &&
-	    ctx->memoryUsed + (nsize - old) > ctx->memoryLimit) {
+	if (nsize > old && mem->limit != 0 && mem->ctx != nullptr && mem->ctx->protectedDepth > 0 &&
+	    mem->used + (nsize - old) > mem->limit) {
 		return nullptr;
 	}
-	void* result = ctx->baseAlloc(ctx->baseAllocData, ptr, osize, nsize);
+	void* result = mem->baseAlloc(mem->baseAllocData, ptr, osize, nsize);
 	if (nsize == 0 || result != nullptr) {
-		ctx->memoryUsed = ctx->memoryUsed >= old ? ctx->memoryUsed - old : 0;
-		ctx->memoryUsed += nsize;
+		if (mem->used >= old) {
+			mem->used -= old;
+		} else {
+			mem->used = 0;
+			mem->exact = false;
+		}
+		mem->used += nsize;
+		// Detached: an exact count reaches 0 only with the VM's last block,
+		// which lua_close frees after every object, the strings holding this
+		// ud included. Nothing refers to the tracker any more.
+		if (mem->ctx == nullptr && mem->exact && mem->used == 0 && nsize == 0) delete mem;
 	}
 	return result;
 }
 
-void trackMemory(StateContext* ctx) noexcept {
-	if (ctx->baseAlloc != nullptr) return;
+void trackMemory(StateContext* ctx) {
+	if (ctx->memory != nullptr) return;
 	lua_State* L = ctx->state;
-	ctx->baseAlloc = lua_getallocf(L, &ctx->baseAllocData);
-	ctx->memoryUsed = static_cast<std::size_t>(lua_gc(L, LUA_GCCOUNT)) * 1024 +
-	                  static_cast<std::size_t>(lua_gc(L, LUA_GCCOUNTB));
-	lua_setallocf(L, &limitedAlloc, ctx);
+	void* ud = nullptr;
+	const lua_Alloc current = lua_getallocf(L, &ud);
+	if (current == &limitedAlloc && static_cast<MemoryTracker*>(ud)->ctx == nullptr) {
+		// A tracker an earlier context of this VM detached: adopt it (its
+		// count is exact) instead of stacking a second wrapper on it.
+		ctx->memory = static_cast<MemoryTracker*>(ud);
+		ctx->memory->ctx = ctx;
+		return;
+	}
+	auto* mem = new MemoryTracker;
+	mem->baseAlloc = current;
+	mem->baseAllocData = ud;
+	mem->used = static_cast<std::size_t>(lua_gc(L, LUA_GCCOUNT)) * 1024 +
+	            static_cast<std::size_t>(lua_gc(L, LUA_GCCOUNTB));
+	mem->ctx = ctx;
+	ctx->memory = mem;
+	lua_setallocf(L, &limitedAlloc, mem);
 }
 
 void applyBasePolicy(lua_State* L, const StateContext* ctx) {

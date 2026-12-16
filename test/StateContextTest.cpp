@@ -53,6 +53,58 @@ TEST(StateContextTest, ConstructorOutOfMemory_ThrowsBadAllocAndClosesVM) {
 	EXPECT_THROW({ State lua(raw); }, std::bad_alloc);
 }
 
+struct LiveBytesAllocator {
+	std::size_t live = 0;
+
+	static void* alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
+		auto* self = static_cast<LiveBytesAllocator*>(ud);
+		if (ptr != nullptr) self->live -= osize;
+		if (nsize == 0) {
+			std::free(ptr);
+			return nullptr;
+		}
+		void* result = std::realloc(ptr, nsize);
+		if (result != nullptr) self->live += nsize;
+		else if (ptr != nullptr) self->live += osize;
+		return result;
+	}
+};
+
+TEST(StateContextTest, BorrowedVmMemoryLimitOutlivesTheWrapper) {
+	// Lua 5.5 builds long strings (string.rep, luaL_Buffer) in a buffer from
+	// the allocator in force and frees it later through that same allocator:
+	// the memory-limit wrapper's data must outlive the context of a borrowed
+	// VM, and go away with the VM (ASan/LSan check both).
+	LiveBytesAllocator counter;
+	lua_State* L = newRawState(&LiveBytesAllocator::alloc, &counter);
+	ASSERT_NE(L, nullptr);
+	luaL_openlibs(L);
+	lua_State* co = lua_newthread(L); // anchored on L's stack
+	{
+		State wrapper(co);
+		wrapper.limits.setMemoryLimit(wrapper.limits.memoryUsed() + (16 << 20));
+		ASSERT_EQ(wrapper.loadAndExecuteScript(
+			"s1 = string.rep('x', 100000) s2 = string.rep('y', 100000)"), LuaError::Status::Ok);
+	}
+	// s1 is collected while the VM runs on, s2 when it is closed.
+	lua_pushnil(L);
+	lua_setglobal(L, "s1");
+	lua_gc(L, LUA_GCCOLLECT);
+	EXPECT_EQ(luaL_dostring(L, "s3 = string.rep('z', 100000) .. #s2"), LUA_OK);
+
+	// A later wrapper of the same VM limits it again.
+	{
+		State wrapper(co);
+		wrapper.limits.setMemoryLimit(wrapper.limits.memoryUsed() + 64 * 1024);
+		EXPECT_GT(wrapper.limits.memoryUsed(), 200000u);
+		EXPECT_EQ(wrapper.loadAndExecuteScript("s4 = string.rep('w', 1000000)"),
+		          LuaError::Status::MemoryError);
+		EXPECT_EQ(wrapper.loadAndExecuteScript("s4 = string.rep('w', 1000)"), LuaError::Status::Ok);
+	}
+	lua_close(L);
+	EXPECT_EQ(counter.live, 0u);
+}
+
 TEST(StateContextTest, SeparateVMsOnSeparateThreads) {
 	static constexpr int kThreads         = 8;
 	static constexpr int kStatesPerThread = 20;

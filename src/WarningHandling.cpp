@@ -50,7 +50,17 @@ void WarningState::handleWarning(const char* msg, int tocont) {
 
 void warningTrampoline(void* ud, const char* msg, int tocont) {
 	if (!ud || !msg) return;
-	static_cast<WarningState*>(ud)->handleWarning(msg, tocont);
+	auto* state = static_cast<WarningState*>(ud);
+	// A warning never raises (Lua calls this from warn() and from the GC),
+	// and a C++ exception crossing Lua would become status -1: a throwing
+	// logger or a failed append drops the warning. handleWarning is plain
+	// C++, so catch (...) cannot swallow a Lua error here.
+	try {
+		state->handleWarning(msg, tocont);
+	} catch (...) {
+		state->buffer.clear();
+		state->inProgress = false;
+	}
 }
 
 } // namespace detail

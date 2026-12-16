@@ -56,7 +56,14 @@ int tracebackHandler(lua_State* L) {
 	luaL_traceback(L, L, nullptr, 1); // level 1: the function that raised
 	size_t len = 0;
 	const char* tb = lua_tolstring(L, -1, &len);
-	if (tb != nullptr) ctx->pendingTraceback.assign(tb, len);
+	// A C++ exception must not cross Lua (it would become status -1 and
+	// leak the error object): without memory for the copy, drop the trace.
+	// Plain C++ in the try, so no Lua error can be caught here.
+	try {
+		if (tb != nullptr) ctx->pendingTraceback.assign(tb, len);
+	} catch (...) {
+		ctx->pendingTraceback.clear();
+	}
 	lua_pop(L, 1);
 	return 1; // the original error object (stack slot 1)
 }
@@ -83,10 +90,10 @@ State::State(Library libraries, Allocator allocator, void* allocatorData, const 
 void State::initOwned(Library libraries, const Policy& policy) {
 	m_context->binaryChunks = policy.binaryChunks;
 	m_context->restrictedBaseLibrary = policy.restrictedBaseLibrary;
-	detail::trackMemory(m_context); // memoryUsed / setMemoryLimit
 	// Manual release on body-throw: ~State doesn't run when a ctor body
 	// throws and m_context has no RAII handle.
 	try {
+		detail::trackMemory(m_context); // memoryUsed / setMemoryLimit
 		openLibrary(libraries);
 	} catch (...) {
 		detail::StateRegistry::release(m_context);
@@ -128,13 +135,19 @@ LuaError State::popErrorFromStack(LuaError::Category category, LuaError::Status 
 	} else {
 		// luaL_tolstring honors __tostring, so custom error objects surface a
 		// useful message; it runs script code that may raise, and the call
-		// has already returned: stringify under a pcall of its own.
+		// has already returned: stringify under a pcall of its own, with the
+		// limits enforced (an endless __tostring would hang the host).
 		lua_pushcfunction(m_state, [](lua_State* L) -> int {
 			luaL_tolstring(L, 1, nullptr);
 			return 1;
 		});
 		lua_pushvalue(m_state, -2);
-		if (lua_pcall(m_state, 1, 1, 0) == LUA_OK && lua_type(m_state, -1) == LUA_TSTRING) {
+		int rc = LUA_OK;
+		{
+			detail::ProtectedCall call(m_context, m_state);
+			rc = call.finish(lua_pcall(m_state, 1, 1, 0));
+		}
+		if (rc == LUA_OK && lua_type(m_state, -1) == LUA_TSTRING) {
 			size_t len = 0;
 			const char* s = lua_tolstring(m_state, -1, &len);
 			text.assign(s, len);
@@ -432,6 +445,9 @@ bool State::loadFunction(const detail::CString& funcName) {
 }
 
 int State::callFunction(int numArgs, int numResults) {
+	const int below = lua_gettop(m_state) - numArgs - 1; // under the function
+	int rc = LUA_OK;
+	int status = LUA_OK;
 	// Budget, interrupt and memory limit apply while this is open; it also
 	// maps a call they stopped to Interrupted / BudgetExceeded.
 	// lua_checkstack, not luaL_checkstack: the luaL variant raises, and we
@@ -439,20 +455,32 @@ int State::callFunction(int numArgs, int numResults) {
 	// instead of risking a panic over the handler's extra slots.
 	if (!m_context->tracebackEnabled || !lua_checkstack(m_state, 2)) {
 		detail::ProtectedCall call(m_context, m_state);
-		return call.finish(lua_pcall(m_state, numArgs, numResults, 0));
+		rc = lua_pcall(m_state, numArgs, numResults, 0);
+		status = call.finish(rc);
+	} else {
+		m_context->pendingTraceback.clear(); // never carry a stale trace forward
+		const int base = below + 1; // the function's slot
+		// The handler closure allocates before the pcall protects anything: create
+		// it before ProtectedCall, whose memory limit may refuse growth (the host
+		// may have pushed usage past it) and would then raise unprotected.
+		lua_pushlightuserdata(m_state, m_context);
+		lua_pushcclosure(m_state, tracebackHandler, 1);
+		lua_insert(m_state, base);
+		detail::ProtectedCall call(m_context, m_state);
+		rc = lua_pcall(m_state, numArgs, numResults, base);
+		lua_remove(m_state, base); // results shift down; an error object stays on top
+		status = call.finish(rc);
 	}
-	m_context->pendingTraceback.clear(); // never carry a stale trace forward
-	const int base = lua_gettop(m_state) - numArgs; // the function's slot
-	// The handler closure allocates before the pcall protects anything: create
-	// it before ProtectedCall, whose memory limit may refuse growth (the host
-	// may have pushed usage past it) and would then raise unprotected.
-	lua_pushlightuserdata(m_state, m_context);
-	lua_pushcclosure(m_state, tracebackHandler, 1);
-	lua_insert(m_state, base);
-	detail::ProtectedCall call(m_context, m_state);
-	const int rc = lua_pcall(m_state, numArgs, numResults, base);
-	lua_remove(m_state, base); // results shift down; an error object stays on top
-	return call.finish(rc);
+	if (rc == LUA_OK && status != LUA_OK) {
+		// Stopped, but a script pcall caught the abort and the call returned:
+		// the caller expects one error object in place of the results. Outside
+		// any protected call now, so the memory limit does not refuse this.
+		lua_settop(m_state, below);
+		lua_pushstring(m_state, status == static_cast<int>(LuaError::Status::Interrupted)
+		                            ? "script interrupted"
+		                            : "instruction budget exceeded");
+	}
+	return status;
 }
 
 

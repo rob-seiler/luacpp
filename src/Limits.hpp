@@ -25,14 +25,15 @@ void masterHook(lua_State* L, lua_Debug* ar);
 // with the mask/count the user hook and the budget need, or removes it.
 void applyHook(StateContext* ctx, lua_State* thread = nullptr) noexcept;
 
-// lua_Alloc wrapper counting ctx->memoryUsed and enforcing ctx->memoryLimit;
-// ud is the StateContext.
+// lua_Alloc wrapper counting MemoryTracker::used and enforcing its limit;
+// ud is the MemoryTracker.
 void* limitedAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize);
 
 // Installs limitedAlloc around the VM's allocator (once). Owned States do
 // this at construction: Lua's own count (lua_gc) misses external strings,
-// which Lua 5.5 uses for long strings built by luaL_Buffer.
-void trackMemory(StateContext* ctx) noexcept;
+// which Lua 5.5 uses for long strings built by luaL_Buffer. Throws
+// bad_alloc (the tracker is a heap block).
+void trackMemory(StateContext* ctx);
 
 // True (and cleared) if an abort changed the VM hook. The plain
 // load first keeps the common case free of a locked instruction.
@@ -40,9 +41,10 @@ inline bool takeHookDirty(StateContext* ctx) noexcept {
 	return ctx->hookDirty.load(std::memory_order_relaxed) && ctx->hookDirty.exchange(false);
 }
 
-// Brackets one State::callFunction pcall: the outermost call resets the
-// budget and interrupt flag; finish() maps an aborted call to the
-// Interrupted / BudgetExceeded status. Inline: it is on every host->Lua call.
+// Brackets one host-side pcall (State::callFunction, the error object's
+// __tostring): the outermost call resets the budget and interrupt flag;
+// finish() maps an aborted call to the Interrupted / BudgetExceeded status.
+// Inline: it is on every host->Lua call.
 class ProtectedCall {
 public:
 	ProtectedCall(StateContext* ctx, lua_State* thread) noexcept : m_ctx(ctx), m_thread(thread) {
@@ -62,14 +64,19 @@ public:
 		if (!m_finished) finish(0);
 	}
 
+	// The outermost call maps an abort even when rc is 0: a script pcall can
+	// catch it and return without running another instruction (`return
+	// pcall(f)`). Then the results are still on the stack and the caller
+	// must replace them with an error object (State::callFunction does).
 	int finish(int rc) noexcept {
 		m_finished = true;
-		if (rc != 0 && m_ctx->abortReason != AbortNone) {
+		const bool outermost = --m_ctx->protectedDepth == 0;
+		if (m_ctx->abortReason != AbortNone && (rc != 0 || outermost)) {
 			rc = static_cast<int>(m_ctx->abortReason == AbortInterrupted
 			                          ? LuaError::Status::Interrupted
 			                          : LuaError::Status::BudgetExceeded);
 		}
-		if (--m_ctx->protectedDepth == 0) {
+		if (outermost) {
 			m_ctx->abortReason = AbortNone;
 			m_ctx->interruptRequested.store(false, std::memory_order_relaxed);
 			// An abort switched to a per-instruction hook: restore

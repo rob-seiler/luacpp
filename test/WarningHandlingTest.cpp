@@ -10,6 +10,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace Lua {
 namespace {
@@ -286,6 +287,20 @@ TEST(WarningLoggerTest, debugHookWrapperDoesNotClobberOwnersWarningLogger) {
 	ASSERT_EQ(warnings.entries().size(), 1u)
 	    << "owner's warning sink must survive the borrowed hook wrappers";
 	EXPECT_EQ(warnings.entries().front(), "still routed after hooks");
+}
+
+TEST(WarningLoggerTest, throwingLoggerDropsTheWarning) {
+	// A warning never raises: the exception must not cross Lua (it would
+	// fail the call with status -1), and the next warning arrives whole.
+	State lua(State::LibBase);
+	std::vector<std::string> received;
+	lua.diagnostics.installWarningLogger<CallbackWarningLogger>([&](const std::string& m) {
+		received.push_back(m);
+		if (m == "x") throw std::runtime_error("sink down");
+	});
+	EXPECT_EQ(lua.loadAndExecuteScript("warn('x') warn('y', 'z') ok = true"), LuaError::Status::Ok);
+	EXPECT_EQ(received, (std::vector<std::string>{"x", "yz"}));
+	EXPECT_EQ(lua.variables.read<bool>("ok"), true);
 }
 
 } // namespace

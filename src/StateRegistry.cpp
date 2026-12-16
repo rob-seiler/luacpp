@@ -47,14 +47,13 @@ int panicHandler(lua_State* L) {
 
 void warnOn(void* ud, const char* message, int tocont);
 void warnCont(void* ud, const char* message, int tocont);
+void warnOff(void* ud, const char* message, int tocont);
 
 // "@on"/"@off" control messages; true if @p message was one.
 bool warnControl(lua_State* L, const char* message, int tocont) {
 	if (tocont || *message != '@') return false;
 	if (std::strcmp(message + 1, "off") == 0) {
-		lua_setwarnf(L, [](void* ud, const char* m, int c) {
-			warnControl(static_cast<lua_State*>(ud), m, c);
-		}, L);
+		lua_setwarnf(L, warnOff, L);
 	} else if (std::strcmp(message + 1, "on") == 0) {
 		lua_setwarnf(L, warnOn, L);
 	}
@@ -77,6 +76,16 @@ void warnOn(void* ud, const char* message, int tocont) {
 	if (warnControl(static_cast<lua_State*>(ud), message, tocont)) return;
 	std::fputs("Lua warning: ", stderr);
 	warnCont(ud, message, tocont);
+}
+
+void warnOff(void* ud, const char* message, int tocont) {
+	warnControl(static_cast<lua_State*>(ud), message, tocont);
+}
+
+// luaL_newstate's initial warn function: warnings off until "@on".
+// @p L must be the main thread (it is the warn function's ud).
+void setDefaultWarnf(lua_State* L) {
+	lua_setwarnf(L, warnOff, L);
 }
 } // namespace
 
@@ -149,9 +158,24 @@ void StateRegistry::release(StateContext* ctx) noexcept {
 		// Borrowed VM (first wrapped through a coroutine): leave it running and
 		// undo what refers to the context. None of these calls allocates.
 		lua_State* L = ctx->state;
-		if (ctx->warning.logger) lua_setwarnf(L, nullptr, nullptr);
+		// The VM's previous warn function cannot be restored (there is no
+		// lua_getwarnf): fall back to luaL_newstate's default, off until
+		// warn("@on"), rather than leaving none.
+		if (ctx->warning.logger) setDefaultWarnf(L);
 		if (lua_gethook(L) == &masterHook) lua_sethook(L, nullptr, 0, 0);
-		if (ctx->baseAlloc != nullptr) lua_setallocf(L, ctx->baseAlloc, ctx->baseAllocData);
+		if (MemoryTracker* mem = ctx->memory) {
+#if LUACPP_HAS_EXTERNAL_STRINGS
+			// Long strings built by luaL_Buffer keep limitedAlloc and the
+			// tracker as their allocator and free through it whenever they are
+			// collected: the wrapper stays, unlimited, and the tracker frees
+			// itself with the VM's last block (limitedAlloc).
+			mem->ctx = nullptr;
+			mem->limit = 0;
+#else
+			lua_setallocf(L, mem->baseAlloc, mem->baseAllocData);
+			delete mem;
+#endif
+		}
 		lua_pushnil(L);
 		lua_rawsetp(L, LUA_REGISTRYINDEX, &kContextKey); // existing key: no allocation
 		delete ctx;
@@ -163,6 +187,7 @@ void StateRegistry::release(StateContext* ctx) noexcept {
 	lua_sethook (ctx->state, nullptr, 0, 0);
 
 	lua_close(ctx->state);
+	delete ctx->memory; // after lua_close: its last frees go through it
 	delete ctx;
 }
 
