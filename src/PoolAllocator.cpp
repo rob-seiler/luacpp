@@ -8,8 +8,6 @@
 
 #ifdef _WIN32
 #include <malloc.h> // _aligned_malloc
-#else
-#include <stdlib.h> // posix_memalign
 #endif
 
 namespace Lua {
@@ -31,7 +29,7 @@ void* alignedAlloc(std::size_t alignment, std::size_t size) noexcept {
 	return _aligned_malloc(size, alignment);
 #else
 	void* block = nullptr;
-	return posix_memalign(&block, alignment, size) == 0 ? block : nullptr;
+	return posix_memalign(&block, alignment, size) == 0 ? block : nullptr; // <cstdlib>
 #endif
 }
 
@@ -66,13 +64,14 @@ void* PoolAllocator::allocate(void* ud, void* ptr, std::size_t osize, std::size_
 	}
 	const auto sizeClass = [](std::size_t size) { return (size - 1) / kGranule; };
 	if (ptr != nullptr) {
-		if (old > kMaxBlock && nsize > kMaxBlock) return std::realloc(ptr, nsize);
+		if (old > kMaxBlock && nsize > kMaxBlock) return std::realloc(ptr, nsize); // NOLINT(cppcoreguidelines-no-malloc): the allocator itself
 		if (old <= kMaxBlock && nsize <= kMaxBlock && sizeClass(old) == sizeClass(nsize)) return ptr;
 	}
 	// A block's home follows from the size Lua reports, so a block that
 	// crosses kMaxBlock or changes class moves. Failing here is fine even
 	// when shrinking: Lua handles a NULL from any resize.
-	void* block = nsize <= kMaxBlock ? self->takeSmall(sizeClass(nsize)) : std::malloc(nsize);
+	void* block = nsize <= kMaxBlock ? self->takeSmall(sizeClass(nsize))
+	                                     : std::malloc(nsize); // NOLINT(cppcoreguidelines-no-malloc)
 	if (block == nullptr) return nullptr;
 	if (ptr != nullptr) {
 		std::memcpy(block, ptr, std::min(old, nsize));
@@ -96,10 +95,13 @@ void* PoolAllocator::takeSmall(std::size_t sizeClass) noexcept {
 
 void PoolAllocator::release(void* block, std::size_t size) noexcept {
 	if (size > kMaxBlock) {
-		std::free(block);
+		std::free(block); // NOLINT(cppcoreguidelines-no-malloc)
 		return;
 	}
-	const std::size_t sizeClass = (size - 1) / kGranule;
+	pushFree(block, (size - 1) / kGranule);
+}
+
+void PoolAllocator::pushFree(void* block, std::size_t sizeClass) noexcept {
 	*static_cast<void**>(block) = m_free[sizeClass];
 	m_free[sizeClass] = block;
 }
@@ -108,7 +110,8 @@ bool PoolAllocator::addRegion(std::size_t bytes) noexcept {
 	const std::size_t header = roundUp(sizeof(Region), kGranule);
 	if (bytes > std::numeric_limits<std::size_t>::max() - 2 * kRegionSize) return false;
 	const std::size_t total = roundUp(bytes + header, kRegionSize);
-	auto* base = static_cast<char*>(alignedAlloc(kRegionSize, total));
+	constexpr std::size_t alignment = kRegionSize;
+	auto* base = static_cast<char*>(alignedAlloc(alignment, total));
 	if (base == nullptr) return false;
 	retireTail();
 	m_regions = new (base) Region{m_regions};
@@ -123,7 +126,7 @@ bool PoolAllocator::addRegion(std::size_t bytes) noexcept {
 void PoolAllocator::retireTail() noexcept {
 	while (m_left >= kGranule) {
 		const std::size_t size = std::min(m_left, kMaxBlock) / kGranule * kGranule;
-		release(m_cursor, size);
+		pushFree(m_cursor, size / kGranule - 1);
 		m_cursor += size;
 		m_left -= size;
 	}

@@ -31,7 +31,7 @@ public:
 	/// Blocks up to this size come from the pools, larger ones from malloc.
 	static constexpr std::size_t kMaxBlock = 256;
 	/// Regions are reserved in multiples of this size.
-	static constexpr std::size_t kRegionSize = 64 * 1024;
+	static constexpr std::size_t kRegionSize = std::size_t{64} * 1024;
 
 	/**
 	 * @brief Create a pool, reserving at least @p preallocate bytes up front
@@ -60,6 +60,7 @@ private:
 
 	void* takeSmall(std::size_t sizeClass) noexcept;
 	void release(void* block, std::size_t size) noexcept;
+	void pushFree(void* block, std::size_t sizeClass) noexcept;
 	bool addRegion(std::size_t bytes) noexcept;
 	void retireTail() noexcept;
 
