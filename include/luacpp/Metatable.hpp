@@ -263,11 +263,11 @@ struct OpaqueProbe {};
 template <typename Op, typename T, bool TLeft, typename Scalar>
 auto wrapScalarOperand(Scalar v) {
 	using Probe = scalar_operand<T, Op, TLeft>;
-	if constexpr (!std::is_integral_v<Scalar>) {
-		return v;
-	} else if constexpr (std::is_floating_point_v<typename Op::Scalar>) {
-		return IntegerOperand{v}; // only picked when the operator takes an integral type
-	} else if constexpr (Probe::template ok<IntProbe> && !Probe::template ok<OpaqueProbe>) {
+	// A float Op::Scalar reads an integer only for an operator taking an
+	// integral type (scalar_operand); an integral one needs the probes.
+	if constexpr (std::is_integral_v<Scalar> &&
+	              (std::is_floating_point_v<typename Op::Scalar> ||
+	               (Probe::template ok<IntProbe> && !Probe::template ok<OpaqueProbe>))) {
 		return IntegerOperand{v};
 	} else {
 		return v;
