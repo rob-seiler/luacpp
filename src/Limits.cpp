@@ -80,7 +80,7 @@ bool callDebugHook(const DebugHook& hook, State& state, const lua_Debug* ar, std
 	try {
 		hook(state, reinterpret_cast<const DebugInfo&>(*ar));
 		return true;
-	} catch (void*) {
+	} catch (void*) { // NOLINT(misc-throw-by-value-catch-by-reference,cert-err09-cpp,cert-err61-cpp): Lua's lua_longjmp*
 		throw;
 	} catch (const std::exception& e) {
 		try {
