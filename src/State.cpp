@@ -374,7 +374,7 @@ LuaError::Status State::loadAndExecuteScript(const char* code) {
 	// failures and runtime failures land in distinct LuaError categories.
 	const auto loadRc = reportStatus(LuaError::Category::Load, Registry::loadString(m_state, code));
 	if (loadRc != LuaError::Status::Ok) return loadRc;
-	return reportStatus(LuaError::Category::Runtime, callFunction(0, LUA_MULTRET));
+	return finishCall(callFunction(0, LUA_MULTRET));
 }
 
 LuaError::Status State::loadAndExecuteScript(const File& path) {
@@ -385,7 +385,7 @@ LuaError::Status State::loadAndExecuteScript(const File& path) {
 	// entire point of the file-loading overload.
 	const auto loadRc = reportStatus(LuaError::Category::Load, Registry::loadFile(m_state, path));
 	if (loadRc != LuaError::Status::Ok) return loadRc;
-	return reportStatus(LuaError::Category::Runtime, callFunction(0, LUA_MULTRET));
+	return finishCall(callFunction(0, LUA_MULTRET));
 }
 
 Type State::getType(int index) const {
@@ -446,7 +446,13 @@ int State::dispatchMethod(lua_State* state) {
 }
 
 bool State::loadFunction(const detail::CString& funcName) {
-	if (Basics::pushGlobal(m_state, funcName.get()) == Type::Function) {
+	// Basics::pushGlobal inlined (raw lookup, no __index on _G): this runs on
+	// every host call. lua_replace, not lua_remove: a copy, not a rotate.
+	lua_rawgeti(m_state, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+	lua_pushstring(m_state, funcName.get());
+	const int type = lua_rawget(m_state, -2);
+	lua_replace(m_state, -2);
+	if (type == LUA_TFUNCTION) {
 		return true; // function left on the stack for the caller to invoke
 	}
 	lua_pop(m_state, 1); // not a function — don't leak the pushed value
@@ -483,7 +489,13 @@ LuaError::Status State::prepareCall(const char* api, const detail::CString& name
 }
 
 int State::callFunction(int numArgs, int numResults) {
-	const int below = lua_gettop(m_state) - numArgs - 1; // under the function
+	// The slot under the function. Read up front only when the traceback
+	// handler needs it or the result count is open (LUA_MULTRET); with a
+	// fixed count it is derived after the call, on the rare abort path.
+	const bool fixedResults = numResults != LUA_MULTRET;
+	const int below = (!fixedResults || m_context->tracebackEnabled)
+	                      ? lua_gettop(m_state) - numArgs - 1
+	                      : 0;
 	int rc = LUA_OK;
 	int status = LUA_OK;
 	// Budget, interrupt and memory limit apply while this is open; it also
@@ -513,7 +525,7 @@ int State::callFunction(int numArgs, int numResults) {
 		// Stopped, but a script pcall caught the abort and the call returned:
 		// the caller expects one error object in place of the results. Outside
 		// any protected call now, so the memory limit does not refuse this.
-		lua_settop(m_state, below);
+		lua_settop(m_state, fixedResults ? lua_gettop(m_state) - numResults : below);
 		lua_pushstring(m_state, status == static_cast<int>(LuaError::Status::Interrupted)
 		                            ? "script interrupted"
 		                            : "instruction budget exceeded");

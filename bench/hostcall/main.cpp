@@ -5,6 +5,8 @@
 
 #include <luacpp/State.hpp>
 
+#include <lua/lua.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -36,6 +38,18 @@ int main() {
 	    LuaError::Status::Ok) {
 		return 1;
 	}
+	// Floor: the bare C API calls a host call cannot avoid.
+	lua_State* L = lua.getState();
+	runCase("raw lua_getglobal+pcall noop()", [&](int) {
+		lua_getglobal(L, "noop");
+		lua_pcall(L, 0, 0, 0);
+	});
+	runCase("raw lua_getglobal+pcall add(i, 1)", [&](int i) {
+		lua_getglobal(L, "add");
+		lua_pushinteger(L, i);
+		lua_pushinteger(L, 1);
+		lua_pcall(L, 2, 0, 0);
+	});
 	runCase("executeFunction noop()", [&](int) { lua.executeFunction("noop"); });
 	runCase("executeFunction add(i, 1)", [&](int i) { lua.executeFunction("add", i, 1); });
 	runCase("executeFunctionReturning<int>", [&](int i) {

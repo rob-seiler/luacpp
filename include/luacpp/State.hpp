@@ -309,7 +309,7 @@ public:
 			        : "executeScript: registry key is missing or not a function"});
 			return status;
 		}
-		return reportStatus(LuaError::Category::Runtime, callFunction(0, 0));
+		return finishCall(callFunction(0, 0));
 	}
 
 	/**
@@ -340,28 +340,34 @@ public:
 	LuaError::Status executeFunction(const detail::CString& name, Args... args) {
 		const auto rc = prepareCall("executeFunction", name, sizeof...(args), NumRet);
 		if (rc != LuaError::Status::Ok) return rc;
-		{
+		if constexpr ((detail::is_nothrow_push_v<Args> && ...)) {
+			(pushToStack(args), ...);
+		} else {
 			// A throwing push (e.g. a non-owning shared_ptr) must not leave the
 			// function and the earlier arguments behind.
 			StackGuard pushGuard(m_state);
 			(pushToStack(args), ...);
 			pushGuard.release();
 		}
-		return reportStatus(LuaError::Category::Runtime, callFunction(sizeof...(args), NumRet));
+		return finishCall(callFunction(sizeof...(args), NumRet));
 	}
 
 	template <int NumRet = 0, typename T>
 	LuaError::Status executeFunctionWithArgsArray(const detail::CString& name, const T* args, size_t numArgs) {
 		const auto rc = prepareCall("executeFunctionWithArgsArray", name, numArgs, NumRet);
 		if (rc != LuaError::Status::Ok) return rc;
-		{
+		if constexpr (detail::is_nothrow_push_v<T>) {
+			for (size_t i = 0; i < numArgs; ++i) {
+				pushToStack<T>(args[i]);
+			}
+		} else {
 			StackGuard pushGuard(m_state); // see executeFunction
 			for (size_t i = 0; i < numArgs; ++i) {
 				pushToStack<T>(args[i]);
 			}
 			pushGuard.release();
 		}
-		return reportStatus(LuaError::Category::Runtime, callFunction(static_cast<int>(numArgs), NumRet));
+		return finishCall(callFunction(static_cast<int>(numArgs), NumRet));
 	}
 
 	/**
@@ -684,6 +690,14 @@ private:
 	// so callers that already hold a Status don't round-trip through int.
 	LuaError::Status reportStatus(LuaError::Category category, int rawStatus);
 	LuaError::Status reportStatus(LuaError::Category category, LuaError::Status status);
+
+	// reportStatus for the status of callFunction, with the Ok path inline:
+	// a host call that succeeds does not leave the header.
+	LuaError::Status finishCall(int rawStatus) {
+		const auto status = static_cast<LuaError::Status>(rawStatus);
+		if (status == LuaError::Status::Ok) return status;
+		return reportStatus(LuaError::Category::Runtime, status);
+	}
 
 	// Throws std::logic_error if this State does not own its lua_State.
 	// `api` is the method name embedded in the message; each call site

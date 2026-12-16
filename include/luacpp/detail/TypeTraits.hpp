@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -128,6 +129,16 @@ struct contains_tuple<std::pair<A, B>>
 // std::optional<tuple> would push 1 value when empty but N when engaged.
 template <typename T>
 struct contains_tuple<std::optional<T>> : std::bool_constant<is_tuple_like_v<T>> {};
+
+// Plain values whose push is a single Lua API call and cannot throw a C++
+// exception (a Lua memory error is not one: it unwinds through Lua). The host
+// call paths skip their StackGuard for these. Pointers are not listed: a
+// bound class pointer pushes through Metatable and may throw.
+template <typename T>
+inline constexpr bool is_nothrow_push_v =
+	std::is_arithmetic_v<T> || std::is_enum_v<T> ||
+	std::is_same_v<T, const char*> || std::is_same_v<T, std::string_view> ||
+	std::is_same_v<T, std::string>;
 
 } // namespace detail
 } // namespace Lua
