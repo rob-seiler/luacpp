@@ -163,7 +163,7 @@ jobs:
   build_gcc8:
     name: GCC 8 + Lua::File hook (best effort)
     runs-on: ubuntu-latest
-    container: gcc:8
+    container: public.ecr.aws/docker/library/gcc:8 # official image via AWS mirror: Docker Hub rate-limits shared runner IPs
     continue-on-error: true
     steps:
     - name: Checkout repository
