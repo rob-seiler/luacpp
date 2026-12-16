@@ -161,6 +161,25 @@ contract; its user data must stay valid until the state is closed. The
 memory limit works on top of it. A state with a custom allocator gets the
 same panic handler and default warning output as one from `luaL_newstate`.
 
+### Pool allocator
+
+`Lua::PoolAllocator` (`<luacpp/PoolAllocator.hpp>`) is a ready-made
+allocator for this constructor. Blocks up to 256 bytes (tables, closures,
+short strings) come from free lists per 16-byte size class, carved from
+64 KiB regions; larger blocks go to `malloc`. On allocation-heavy scripts it
+is 2-3x faster than the C runtime's allocator on Windows (`bench/alloc`).
+
+```c++
+Lua::PoolAllocator pool(1 << 20); // optional: reserve 1 MiB up front
+Lua::State lua(Lua::State::LibBase, &Lua::PoolAllocator::allocate, &pool);
+```
+
+- The pool must outlive the state; use one pool per VM.
+- Freed blocks are reused, but the regions go back to the system only when
+  the pool is destroyed: a script that once needed much memory keeps it
+  reserved. `reservedBytes()` reports the size of the regions.
+- The memory limit counts what Lua allocates, not what the pool reserves.
+
 ## Running untrusted scripts
 
 A reasonable starting point:

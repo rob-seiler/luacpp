@@ -19,6 +19,7 @@ module;
 #include <luacpp/File.hpp>
 #include <luacpp/Generic.hpp>
 #include <luacpp/Metatable.hpp>
+#include <luacpp/PoolAllocator.hpp>
 #include <luacpp/Registry.hpp>
 #include <luacpp/Stack.hpp>
 #include <luacpp/StackGuard.hpp>
@@ -45,6 +46,7 @@ using ::Lua::Binding;
 using ::Lua::Diagnostics;
 using ::Lua::Limits;
 using ::Lua::StatePolicy;
+using ::Lua::PoolAllocator;
 
 // Value / type machinery
 using ::Lua::Generic;
