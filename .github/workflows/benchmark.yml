@@ -1,0 +1,90 @@
+# Manual A/B benchmark (#89): builds the same sources in several
+# configurations on one runner and compares bench/ results there. Hosted
+# runners vary between runs, so only the ratios within one job are
+# meaningful, and only for differences above ~5-10 %.
+name: Benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds per benchmark (best value counts)
+        default: '5'
+  # Also when the benchmark tooling itself changes, to keep it working.
+  pull_request:
+    branches: [ "master" ]
+    paths:
+      - .github/workflows/benchmark.yml
+      - tools/bench_compare.py
+
+env:
+  BENCHES: hostcall dispatch script alloc
+  COMMON: >-
+    -DLUACPP_BUILD_BENCHMARKS=ON -DLUACPP_BUILD_TESTS=OFF
+    -DBUILD_EXAMPLES=OFF -DLUACPP_INSTALL=OFF
+
+jobs:
+  linux:
+    name: Linux (gcc / clang, with and without LTO)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Build
+      shell: bash
+      run: |
+        build() { # name cc cxx lto
+          cmake -B "build-$1" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$2" \
+            -DCMAKE_CXX_COMPILER="$3" -DLUACPP_ENABLE_LTO="$4" $COMMON
+          cmake --build "build-$1" -j 4 --target $(printf 'luacpp_bench_%s ' $BENCHES)
+        }
+        build gcc gcc g++ OFF
+        build gcc-lto gcc g++ ON
+        build clang clang clang++ OFF
+        build clang-lto clang clang++ ON
+
+    - name: Run
+      shell: bash
+      run: |
+        python3 tools/bench_compare.py --rounds "${{ inputs.rounds || '3' }}" --bench $BENCHES \
+          --config gcc=build-gcc --config gcc-lto=build-gcc-lto \
+          --config clang=build-clang --config clang-lto=build-clang-lto \
+          | tee results.md >> "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: benchmarks-linux
+        path: results.md
+
+  windows:
+    name: Windows (MSVC with and without LTO, clang-cl)
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Build
+      shell: bash
+      run: |
+        build() { # name extra-cmake-args...
+          name=$1; shift
+          cmake -B "build-$name" "$@" $COMMON
+          cmake --build "build-$name" --config Release -j 4 --target $(printf 'luacpp_bench_%s ' $BENCHES)
+        }
+        build msvc -DLUACPP_ENABLE_LTO=OFF
+        build msvc-lto -DLUACPP_ENABLE_LTO=ON
+        # clang-cl dispatches the interpreter through a jump table, which
+        # MSVC cannot (#92); optional, the comparison runs without it
+        build clang-cl -T ClangCL -DLUACPP_ENABLE_LTO=OFF \
+          || echo "::warning::clang-cl build failed, compared without it"
+
+    - name: Run
+      shell: bash
+      run: |
+        python tools/bench_compare.py --rounds "${{ inputs.rounds || '3' }}" --bench $BENCHES \
+          --config msvc=build-msvc --config msvc-lto=build-msvc-lto --config clang-cl=build-clang-cl \
+          | tee results.md >> "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: benchmarks-windows
+        path: results.md
