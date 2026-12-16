@@ -1,5 +1,16 @@
 cmake_minimum_required(VERSION 3.10)
 
+# Top-level detection (PROJECT_IS_TOP_LEVEL needs CMake 3.21). Tests, examples
+# and install rules default to ON only when luacpp is the top-level project,
+# so a consumer using add_subdirectory / FetchContent gets just the library.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	set(LUACPP_IS_TOP_LEVEL ON)
+else()
+	set(LUACPP_IS_TOP_LEVEL OFF)
+endif()
+option(LUACPP_BUILD_TESTS "Build luacpp's own tests (needs the googletest submodule)" ${LUACPP_IS_TOP_LEVEL})
+option(LUACPP_INSTALL "Generate install rules and the CMake package config" ${LUACPP_IS_TOP_LEVEL})
+
 # Off by default: favors the embedded/single-binary deployment model — no
 # shared libraries to ship, one artifact to distribute. Turn on when scripts
 # need to load C modules at runtime via require().
@@ -109,15 +120,17 @@ target_sources(${PROJECT_NAME} PRIVATE ${SRC_FILES})
 target_include_directories(
 	${PROJECT_NAME}
 	PRIVATE
-	${PROJECT_SOURCE_DIR}/include/luacpp
+	$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/luacpp>
 	INTERFACE
-	${PROJECT_SOURCE_DIR}/include
+	$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+	$<INSTALL_INTERFACE:include>
 )
+add_library(luacpp::luacpp ALIAS ${PROJECT_NAME})
 
 target_link_libraries(
 	${PROJECT_NAME}
 	PUBLIC
-	lua
+	luacpp_lua
 )
 
 # The headers do not include lua.h: they learn the Lua version from here.
@@ -145,7 +158,7 @@ else()
 endif()
 luacpp_strict_warnings(${PROJECT_NAME})
 
-if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
+if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 	set(BUILD_GMOCK OFF)
 	set(INSTALL_GTEST OFF)
 	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
@@ -247,9 +260,31 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 	# extern/lua/CMakeLists.txt.
 	if(EXISTS ${PROJECT_SOURCE_DIR}/test/c_linkage_check.c)
 		add_executable(${PROJECT_NAME}_c_linkage_check test/c_linkage_check.c)
-		target_link_libraries(${PROJECT_NAME}_c_linkage_check PRIVATE lua)
+		target_link_libraries(${PROJECT_NAME}_c_linkage_check PRIVATE luacpp_lua)
 		add_test(NAME LuaCApi.LinkageAndRoundtrip
 		         COMMAND ${PROJECT_NAME}_c_linkage_check)
+	endif()
+
+	# Installed-package and subproject consumption (own `lua` target, no
+	# tests/examples built, find_package(luacpp) against an install).
+	if(LUACPP_INSTALL AND NOT CMAKE_CROSSCOMPILING)
+		# The consumer uses this build's compilers and linker flags: the
+		# installed libs may carry sanitizer or coverage instrumentation.
+		# Visual Studio generators pick the compiler themselves.
+		set(consumer_compilers "")
+		if(NOT CMAKE_GENERATOR MATCHES "Visual Studio")
+			set(consumer_compilers -DC_COMPILER=${CMAKE_C_COMPILER}
+			                       -DCXX_COMPILER=${CMAKE_CXX_COMPILER})
+		endif()
+		add_test(NAME Cmake.Consumer
+		         COMMAND ${CMAKE_COMMAND}
+		                 -DBUILD_DIR=${CMAKE_BINARY_DIR}
+		                 -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+		                 -DWORK_DIR=${CMAKE_BINARY_DIR}/cmake_consumer
+		                 -DBUILD_TYPE=$<CONFIG>
+		                 ${consumer_compilers}
+		                 "-DLINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
+		                 -P ${PROJECT_SOURCE_DIR}/test/cmake_consumer.cmake)
 	endif()
 
 	# Build the bundled UUID plugin used as the require()-based smoke
@@ -267,7 +302,7 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 		)
 		add_dependencies(${PROJECT_NAME}_test uuid_module)
 	endif()
-else()
+elseif(LUACPP_BUILD_TESTS)
 	message("No test project configured")
 endif()
 
@@ -333,7 +368,7 @@ if(LUACPP_BUILD_BENCHMARKS)
 	endforeach()
 endif()
 
-option(BUILD_EXAMPLES "Build examples" ON)
+option(BUILD_EXAMPLES "Build examples" ${LUACPP_IS_TOP_LEVEL})
 if(BUILD_EXAMPLES)
 	SET (EXAMPLEDIR ${CMAKE_CURRENT_SOURCE_DIR}/examples)
 
@@ -359,4 +394,37 @@ if(BUILD_EXAMPLES)
 			endif()
 		endif()
 	endforeach()
+endif()
+
+if(LUACPP_INSTALL)
+	include(GNUInstallDirs)
+	include(CMakePackageConfigHelpers)
+
+	# The Lua target (extern/lua) joins the same export set: luacpp's link
+	# interface refers to it.
+	install(TARGETS ${PROJECT_NAME}
+		EXPORT luacppTargets
+		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+	)
+	install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/luacpp
+		DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+	install(EXPORT luacppTargets
+		NAMESPACE luacpp::
+		DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/luacpp)
+
+	file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/luacppConfig.cmake
+"include(\"\${CMAKE_CURRENT_LIST_DIR}/luacppTargets.cmake\")
+")
+	# Lua 5.5 and 5.4 builds are not interchangeable; no SameMajorVersion
+	# statement about them, the version is luacpp's own.
+	write_basic_package_version_file(
+		${CMAKE_CURRENT_BINARY_DIR}/luacppConfigVersion.cmake
+		VERSION 0.4.1
+		COMPATIBILITY AnyNewerVersion)
+	install(FILES
+		${CMAKE_CURRENT_BINARY_DIR}/luacppConfig.cmake
+		${CMAKE_CURRENT_BINARY_DIR}/luacppConfigVersion.cmake
+		DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/luacpp)
 endif()

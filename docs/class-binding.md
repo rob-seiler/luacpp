@@ -276,8 +276,10 @@ create yourself via `createMetaTable("Vec", ...)`.
 
 Not guaranteed to match across compilers (deterministic per compiler only):
 template instantiations (spelling of arguments differs) and types in
-anonymous namespaces. For those — or to pick a custom name — specialize
-`Metatable<T>`:
+anonymous namespaces. Two different anonymous-namespace types with the same
+name (e.g. `Item` in two .cpp files) would share one metatable, so the second
+`registerMetatable` on the same `lua_State` throws `std::logic_error`. For
+those — or to pick a custom name — specialize `Metatable<T>`:
 
 <!-- snippet-prelude
 namespace myns { struct Grid {}; }

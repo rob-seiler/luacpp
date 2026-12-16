@@ -50,6 +50,11 @@ const void* typeKey() noexcept {
 	return &TypeKeyHolder<std::remove_cv_t<T>>::value;
 }
 
+// Records that @p key owns the metatable name @p name in this lua_State.
+// Returns false if the name is already claimed by a different key. Defined in
+// src/UserDataRef.cpp.
+bool claimMetatableName(lua_State* state, const char* name, const void* key);
+
 // Pushes the metatable registered under @p name, looked up through @p key.
 // Returns true if found; pushes nil and returns false otherwise.
 // Defined in src/UserDataRef.cpp.
@@ -70,16 +75,29 @@ constexpr std::size_t referenceBlockSize() noexcept {
 	return sizeof(T) == sizeof(void*) ? 2 * sizeof(void*) : sizeof(void*);
 }
 
+// False if the root owner of the reference userdata at @p index (its second
+// user value) has been finalized: the owner's __gc ran and removed its
+// metatable, so the pointer inside the reference dangles. One user-value read
+// and one metatable test. Defined in src/UserDataRef.cpp.
+bool referenceOwnerAlive(lua_State* state, int index) noexcept;
+
 // Resolves a userdata block (already type-checked against T's metatable) to
-// the T it denotes, for both layouts. nullptr passes through.
+// the T it denotes, for both layouts. nullptr passes through; so does a
+// reference whose owner was already finalized (a later finalizer can still
+// hold one — Lua finalizes newest first).
 template <typename T>
 T* resolveUserData(lua_State* state, int index, void* block) noexcept {
 	if (block == nullptr) return nullptr;
 	if (Basics::userDataSize(state, index) == sizeof(T)) {
 		return static_cast<T*>(block);
 	}
+	if (!referenceOwnerAlive(state, index)) return nullptr;
 	return *static_cast<T**>(block);
 }
+
+// Raises the Lua error for a reference whose owner was finalized. Never
+// returns. Defined in src/UserDataRef.cpp.
+[[noreturn]] void raiseOwnerFinalized(lua_State* state, int index);
 
 // True if the running C function was invoked by Lua's garbage collector as a
 // finalizer (__gc), not called by a script. A script can reach every __gc
@@ -145,7 +163,9 @@ T* testUserDataAs(lua_State* state, int index, const char* metatableName) {
 template <typename T>
 T* checkUserDataAs(lua_State* state, int index, const char* metatableName) {
 	if (void* block = testUserDataKeyed(state, index, typeKey<T>(), metatableName)) {
-		return resolveUserData<T>(state, index, block);
+		T* obj = resolveUserData<T>(state, index, block);
+		if (obj == nullptr) raiseOwnerFinalized(state, index);
+		return obj;
 	}
 	if (void* obj = castUserDataTo(state, index, metatableName, typeKey<T>(), true)) {
 		return static_cast<T*>(obj);

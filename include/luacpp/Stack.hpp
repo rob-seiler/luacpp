@@ -80,7 +80,8 @@ struct Stack {
 
 	// Callback context: a value that does not convert raises a Lua error
 	// (see detail/Convert.hpp): no string <-> number coercion, integers only
-	// from exact integer values in T's range.
+	// from exact integer values in T's range, bool only from a boolean (no
+	// Lua truthiness: 0 and "" are not booleans).
 	static T get(lua_State* state, int index) {
 		if constexpr (std::is_same_v<T, const char*>) {
 			return detail::checkString(state, index, nullptr);
@@ -107,7 +108,7 @@ struct Stack {
 				return static_cast<T>(Basics::asUserData(state, index));
 			}
 		} else if constexpr (std::is_same_v<T, bool>) {
-			return Basics::asBoolean(state, index);
+			return detail::checkBoolean(state, index);
 		} else if constexpr (std::is_floating_point_v<T>) {
 			return static_cast<T>(detail::checkNumber(state, index, detail::floatLimit<T>()));
 		} else if constexpr (std::is_integral_v<T>) {

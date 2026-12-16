@@ -28,14 +28,14 @@ set_target_properties(uuid_module PROPERTIES
 
 # Lua's headers (unpacked into the build tree by extern/lua).
 target_include_directories(uuid_module PRIVATE
-	$<TARGET_PROPERTY:lua,INTERFACE_INCLUDE_DIRECTORIES>
+	$<TARGET_PROPERTY:luacpp_lua,INTERFACE_INCLUDE_DIRECTORIES>
 )
 
 if(WIN32)
 	# On Windows the DLL cannot have unresolved symbols; we must link
 	# against the lua DLL's import library so the loader knows where
 	# lua_* comes from at LoadLibrary time.
-	target_link_libraries(uuid_module PRIVATE lua)
+	target_link_libraries(uuid_module PRIVATE luacpp_lua)
 endif()
 
 if(APPLE)
