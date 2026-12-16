@@ -58,6 +58,30 @@ TEST(LimitsTest, StopCaughtByPcallInATailCallStillFails) {
 	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok);
 }
 
+TEST(LimitsTest, StopCaughtByPcallWithFixedResultsKeepsTheHostStack) {
+	// Same as above through executeFunction with a fixed result count (the
+	// stack base is derived after the call there): values the host left on
+	// the stack stay, with and without the traceback handler.
+	for (const bool traceback : {false, true}) {
+		State lua(State::LibBase);
+		auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+		lua.diagnostics.setTracebackEnabled(traceback);
+		ASSERT_EQ(lua.loadAndExecuteScript(
+			"function f(a) return pcall(function() while true do end end) end"), Status::Ok);
+		lua.limits.setInstructionBudget(10000);
+		lua.pushToStack(42);
+		lua.pushToStack("kept");
+		EXPECT_EQ((lua.executeFunction<2>("f", 1)), Status::BudgetExceeded);
+		EXPECT_NE(lastMessage(log).find("instruction budget exceeded"), std::string::npos);
+		ASSERT_EQ(lua.getStackSize(), 2);
+		EXPECT_EQ(lua.executeFunctionReturning<int>("f", 1), std::nullopt);
+		ASSERT_EQ(lua.getStackSize(), 2);
+		lua.popStack(2);
+		lua.limits.setInstructionBudget(0);
+		EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok);
+	}
+}
+
 TEST(LimitsTest, ErrorObjectTostringRunsUnderTheBudget) {
 	// The message is made after the call returned; an endless __tostring
 	// must not hang the host.
