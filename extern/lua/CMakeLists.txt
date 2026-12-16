@@ -78,6 +78,19 @@ target_sources(${PROJECT_NAME} PRIVATE ${SRC_FILES})
 # turns an OOM in the middle of anchorOwned into use-after-free.
 set_source_files_properties(${SRC_FILES} PROPERTIES LANGUAGE CXX)
 
+if(LUACPP_ENABLE_LTO)
+	luacpp_require_lto()
+	set_property(TARGET ${PROJECT_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
+	# The interpreter loop (luaV_execute) stays out: LTO's extra inlining
+	# slowed an arithmetic loop by ~20 % (MSVC); the gain is in the API
+	# functions the bindings call (#87).
+	if(MSVC)
+		set_source_files_properties("${LUA_SRC_DIR}/lvm.c" PROPERTIES COMPILE_OPTIONS "/GL-")
+	else()
+		set_source_files_properties("${LUA_SRC_DIR}/lvm.c" PROPERTIES COMPILE_OPTIONS "-fno-lto")
+	endif()
+endif()
+
 # Consumers include <lua/lua.hpp>: the headers go to include/lua in the
 # build tree.
 set(LUA_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/include")

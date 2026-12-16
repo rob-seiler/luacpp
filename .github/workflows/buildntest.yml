@@ -30,6 +30,8 @@ jobs:
       #
       # All of these build against Lua 5.5; two extra jobs cover Lua 5.4
       # (GCC with C module loading, MSVC without).
+      #
+      # GCC/OFF and MSVC/ON build with LUACPP_ENABLE_LTO.
       matrix:
         os: [ubuntu-latest, windows-latest]
         build_type: [Release]
@@ -62,6 +64,16 @@ jobs:
             c_compiler: clang
             cmodule_loading: OFF
             sanitize: ON
+          - os: ubuntu-latest
+            c_compiler: gcc
+            cmodule_loading: OFF
+            lua_version: '5.5'
+            lto: ON
+          - os: windows-latest
+            c_compiler: cl
+            cmodule_loading: ON
+            lua_version: '5.5'
+            lto: ON
         exclude:
           - os: windows-latest
             c_compiler: gcc
@@ -93,6 +105,7 @@ jobs:
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -DLUACPP_ENABLE_CMODULE_LOADING=${{ matrix.cmodule_loading }}
         -DLUACPP_SANITIZE=${{ matrix.sanitize || 'OFF' }}
+        -DLUACPP_ENABLE_LTO=${{ matrix.lto || 'OFF' }}
         "-DLUACPP_LUA_VERSION=${{ matrix.lua_version }}"
         -DLUACPP_WARNINGS_AS_ERRORS=ON
         -S ${{ github.workspace }}
