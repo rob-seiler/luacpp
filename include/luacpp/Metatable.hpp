@@ -244,6 +244,9 @@ struct scalar_operand {
 		if constexpr (std::is_floating_point_v<typename Op::Scalar>) {
 			if constexpr (ok<FloatProbe>) return typename Op::Scalar{};
 			else if constexpr (ok<IntProbe>) return std::int64_t{};
+			// Several floating-point overloads (float and double) make the
+			// probe ambiguous; Op::Scalar itself still selects one of them.
+			else if constexpr (ok<typename Op::Scalar>) return typename Op::Scalar{};
 		} else {
 			if constexpr (ok<typename Op::Scalar>) return typename Op::Scalar{};
 		}
@@ -470,7 +473,10 @@ void registerDefaultMetatable(State& state) {
 	// same default name; a shared metatable would mix up their userdata and
 	// destructors. (Other same-name/different-key cases are the same type in
 	// host and plugin binaries and are fine.)
-	if (std::string_view(Metatable<T>::metatableName()).find("anonymous") != std::string_view::npos &&
+	// "_GLOBAL__N": the mangled typeid name (LUACPP_HAS_STABLE_TYPENAME=0, GCC).
+	const std::string_view defaultName = Metatable<T>::metatableName();
+	if ((defaultName.find("anonymous") != std::string_view::npos ||
+	     defaultName.find("_GLOBAL__N") != std::string_view::npos) &&
 	    !claimMetatableName(state.getState(), Metatable<T>::metatableName(), typeKey<T>())) {
 		throw std::logic_error(
 			std::string("luacpp: metatable name '") + Metatable<T>::metatableName() +
