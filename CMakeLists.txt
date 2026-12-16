@@ -268,13 +268,22 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# Installed-package and subproject consumption (own `lua` target, no
 	# tests/examples built, find_package(luacpp) against an install).
 	if(LUACPP_INSTALL AND NOT CMAKE_CROSSCOMPILING)
+		# The consumer uses this build's compilers and linker flags: the
+		# installed libs may carry sanitizer or coverage instrumentation.
+		# Visual Studio generators pick the compiler themselves.
+		set(consumer_compilers "")
+		if(NOT CMAKE_GENERATOR MATCHES "Visual Studio")
+			set(consumer_compilers -DC_COMPILER=${CMAKE_C_COMPILER}
+			                       -DCXX_COMPILER=${CMAKE_CXX_COMPILER})
+		endif()
 		add_test(NAME Cmake.Consumer
 		         COMMAND ${CMAKE_COMMAND}
 		                 -DBUILD_DIR=${CMAKE_BINARY_DIR}
 		                 -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
 		                 -DWORK_DIR=${CMAKE_BINARY_DIR}/cmake_consumer
 		                 -DBUILD_TYPE=$<CONFIG>
-		                 -DCOVERAGE=${LUACPP_COVERAGE}
+		                 ${consumer_compilers}
+		                 "-DLINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
 		                 -P ${PROJECT_SOURCE_DIR}/test/cmake_consumer.cmake)
 	endif()
 

@@ -1,5 +1,5 @@
 # Run as: cmake -DBUILD_DIR=<luacpp build dir> -DSOURCE_DIR=<luacpp source dir>
-#               [-DCOVERAGE=ON]
+#               [-DC_COMPILER=<cc> -DCXX_COMPILER=<c++>] [-DLINKER_FLAGS=<flags>]
 #               -DWORK_DIR=<scratch> -P cmake_consumer.cmake
 # Installs luacpp into a scratch prefix and builds the consumer twice: via
 # find_package and via add_subdirectory (next to a foreign `lua` target).
@@ -19,11 +19,11 @@ if(BUILD_TYPE)
 	set(config --config ${BUILD_TYPE})
 endif()
 run(${CMAKE_COMMAND} --install ${BUILD_DIR} --prefix ${WORK_DIR}/prefix ${config})
-# The installed static libs are built with --coverage in a coverage build, so
-# the consumer needs the gcov runtime at link time.
-set(extra "")
-if(COVERAGE)
-	set(extra -DCMAKE_EXE_LINKER_FLAGS=--coverage)
+# The installed static libs carry the main build's instrumentation (sanitizers,
+# --coverage), so the consumer links with the same compiler and linker flags.
+set(extra "-DCMAKE_EXE_LINKER_FLAGS=${LINKER_FLAGS}")
+if(C_COMPILER)
+	list(APPEND extra -DCMAKE_C_COMPILER=${C_COMPILER} -DCMAKE_CXX_COMPILER=${CXX_COMPILER})
 endif()
 foreach(mode package subproject)
 	set(b ${WORK_DIR}/${mode})

@@ -39,7 +39,8 @@ bool claimMetatableName(lua_State* state, const char* name, const void* key) {
 	if (lua_getfield(state, LUA_REGISTRYINDEX, claimName.c_str()) == LUA_TLIGHTUSERDATA) {
 		ok = lua_touserdata(state, -1) == key;
 	} else {
-		lua_pushlightuserdata(state, const_cast<void*>(key));
+		// Identity only: Lua never writes through a light userdata.
+		lua_pushlightuserdata(state, const_cast<void*>(key)); // NOLINT(cppcoreguidelines-pro-type-const-cast)
 		lua_setfield(state, LUA_REGISTRYINDEX, claimName.c_str());
 	}
 	lua_pop(state, 1);
