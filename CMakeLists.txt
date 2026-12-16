@@ -1,4 +1,9 @@
-cmake_minimum_required(VERSION 3.10)
+# The policy range sets every policy up to 3.31 to NEW where CMake knows it
+# (older CMake ignores the upper bound). As a subproject this matters for
+# CMP0077 and CMP0126: a parent's normal variable (set(LUACPP_... ) before
+# add_subdirectory / FetchContent) then wins over option() and set(CACHE)
+# already on the first configure.
+cmake_minimum_required(VERSION 3.10...3.31)
 
 # Top-level detection (PROJECT_IS_TOP_LEVEL needs CMake 3.21). Tests, examples
 # and install rules default to ON only when luacpp is the top-level project,
@@ -9,6 +14,8 @@ else()
 	set(LUACPP_IS_TOP_LEVEL OFF)
 endif()
 option(LUACPP_BUILD_TESTS "Build luacpp's own tests (needs the googletest submodule)" ${LUACPP_IS_TOP_LEVEL})
+# A parent project that install(EXPORT)s its own targets linking luacpp::luacpp
+# needs this ON: the export set must contain luacpp and luacpp_lua.
 option(LUACPP_INSTALL "Generate install rules and the CMake package config" ${LUACPP_IS_TOP_LEVEL})
 
 # Off by default: favors the embedded/single-binary deployment model — no
@@ -16,9 +23,10 @@ option(LUACPP_INSTALL "Generate install rules and the CMake package config" ${LU
 # need to load C modules at runtime via require().
 #
 # Implications when ON:
-#   POSIX:   Lua stays static. The host executable gets ENABLE_EXPORTS
-#            (-rdynamic on Linux) so dlopen'd modules resolve lua_* against
-#            its exported symbols at load time.
+#   POSIX:   Lua stays static. Every executable linking luacpp_lua gets
+#            --export-dynamic (except on macOS, which exports by default) so
+#            dlopen'd modules resolve lua_* against its exported symbols at
+#            load time (extern/lua/CMakeLists.txt).
 #   Windows: Lua is built as a SHARED library (lua.dll). The host EXE and
 #            all C modules link against the import library; the DLL must
 #            be deployed alongside the application. Windows PE/COFF has no
@@ -103,7 +111,16 @@ endif()
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/extern/lua) # CURRENT: luacpp may be a subproject
 
-project(luacpp)
+# The single source of luacpp's version is include/luacpp/detail/ProjectVersion.hpp
+# (also read by Lua::LuaCppVersion); project() and the package version file
+# take it from there.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/luacpp/detail/ProjectVersion.hpp
+	LUACPP_VERSION_LINES REGEX "^#define LUACPP_VERSION_(MAJOR|MINOR|PATCH) [0-9]+$")
+foreach(part MAJOR MINOR PATCH)
+	string(REGEX REPLACE ".*#define LUACPP_VERSION_${part} ([0-9]+).*" "\\1"
+		LUACPP_VERSION_${part} "${LUACPP_VERSION_LINES}")
+endforeach()
+project(luacpp VERSION ${LUACPP_VERSION_MAJOR}.${LUACPP_VERSION_MINOR}.${LUACPP_VERSION_PATCH})
 add_library(${PROJECT_NAME} STATIC)
 
 # Use C++17
@@ -242,6 +259,7 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# from any working directory.
 	target_compile_definitions(${PROJECT_NAME}_test PRIVATE
 		LUACPP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data"
+		LUACPP_TEST_PROJECT_VERSION="${PROJECT_VERSION}" # VersionTest
 	)
 
 	# Discovery runs the test binary after the build, impossible for a foreign
@@ -292,10 +310,9 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# without it there is no plugin loading mechanism to exercise.
 	if(LUACPP_ENABLE_CMODULE_LOADING AND EXISTS ${PROJECT_SOURCE_DIR}/plugins/uuid/CMakeLists.txt)
 		add_subdirectory(plugins/uuid)
-		# On POSIX: ENABLE_EXPORTS makes the host EXE expose its lua_*
-		# symbols so dlopen'd modules can resolve against them. Harmless
-		# on Windows (where module loading goes through lua.dll instead).
-		set_target_properties(${PROJECT_NAME}_test PROPERTIES ENABLE_EXPORTS ON)
+		# No ENABLE_EXPORTS here on purpose: the test EXE relies on the
+		# --export-dynamic that luacpp_lua hands to every consumer on POSIX
+		# (extern/lua/CMakeLists.txt), so the UUID test also covers that.
 		target_compile_definitions(${PROJECT_NAME}_test PRIVATE
 			LUACPP_UUID_MODULE_DIR="$<TARGET_FILE_DIR:uuid_module>"
 			LUACPP_HAVE_UUID_MODULE
@@ -421,7 +438,7 @@ if(LUACPP_INSTALL)
 	# statement about them, the version is luacpp's own.
 	write_basic_package_version_file(
 		${CMAKE_CURRENT_BINARY_DIR}/luacppConfigVersion.cmake
-		VERSION 0.4.1
+		VERSION ${PROJECT_VERSION}
 		COMPATIBILITY AnyNewerVersion)
 	install(FILES
 		${CMAKE_CURRENT_BINARY_DIR}/luacppConfig.cmake

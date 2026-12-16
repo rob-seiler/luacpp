@@ -1,5 +1,5 @@
 # Specify the minimum version for CMake
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.10...3.31) # same policy range as the root
 
 # Not plain "lua": the name would clash with a consumer's own `lua` target
 # when luacpp is used via add_subdirectory / FetchContent.
@@ -21,6 +21,8 @@ else()
 	add_library(${PROJECT_NAME} STATIC)
 endif()
 add_library(luacpp::lua ALIAS ${PROJECT_NAME})
+# Installed as luacpp::lua too (export namespace luacpp:: + this name).
+set_target_properties(${PROJECT_NAME} PROPERTIES EXPORT_NAME lua)
 
 # The Lua sources are unpacked into the build tree, never into the source
 # tree: a read-only checkout and several build directories side by side keep
@@ -102,27 +104,48 @@ if(LUACPP_INSTALL)
 	install(DIRECTORY "${LUA_INCLUDE_DIR}/lua" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 endif()
 
-if(UNIX AND NOT APPLE)
+# Platform switches of luaconf.h. Each POSIX branch enables LUA_USE_DLOPEN
+# (directly or via LUA_USE_LINUX / LUA_USE_MACOSX), without which require()
+# of a C module fails with "dynamic libraries not enabled". QNX is UNIX in
+# CMake, so it is tested first.
+if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
+	target_compile_definitions(
+		${PROJECT_NAME}
+		PRIVATE
+		LUA_USE_POSIX
+		LUA_USE_DLOPEN # dlopen is in QNX's libc
+		LUA_USE_READLINE
+	)
+elseif(APPLE)
+	target_compile_definitions(
+		${PROJECT_NAME}
+		PRIVATE
+		LUA_USE_MACOSX # POSIX + DLOPEN; dlopen is in libSystem
+	)
+elseif(UNIX)
 	target_compile_definitions(
 		${PROJECT_NAME}
 		PRIVATE
 		LUA_USE_LINUX
 	)
-	# LUA_USE_LINUX loads C modules with dlopen, which lives in libdl on
-	# glibc < 2.34 (e.g. Debian buster / GCC 8); empty where libc has it.
+endif()
+# dlopen lives in libdl on glibc < 2.34 (e.g. Debian buster / GCC 8); empty
+# where libc has it.
+if(UNIX)
 	target_link_libraries(${PROJECT_NAME} PUBLIC ${CMAKE_DL_LIBS})
-elseif(CMAKE_SYSTEM_NAME STREQUAL "QNX")
-	target_compile_definitions(
-		${PROJECT_NAME}
-		PRIVATE
-		LUA_USE_POSIX
-		LUA_USE_READLINE
-	)
-else()
-	target_compile_definitions(
-		${PROJECT_NAME}
-		PRIVATE
-	)
+endif()
+
+# C modules on POSIX: a dlopen'd module leaves lua_* unresolved and binds it
+# to the host executable's symbols, which the executable only exports with
+# --export-dynamic (what ENABLE_EXPORTS adds on Linux). Handed to every
+# executable linking Lua, in the build tree and from the installed package.
+# macOS exports an executable's symbols without it; Windows uses lua.dll.
+if(LUACPP_ENABLE_CMODULE_LOADING AND UNIX AND NOT APPLE)
+	if(CMAKE_VERSION VERSION_LESS 3.13)
+		target_link_libraries(${PROJECT_NAME} INTERFACE "-Wl,--export-dynamic")
+	else()
+		target_link_options(${PROJECT_NAME} INTERFACE "LINKER:--export-dynamic")
+	endif()
 endif()
 
 
