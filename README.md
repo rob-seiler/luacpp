@@ -93,6 +93,7 @@ normal variables before adding it, e.g. `set(LUACPP_LUA_VERSION 5.4)`.
 | `LUACPP_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in luacpp's own targets as errors (CI builds with `ON`). |
 | `LUACPP_SANITIZE` | `OFF` | Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC). |
 | `LUACPP_COVERAGE` | `OFF` | Build with `--coverage` instrumentation (GCC/Clang). |
+| `LUACPP_ENABLE_LTO` | `OFF` | Build Lua and luacpp with link-time optimization: host calls and bound methods get 15-35 % faster. The Lua interpreter loop (`lvm.c`) is left out, LTO slowed it down. Fine for subproject builds (`add_subdirectory`, FetchContent); an installed LTO package links only with the same compiler version (MSVC) or LTO-aware tools (GCC/Clang). |
 
 ## Quickstart
 

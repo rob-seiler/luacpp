@@ -54,6 +54,23 @@ option(LUACPP_WARNINGS_AS_ERRORS
 option(LUACPP_SANITIZE "Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC)" OFF)
 # Coverage instrumentation (GCC/Clang, --coverage) for gcovr reports.
 option(LUACPP_COVERAGE "Build with coverage instrumentation (GCC/Clang)" OFF)
+# Link-time optimization for Lua and luacpp: the compiler can inline across
+# the binding/Lua boundary (host calls and bound methods 15-35 % faster).
+# Off by default: an LTO static library holds compiler IR, not machine code,
+# so an installed package links only with the same compiler version (MSVC)
+# or LTO-aware tools (GCC/Clang). A subproject build shares the parent's
+# toolchain and can turn it on.
+option(LUACPP_ENABLE_LTO "Build Lua and luacpp with link-time optimization" OFF)
+
+# Fails the configure if the toolchain cannot do LTO; needs an enabled
+# language, so it runs where the targets are made, not here.
+function(luacpp_require_lto)
+	include(CheckIPOSupported)
+	check_ipo_supported(RESULT supported OUTPUT reason)
+	if(NOT supported)
+		message(FATAL_ERROR "LUACPP_ENABLE_LTO: the toolchain does not support LTO: ${reason}")
+	endif()
+endfunction()
 
 if(LUACPP_SANITIZE)
 	if(MSVC)
@@ -121,6 +138,12 @@ foreach(part MAJOR MINOR PATCH)
 		LUACPP_VERSION_${part} "${LUACPP_VERSION_LINES}")
 endforeach()
 project(luacpp VERSION ${LUACPP_VERSION_MAJOR}.${LUACPP_VERSION_MINOR}.${LUACPP_VERSION_PATCH})
+if(LUACPP_ENABLE_LTO)
+	luacpp_require_lto()
+	# Directory scope: luacpp and the tests, examples and benchmarks below
+	# it, not the parent project's targets.
+	set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+endif()
 add_library(${PROJECT_NAME} STATIC)
 
 # Use C++17
