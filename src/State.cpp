@@ -419,6 +419,13 @@ std::optional<LuaRef> State::load(const File& path) {
 	return LuaRef::fromStack(m_state, -1);
 }
 
+LuaRef State::newTable(int arraySize, int fieldCount) {
+	if (!lua_checkstack(m_state, 1)) throw std::runtime_error("luacpp: newTable: Lua stack overflow");
+	lua_createtable(m_state, arraySize, fieldCount);
+	StackGuard guard(m_state); // pops the table, also when fromStack throws
+	return LuaRef::fromStack(m_state, -1);
+}
+
 Type State::getType(int index) const {
 	return static_cast<Type>(lua_type(m_state, index));
 }

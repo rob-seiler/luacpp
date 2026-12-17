@@ -349,6 +349,10 @@ public:
 	/// load() for a Lua source file (see loadAndExecuteScript(const File&)).
 	[[nodiscard]] std::optional<LuaRef> load(const File& path);
 
+	/// A new, empty table; build it with LuaRef::set. The sizes preallocate
+	/// the array and hash parts (lua_createtable).
+	[[nodiscard]] LuaRef newTable(int arraySize = 0, int fieldCount = 0);
+
 	/// Reference the value at stack @p index (stack unchanged); see LuaRef.
 	[[nodiscard]] LuaRef makeRef(int index) const { return LuaRef::fromStack(m_state, index); }
 
