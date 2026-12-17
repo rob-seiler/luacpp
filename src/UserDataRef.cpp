@@ -421,14 +421,43 @@ std::shared_ptr<void> sharedOwnerAt(lua_State* L, int index) {
 	return owner;
 }
 
-void raiseCppException(lua_State* L, const char* what) {
-	luaL_error(L, "C++ exception: %s", (what != nullptr && what[0] != 0) ? what : "(no message)");
+namespace {
+
+// luaL_where for an error raised by a bound function: the position of the
+// code that called it. A bound function reached through luacpp's dispatcher
+// (a property getter, an indexer) has that dispatcher as its caller, so the
+// dispatcher levels are skipped. Pushes the position ("" if not Lua code).
+void pushCallerPosition(lua_State* L) {
+	int level = 1;
+	lua_Debug ar;
+	while (level < 4 && lua_getstack(L, level, &ar) != 0) {
+		lua_getinfo(L, "f", &ar);
+		const lua_CFunction f = lua_tocfunction(L, -1);
+		lua_pop(L, 1);
+		if (f == nullptr || !isLuacppDispatcher(f)) break;
+		++level;
+	}
+	luaL_where(L, level);
+}
+
+[[noreturn]] void raiseWithPosition(lua_State* L, const char* prefix, const char* what) {
+	luaL_checkstack(L, 4, nullptr);
+	pushCallerPosition(L);
+	lua_pushstring(L, prefix);
+	lua_pushstring(L, what);
+	lua_concat(L, 3);
+	lua_error(L);
 	std::abort();
 }
 
+} // namespace
+
+void raiseCppException(lua_State* L, const char* what) {
+	raiseWithPosition(L, "C++ exception: ", (what != nullptr && what[0] != 0) ? what : "(no message)");
+}
+
 void raiseScriptError(lua_State* L, const char* what) {
-	luaL_error(L, "%s", what != nullptr ? what : "");
-	std::abort();
+	raiseWithPosition(L, "", what != nullptr ? what : "");
 }
 
 void raiseNotOwning(lua_State* L) {

@@ -175,6 +175,52 @@ public:
 	static void base(State& state);
 
 	/**
+	 * @brief Resolve keys that are neither methods nor properties through a
+	 *        member function: `obj[key]` calls `(obj.*Lookup)(key)`.
+	 *
+	 * The parameter type of Lookup selects the keys it serves: a string type
+	 * (std::string, std::string_view) for string keys, an integer type for
+	 * number keys with an integer value, Lua::Generic for every other key.
+	 * One indexer per kind; a later one replaces an earlier. The key's Lua
+	 * type picks the specific indexer first, the Generic one otherwise; a
+	 * key no indexer takes, or one that does not convert, reads as nil.
+	 * The result is pushed like a method's (std::optional / nullptr: nil).
+	 *
+	 * Own and inherited methods and properties come first: a method `count`
+	 * hides the key "count". Indexers are inherited like methods.
+	 *
+	 * @code
+	 * Bind::indexer<Modules, &Modules::byId>(lua);       // modules["press-1"]
+	 * Bind::indexer<Modules, &Modules::byAddress>(lua);  // modules[0x12]
+	 * @endcode
+	 */
+	template <typename T, auto Lookup>
+	static void indexer(State& state);
+
+	/**
+	 * @brief Assignments to keys that are not properties:
+	 *        `obj[key] = value` calls `(obj.*Assign)(key, value)`.
+	 *
+	 * Key kinds as for indexer. A key no assigner takes still raises
+	 * "attempt to set unknown property"; a value that does not convert raises
+	 * like a method argument.
+	 */
+	template <typename T, auto Assign>
+	static void newIndexer(State& state);
+
+	/**
+	 * @brief `pairs(obj)`: iterates the keys `(obj.*KeyList)()` returns (a
+	 *        container of keys), each with `obj[key]`; keys whose value is
+	 *        nil by then are skipped. The keys are taken when the loop starts.
+	 */
+	template <typename T, auto KeyList>
+	static void keys(State& state);
+
+	/// `#obj` returns `(obj.*Size)()`.
+	template <typename T, auto Size>
+	static void length(State& state);
+
+	/**
 	 * @brief Attach a value as a static field on a constructor table.
 	 *
 	 * The table @p tableName must already exist (typically created by

@@ -92,6 +92,31 @@ public:
 		Bind::base<Derived, Base>(m_state);
 	}
 
+	/// Resolve other keys of T through a member function (`obj[key]`); see
+	/// Bind::indexer.
+	template <typename T, auto Lookup>
+	void indexer() {
+		Bind::indexer<T, Lookup>(m_state);
+	}
+
+	/// Assignments to other keys of T (`obj[key] = value`); see Bind::newIndexer.
+	template <typename T, auto Assign>
+	void newIndexer() {
+		Bind::newIndexer<T, Assign>(m_state);
+	}
+
+	/// `pairs(obj)` over the keys a member function returns; see Bind::keys.
+	template <typename T, auto KeyList>
+	void keys() {
+		Bind::keys<T, KeyList>(m_state);
+	}
+
+	/// `#obj` through a member function; see Bind::length.
+	template <typename T, auto Size>
+	void length() {
+		Bind::length<T, Size>(m_state);
+	}
+
 	/// Attach a value as a static field on an existing constructor table.
 	template <typename V>
 	void staticField(const char* tableName, const char* fieldName, V value) {
