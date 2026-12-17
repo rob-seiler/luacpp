@@ -7,6 +7,7 @@
 #include "Generic.hpp"
 #include "Debug.hpp"
 #include "File.hpp"
+#include "LuaRef.hpp"
 #include "Stack.hpp"
 #include "StackGuard.hpp"
 #include "ErrorHandling.hpp"
@@ -335,24 +336,46 @@ public:
 	LuaError::Status loadAndExecuteScript(const File& path);
 
 	/**
+	 * @brief Compile a chunk without running it and return a reference to
+	 *        the resulting function; run it with executeFunction(ref).
+	 *
+	 * @p chunkName follows Lua's convention ("=name" is shown as is, "@path"
+	 * as a file); without one the source itself names the chunk, as for
+	 * loadAndExecuteScript. Reports a Load-category error via the configured
+	 * handler and returns nullopt on failure.
+	 */
+	[[nodiscard]] std::optional<LuaRef> load(const char* code, const char* chunkName = nullptr);
+	[[nodiscard]] std::optional<LuaRef> load(const std::string& code, const char* chunkName = nullptr);
+	/// load() for a Lua source file (see loadAndExecuteScript(const File&)).
+	[[nodiscard]] std::optional<LuaRef> load(const File& path);
+
+	/// Reference the value at stack @p index (stack unchanged); see LuaRef.
+	[[nodiscard]] LuaRef makeRef(int index) const { return LuaRef::fromStack(m_state, index); }
+
+	/**
 	 * @brief Call a Lua function by name. Reports a Runtime-category error
 	 *        if the name is not a function or if the call fails, and returns
 	 *        the status. Status::Ok on success.
 	 */
 	template <int NumRet = 0, typename... Args>
-	LuaError::Status executeFunction(const detail::CString& name, Args... args) {
+	LuaError::Status executeFunction(const detail::CString& name, const Args&... args) {
 		const auto rc = prepareCall("executeFunction", name, sizeof...(args), NumRet);
 		if (rc != LuaError::Status::Ok) return rc;
-		if constexpr ((detail::is_nothrow_push_v<Args> && ...)) {
-			(pushToStack(args), ...);
-		} else {
-			// A throwing push (e.g. a non-owning shared_ptr) must not leave the
-			// function and the earlier arguments behind.
-			StackGuard pushGuard(m_state);
-			(pushToStack(args), ...);
-			pushGuard.release();
-		}
-		return finishCall(callFunction(sizeof...(args), NumRet));
+		return pushArgumentsAndCall<NumRet>(args...);
+	}
+
+	/**
+	 * @brief Call the function @p fn refers to, as executeFunction by name:
+	 *        the same error reporting, limits and result handling. Reports
+	 *        FunctionNotFound if @p fn is not a function.
+	 *
+	 * Throws std::logic_error if @p fn belongs to another VM or its VM is gone.
+	 */
+	template <int NumRet = 0, typename... Args>
+	LuaError::Status executeFunction(const LuaRef& fn, const Args&... args) {
+		const auto rc = prepareCall("executeFunction", fn, sizeof...(args), NumRet);
+		if (rc != LuaError::Status::Ok) return rc;
+		return pushArgumentsAndCall<NumRet>(args...);
 	}
 
 	template <int NumRet = 0, typename T>
@@ -386,8 +409,17 @@ public:
 	 * returns, so std::string_view / const char* are rejected at compile time.
 	 */
 	template <typename T, typename... Args>
-	[[nodiscard]] std::optional<T> executeFunctionReturning(const detail::CString& name, Args... args) {
+	[[nodiscard]] std::optional<T> executeFunctionReturning(const detail::CString& name, const Args&... args) {
 		if (executeFunction<detail::resultCount<T>()>(name, args...) != LuaError::Status::Ok) {
+			return std::nullopt;
+		}
+		return popTypedReturn<T>();
+	}
+
+	/// executeFunctionReturning for the function @p fn refers to.
+	template <typename T, typename... Args>
+	[[nodiscard]] std::optional<T> executeFunctionReturning(const LuaRef& fn, const Args&... args) {
+		if (executeFunction<detail::resultCount<T>()>(fn, args...) != LuaError::Status::Ok) {
 			return std::nullopt;
 		}
 		return popTypedReturn<T>();
@@ -769,6 +801,31 @@ private:
 	 */
 	LuaError::Status prepareCall(const char* api, const detail::CString& name,
 	                             std::size_t numArgs, int numResults);
+	/// prepareCall for a referenced function; throws std::logic_error (stack
+	/// unchanged) if @p fn belongs to another VM or its VM is gone.
+	LuaError::Status prepareCall(const char* api, const LuaRef& fn,
+	                             std::size_t numArgs, int numResults);
+	// Shared by both prepareCall overloads: the stack room check, and its
+	// error report (with @p callee in the message).
+	bool hasCallStackRoom(std::size_t numArgs, int numResults);
+	LuaError::Status reportCallStackOverflow(const char* api, std::string_view callee,
+	                                         std::size_t numArgs, int numResults);
+
+	/// Second half of executeFunction: push the arguments above the function
+	/// prepareCall left on top, then call it.
+	template <int NumRet, typename... Args>
+	LuaError::Status pushArgumentsAndCall(const Args&... args) {
+		if constexpr ((detail::is_nothrow_push_v<std::decay_t<const Args>> && ...)) {
+			(Stack<std::decay_t<const Args>>::push(m_state, args), ...);
+		} else {
+			// A throwing push (e.g. a non-owning shared_ptr) must not leave the
+			// function and the earlier arguments behind.
+			StackGuard pushGuard(m_state);
+			(Stack<std::decay_t<const Args>>::push(m_state, args), ...);
+			pushGuard.release();
+		}
+		return finishCall(callFunction(sizeof...(args), NumRet));
+	}
 
 	/**
 	 * @brief calls a function that is on the stack

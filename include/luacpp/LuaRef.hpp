@@ -1,0 +1,167 @@
+#ifndef LUACPP_LUAREF_HPP
+#define LUACPP_LUAREF_HPP
+
+#include "Basics.hpp"
+#include "Stack.hpp"
+#include "StackGuard.hpp"
+#include "Table.hpp"
+#include "Type.hpp"
+#include "TypeMismatchException.hpp"
+#include "detail/TypeTraits.hpp"
+
+#include <memory>
+#include <optional>
+#include <type_traits>
+#include <utility>
+
+struct lua_State;
+
+namespace Lua {
+
+/**
+ * @brief Strong reference to a Lua value (any type), held from C++.
+ *
+ * The value stays alive as long as the LuaRef (or a copy) exists. Made by
+ * State::makeRef, Variables::ref, State::load, field() or as a parameter of a
+ * bound function (Stack<LuaRef>); pushed back wherever a value is pushed
+ * (executeFunction arguments, Table::setElement, return values).
+ *
+ * - Copying makes a new reference to the same value; moving takes it over.
+ * - A ref belongs to one VM. Using it with a State or lua_State of another VM
+ *   throws std::logic_error; coroutines of the same VM are fine.
+ * - A ref may outlive its VM: every access then throws std::logic_error,
+ *   destroying or resetting it does nothing.
+ * - A ref to a global holds the value the global had when the ref was made;
+ *   reassigning the global later does not change the ref.
+ * - Every access is raw (no metamethods), as with Table.
+ * - Not thread-safe; the same rules as for State apply.
+ *
+ * A default-constructed LuaRef is empty: it reads as nil and belongs to no VM.
+ */
+class LuaRef {
+public:
+	LuaRef() noexcept = default;
+	LuaRef(const LuaRef& other);
+	LuaRef(LuaRef&& other) noexcept;
+	LuaRef& operator=(const LuaRef& other);
+	LuaRef& operator=(LuaRef&& other) noexcept;
+	~LuaRef();
+
+	/// Reference the value at @p index of @p state (stack unchanged). The VM
+	/// must be wrapped by a Lua::State (std::logic_error otherwise).
+	static LuaRef fromStack(lua_State* state, int index);
+
+	/// Release the reference; the LuaRef is empty afterwards.
+	void reset() noexcept;
+
+	[[nodiscard]] Type type() const;
+	[[nodiscard]] bool isNil() const { return type() == Type::Nil; }
+
+	/// Read the value as T; throws TypeMismatchException if it is not a T
+	/// (same conversion rules as Stack<T>::tryGet).
+	template <typename T>
+	[[nodiscard]] T get() const {
+		assertOwnedRead<T>();
+		if (m_main == nullptr) throw TypeMismatchException(Basics::getTypeFor<T>(), Type::Nil, "LuaRef");
+		lua_State* state = pushValue();
+		std::optional<T> value = Stack<T>::tryGet(state, -1);
+		const Type actual = Basics::getType(state, -1);
+		Basics::popStack(state, 1);
+		if (!value) throw TypeMismatchException(Basics::getTypeFor<T>(), actual, "LuaRef");
+		return std::move(*value);
+	}
+
+	/// Read the value as T; nullopt if it is not a T.
+	template <typename T>
+	[[nodiscard]] std::optional<T> tryGet() const {
+		assertOwnedRead<T>();
+		if (m_main == nullptr) return std::nullopt; // empty: no VM to read nil with
+		lua_State* state = pushValue();
+		std::optional<T> value = Stack<T>::tryGet(state, -1);
+		Basics::popStack(state, 1);
+		return value;
+	}
+
+	/// Field @p key of the referenced table, raw. `field<T>(key)` reads it as
+	/// T (std::optional, nullopt if missing or not a T); `field(key)` returns
+	/// a LuaRef to it (nil if missing). Throws TypeMismatchException if the
+	/// referenced value is not a table.
+	template <typename T = void, typename Key>
+	[[nodiscard]] auto field(Key key) const {
+		lua_State* state = pushField(std::move(key));
+		StackGuard guard(state); // pops the field on every exit
+		if constexpr (std::is_void_v<T>) {
+			return fromStack(state, -1);
+		} else {
+			assertOwnedRead<T>();
+			return Stack<T>::tryGet(state, -1);
+		}
+	}
+
+	/// Set field @p key of the referenced table (raw, the same key checks as
+	/// Table::setElement). Throws TypeMismatchException if the value is not a table.
+	template <typename Key, typename Value>
+	void setField(Key key, Value value) const {
+		lua_State* state = pushTable();
+		StackGuard guard(state);
+		Table(state, -1).setElement(std::move(key), std::move(value));
+	}
+
+	/// Raw equality of the referenced values; refs of different VMs are unequal.
+	friend bool operator==(const LuaRef& a, const LuaRef& b);
+	friend bool operator!=(const LuaRef& a, const LuaRef& b) { return !(a == b); }
+
+	/// Push the value onto @p state (nil for an empty ref). Throws
+	/// std::logic_error if the VM is gone or @p state belongs to another VM.
+	void push(lua_State* state) const;
+
+	/// Whether @p state belongs to this ref's VM (false for an empty ref).
+	[[nodiscard]] bool belongsTo(lua_State* state) const noexcept;
+
+private:
+	template <typename T>
+	static constexpr void assertOwnedRead() {
+		static_assert(!detail::is_borrowed_string_v<T>,
+		              "luacpp: read strings from a LuaRef as std::string; the value is "
+		              "popped before the read returns.");
+	}
+
+	// Pushes the value onto m_main and returns m_main (not for an empty ref).
+	lua_State* pushValue() const;
+	// Pushes the referenced table onto m_main; throws TypeMismatchException
+	// (stack unchanged) if the value is not a table.
+	lua_State* pushTable() const;
+
+	template <typename Key>
+	lua_State* pushField(Key key) const {
+		lua_State* state = pushTable();
+		StackGuard guard(state); // drops the table if the key push throws
+		Stack<Key>::push(state, std::move(key));
+		rawGetAndRemoveTable(state);
+		guard.release();
+		return state;
+	}
+	// table, key on top -> value on top (table removed).
+	static void rawGetAndRemoveTable(lua_State* state);
+
+	void release() noexcept;
+
+	lua_State*          m_main = nullptr;     // main thread; nullptr = empty
+	const void*         m_registry = nullptr; // VM identity: the registry table
+	int                 m_ref = -1;           // LUA_REFNIL: nil (see LuaRef.cpp)
+	std::weak_ptr<void> m_alive;              // the VM context's liveness token
+};
+
+/// A LuaRef parameter of a bound function takes any value (nil included).
+template <>
+struct Stack<LuaRef> {
+	static void push(lua_State* state, const LuaRef& value) { value.push(state); }
+	static LuaRef get(lua_State* state, int index) { return LuaRef::fromStack(state, index); }
+	static std::optional<LuaRef> tryGet(lua_State* state, int index) {
+		return LuaRef::fromStack(state, index);
+	}
+};
+
+} // namespace Lua
+
+#endif // LUACPP_LUAREF_HPP

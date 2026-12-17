@@ -1,0 +1,170 @@
+#include <LuaRef.hpp>
+#include <lua/lua.hpp>
+
+#include <detail/StateRegistry.hpp>
+
+#include <stdexcept>
+
+namespace Lua {
+
+namespace {
+
+static_assert(LUA_REFNIL == -1, "LuaRef::m_ref defaults to LUA_REFNIL");
+
+detail::StateContext& contextOf(lua_State* state) {
+	detail::StateContext* ctx = detail::StateRegistry::find(state);
+	if (ctx == nullptr) {
+		throw std::logic_error("luacpp: LuaRef needs a VM wrapped by a Lua::State");
+	}
+	return *ctx;
+}
+
+// The token LuaRefs watch: created on the first ref, destroyed with the
+// context (after lua_close for a VM luacpp owns, so a ref released by a
+// finalizer during the close still unrefs).
+const std::shared_ptr<void>& livenessToken(detail::StateContext& ctx) {
+	if (!ctx.refToken) ctx.refToken = std::make_shared<char>();
+	return ctx.refToken;
+}
+
+void reserve(lua_State* state, int slots) {
+	// lua_checkstack, not luaL_checkstack: there may be no protected frame.
+	if (!lua_checkstack(state, slots)) {
+		throw std::runtime_error("luacpp: LuaRef: Lua stack overflow");
+	}
+}
+
+[[noreturn]] void throwVmGone() {
+	throw std::logic_error("luacpp: LuaRef used after its Lua::State was destroyed");
+}
+
+} // namespace
+
+LuaRef LuaRef::fromStack(lua_State* state, int index) {
+	detail::StateContext& ctx = contextOf(state);
+	index = lua_absindex(state, index);
+	reserve(state, 2);
+	LuaRef ref;
+	ref.m_alive = livenessToken(ctx);
+	ref.m_registry = lua_topointer(state, LUA_REGISTRYINDEX);
+	lua_rawgeti(state, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+	ref.m_main = lua_tothread(state, -1);
+	lua_pop(state, 1);
+	lua_pushvalue(state, index); // nil for an index past the top
+	ref.m_ref = luaL_ref(state, LUA_REGISTRYINDEX); // pops; LUA_REFNIL for nil
+	return ref;
+}
+
+LuaRef::LuaRef(const LuaRef& other)
+	: m_main(other.m_main), m_registry(other.m_registry), m_alive(other.m_alive) {
+	if (m_main == nullptr || m_alive.expired() || other.m_ref == LUA_REFNIL) return;
+	reserve(m_main, 1);
+	lua_rawgeti(m_main, LUA_REGISTRYINDEX, other.m_ref);
+	m_ref = luaL_ref(m_main, LUA_REGISTRYINDEX);
+}
+
+LuaRef::LuaRef(LuaRef&& other) noexcept
+	: m_main(other.m_main), m_registry(other.m_registry), m_ref(other.m_ref),
+	  m_alive(std::move(other.m_alive)) {
+	other.m_main = nullptr;
+	other.m_registry = nullptr;
+	other.m_ref = LUA_REFNIL;
+}
+
+LuaRef& LuaRef::operator=(const LuaRef& other) {
+	if (this != &other) *this = LuaRef(other);
+	return *this;
+}
+
+LuaRef& LuaRef::operator=(LuaRef&& other) noexcept {
+	if (this != &other) {
+		release();
+		m_main = other.m_main;
+		m_registry = other.m_registry;
+		m_ref = other.m_ref;
+		m_alive = std::move(other.m_alive);
+		other.m_main = nullptr;
+		other.m_registry = nullptr;
+		other.m_ref = LUA_REFNIL;
+	}
+	return *this;
+}
+
+LuaRef::~LuaRef() {
+	release();
+}
+
+void LuaRef::reset() noexcept {
+	release();
+}
+
+void LuaRef::release() noexcept {
+	// luaL_unref pushes one value and allocates nothing (the slot exists).
+	if (m_main != nullptr && m_ref != LUA_REFNIL && !m_alive.expired() &&
+	    lua_checkstack(m_main, 1)) {
+		luaL_unref(m_main, LUA_REGISTRYINDEX, m_ref);
+	}
+	m_main = nullptr;
+	m_registry = nullptr;
+	m_ref = LUA_REFNIL;
+	m_alive.reset();
+}
+
+bool LuaRef::belongsTo(lua_State* state) const noexcept {
+	return m_main != nullptr && !m_alive.expired() &&
+	       lua_topointer(state, LUA_REGISTRYINDEX) == m_registry;
+}
+
+void LuaRef::push(lua_State* state) const {
+	if (m_main == nullptr) {
+		lua_pushnil(state);
+		return;
+	}
+	if (m_alive.expired()) throwVmGone();
+	if (lua_topointer(state, LUA_REGISTRYINDEX) != m_registry) {
+		throw std::logic_error("luacpp: LuaRef used with a lua_State of another VM");
+	}
+	lua_rawgeti(state, LUA_REGISTRYINDEX, m_ref); // nil for LUA_REFNIL
+}
+
+lua_State* LuaRef::pushValue() const {
+	if (m_alive.expired()) throwVmGone();
+	reserve(m_main, 3); // value, and for field access a key and the result
+	lua_rawgeti(m_main, LUA_REGISTRYINDEX, m_ref);
+	return m_main;
+}
+
+lua_State* LuaRef::pushTable() const {
+	if (m_main == nullptr) throw TypeMismatchException(Type::Table, Type::Nil, "LuaRef");
+	lua_State* state = pushValue();
+	const int type = lua_type(state, -1);
+	if (type != LUA_TTABLE) {
+		lua_pop(state, 1);
+		throw TypeMismatchException(Type::Table, static_cast<Type>(type), "LuaRef");
+	}
+	return state;
+}
+
+void LuaRef::rawGetAndRemoveTable(lua_State* state) {
+	lua_rawget(state, -2);
+	lua_remove(state, -2);
+}
+
+Type LuaRef::type() const {
+	if (m_main == nullptr) return Type::Nil;
+	lua_State* state = pushValue();
+	const int type = lua_type(state, -1);
+	lua_pop(state, 1);
+	return static_cast<Type>(type);
+}
+
+bool operator==(const LuaRef& a, const LuaRef& b) {
+	if (a.m_main == nullptr || b.m_main == nullptr) return a.isNil() && b.isNil();
+	if (a.m_registry != b.m_registry) return false;
+	lua_State* state = a.pushValue();
+	StackGuard guard(state);
+	b.push(state);
+	return lua_rawequal(state, -1, -2) != 0;
+}
+
+} // namespace Lua

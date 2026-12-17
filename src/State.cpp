@@ -8,6 +8,7 @@
 #include <algorithm> //std::max
 #include <cassert>
 #include <cstddef>
+#include <cstring>   //std::strlen
 #include <stdexcept> //std::logic_error
 #include <string>
 #include <limits>    //std::numeric_limits
@@ -397,6 +398,27 @@ LuaError::Status State::loadAndExecuteScript(const File& path) {
 	return finishCall(callFunction(0, LUA_MULTRET));
 }
 
+std::optional<LuaRef> State::load(const char* code, const char* chunkName) {
+	const auto rc = static_cast<LuaError::Status>(luaL_loadbufferx(
+	    m_state, code, std::strlen(code), chunkName != nullptr ? chunkName : code,
+	    detail::chunkMode(m_state)));
+	if (reportStatus(LuaError::Category::Load, rc) != LuaError::Status::Ok) return std::nullopt;
+	StackGuard guard(m_state); // pops the chunk, also when fromStack throws
+	return LuaRef::fromStack(m_state, -1);
+}
+
+std::optional<LuaRef> State::load(const std::string& code, const char* chunkName) {
+	return load(code.c_str(), chunkName);
+}
+
+std::optional<LuaRef> State::load(const File& path) {
+	if (reportStatus(LuaError::Category::Load, Registry::loadFile(m_state, path)) != LuaError::Status::Ok) {
+		return std::nullopt;
+	}
+	StackGuard guard(m_state);
+	return LuaRef::fromStack(m_state, -1);
+}
+
 Type State::getType(int index) const {
 	return static_cast<Type>(lua_type(m_state, index));
 }
@@ -471,8 +493,7 @@ bool State::loadFunction(const detail::CString& funcName) {
 	return false;
 }
 
-LuaError::Status State::prepareCall(const char* api, const detail::CString& name,
-                                    std::size_t numArgs, int numResults) {
+bool State::hasCallStackRoom(std::size_t numArgs, int numResults) {
 	// A host call only has the stack Lua left it (LUA_MINSTACK on a fresh VM)
 	// and the API does not check pushes: reserve the function slot, every
 	// argument and the fixed results up front, plus LUA_MINSTACK so pushing
@@ -482,19 +503,48 @@ LuaError::Status State::prepareCall(const char* api, const detail::CString& name
 	// lua_checkstack leaves the stack at its error size until the next GC.
 	const std::size_t results = numResults > 0 ? static_cast<std::size_t>(numResults) : 0;
 	const std::size_t needed = std::max(numArgs, results) + 1 + LUA_MINSTACK;
-	if (numArgs > kMaxStackSlots || needed > kMaxStackSlots ||
-	    !lua_checkstack(m_state, static_cast<int>(needed))) {
-		reportError(LuaError{
-		    LuaError::Category::Runtime, LuaError::Status::StackOverflow,
-		    std::string(api) + ": '" + std::string(name.view()) + "': Lua stack cannot hold " +
-		    std::to_string(numArgs) + " arguments and " + std::to_string(results) + " results"});
-		return LuaError::Status::StackOverflow;
+	return numArgs <= kMaxStackSlots && needed <= kMaxStackSlots &&
+	       lua_checkstack(m_state, static_cast<int>(needed));
+}
+
+LuaError::Status State::reportCallStackOverflow(const char* api, std::string_view callee,
+                                                std::size_t numArgs, int numResults) {
+	const std::size_t results = numResults > 0 ? static_cast<std::size_t>(numResults) : 0;
+	reportError(LuaError{
+	    LuaError::Category::Runtime, LuaError::Status::StackOverflow,
+	    std::string(api) + ": " + std::string(callee) + ": Lua stack cannot hold " +
+	    std::to_string(numArgs) + " arguments and " + std::to_string(results) + " results"});
+	return LuaError::Status::StackOverflow;
+}
+
+LuaError::Status State::prepareCall(const char* api, const detail::CString& name,
+                                    std::size_t numArgs, int numResults) {
+	if (!hasCallStackRoom(numArgs, numResults)) {
+		return reportCallStackOverflow(api, "'" + std::string(name.view()) + "'", numArgs, numResults);
 	}
 	if (!loadFunction(name)) {
 		// loadFunction already popped the non-function value on failure.
 		reportError(LuaError{
 		    LuaError::Category::Runtime, LuaError::Status::FunctionNotFound,
 		    std::string(api) + ": '" + std::string(name.view()) + "' is not a function"});
+		return LuaError::Status::FunctionNotFound;
+	}
+	return LuaError::Status::Ok;
+}
+
+LuaError::Status State::prepareCall(const char* api, const LuaRef& fn,
+                                    std::size_t numArgs, int numResults) {
+	if (!hasCallStackRoom(numArgs, numResults)) {
+		return reportCallStackOverflow(api, "reference", numArgs, numResults);
+	}
+	fn.push(m_state); // throws (nothing pushed) for another VM or a dead one
+	const int type = lua_type(m_state, -1);
+	if (type != LUA_TFUNCTION) {
+		lua_pop(m_state, 1);
+		reportError(LuaError{
+		    LuaError::Category::Runtime, LuaError::Status::FunctionNotFound,
+		    std::string(api) + ": reference is not a function (" +
+		    lua_typename(m_state, type) + ")"});
 		return LuaError::Status::FunctionNotFound;
 	}
 	return LuaError::Status::Ok;
