@@ -413,7 +413,7 @@ public:
 		if (executeFunction<detail::resultCount<T>()>(name, args...) != LuaError::Status::Ok) {
 			return std::nullopt;
 		}
-		return popTypedReturn<T>();
+		return popTypedReturn<T>("executeFunctionReturning", &name);
 	}
 
 	/// executeFunctionReturning for the function @p fn refers to.
@@ -422,7 +422,7 @@ public:
 		if (executeFunction<detail::resultCount<T>()>(fn, args...) != LuaError::Status::Ok) {
 			return std::nullopt;
 		}
-		return popTypedReturn<T>();
+		return popTypedReturn<T>("executeFunctionReturning", nullptr);
 	}
 
 	/// Array-argument variant of executeFunctionReturning. The return type
@@ -433,7 +433,7 @@ public:
 		if (executeFunctionWithArgsArray<1>(name, args, numArgs) != LuaError::Status::Ok) {
 			return std::nullopt;
 		}
-		return popTypedReturn<T>();
+		return popTypedReturn<T>("executeFunctionWithArgsArrayReturning", &name);
 	}
 
 #if LUACPP_HAS_SPAN
@@ -752,36 +752,68 @@ private:
 	//
 	// Tuple/pair T: the call reserved one slot per element; each is read with
 	// its own Stack<E>::tryGet and all slots are popped regardless of outcome.
+	//
+	// A result of the wrong type is reported as ResultTypeMismatch through
+	// the handler, after the results are popped, (@p api and the function: @p name, or a reference when
+	// null) and yields nullopt.
 	template <typename T>
-	std::optional<T> popTypedReturn() {
+	std::optional<T> popTypedReturn(const char* api, const detail::CString* name) {
 		static_assert(!detail::is_borrowed_string_v<T>,
 		              "luacpp: std::string_view / const char* cannot be a return "
 		              "type here — the Lua string is popped before you can read it. "
 		              "Use std::string.");
 		if constexpr (detail::is_tuple_like_v<T>) {
 			constexpr int count = detail::resultCount<T>();
+			std::optional<LuaError> error;
 			std::optional<T> result = readTupleFromTop<T>(
-				std::make_index_sequence<static_cast<std::size_t>(count)>{});
-			popStack(count);
+				api, name, error, std::make_index_sequence<static_cast<std::size_t>(count)>{});
+			popStack(count); // before the report: a throwing handler leaves the stack clean
+			if (error) reportError(std::move(*error));
 			return result;
 		} else {
 			std::optional<T> result = Stack<T>::tryGet(m_state, -1);
+			if (!result) {
+				LuaError error = resultTypeMismatch(api, name, 1, 1, &describeReadFailure<T>);
+				popStack(1);
+				reportError(std::move(error));
+				return result;
+			}
 			popStack(1);
 			return result;
 		}
 	}
 
 	template <typename T, std::size_t... I>
-	std::optional<T> readTupleFromTop(std::index_sequence<I...>) {
+	std::optional<T> readTupleFromTop(const char* api, const detail::CString* name,
+	                                  std::optional<LuaError>& error, std::index_sequence<I...>) {
 		constexpr int count = static_cast<int>(sizeof...(I));
 		// Element I sits at stack index -(count - I).
 		std::tuple<std::optional<std::tuple_element_t<I, T>>...> parts{
 			Stack<std::tuple_element_t<I, T>>::tryGet(m_state, static_cast<int>(I) - count)...};
 		if (!(std::get<I>(parts).has_value() && ...)) {
+			const bool ok[] = {std::get<I>(parts).has_value()...};
+			constexpr NativeFunction describers[] = {&describeReadFailure<std::tuple_element_t<I, T>>...};
+			int first = 0;
+			while (ok[first]) ++first;
+			error = resultTypeMismatch(api, name, first + 1, count - first, describers[first]);
 			return std::nullopt;
 		}
 		return T(std::move(*std::get<I>(parts))...);
 	}
+
+	// Raises the Lua error Stack<T>::get gives for the value on top; run
+	// protected by resultTypeMismatch only to obtain its message.
+	template <typename T>
+	static int describeReadFailure(lua_State* state) {
+		(void)Stack<T>::get(state, -1);
+		return 0;
+	}
+
+	/// The ResultTypeMismatch error for result @p position (1-based), found
+	/// @p depth slots below the top, with the message @p describer raises.
+	/// Stack unchanged.
+	LuaError resultTypeMismatch(const char* api, const detail::CString* name, int position,
+	                            int depth, NativeFunction describer);
 
 	/**
 	 * @brief loads a function from the global scope onto the stack

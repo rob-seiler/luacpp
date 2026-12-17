@@ -122,6 +122,7 @@ struct LuaError {
 		Interrupted         = -4,  // state.limits.interrupt() stopped the call
 		BudgetExceeded      = -5,  // state.limits instruction budget used up
 		StackOverflow       = -6,  // executeFunction*: stack cannot hold the arguments / results
+		ResultTypeMismatch  = -7,  // executeFunction*Returning: a result is not of the requested type
 	};
 
 	Category   category;

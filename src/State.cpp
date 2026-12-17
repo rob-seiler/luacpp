@@ -493,6 +493,26 @@ bool State::loadFunction(const detail::CString& funcName) {
 	return false;
 }
 
+LuaError State::resultTypeMismatch(const char* api, const detail::CString* name, int position,
+                                   int depth, NativeFunction describer) {
+	// Cold path: rerun the read as Stack<T>::get, protected, for the message
+	// a bound function would get for the same value ("number expected, got nil").
+	const int slot = lua_absindex(m_state, -depth);
+	std::string reason = std::string("unexpected ") + luaL_typename(m_state, slot);
+	if (lua_checkstack(m_state, 2)) {
+		lua_pushcfunction(m_state, describer);
+		lua_pushvalue(m_state, slot);
+		if (lua_pcall(m_state, 1, 0, 0) != LUA_OK) {
+			if (const char* message = lua_tostring(m_state, -1)) reason = message;
+			lua_pop(m_state, 1);
+		}
+	}
+	const std::string callee = name != nullptr ? "'" + std::string(name->view()) + "'" : "reference";
+	return LuaError{LuaError::Category::Runtime, LuaError::Status::ResultTypeMismatch,
+	                std::string(api) + ": " + callee + ": result " + std::to_string(position) +
+	                    ": " + reason};
+}
+
 bool State::hasCallStackRoom(std::size_t numArgs, int numResults) {
 	// A host call only has the stack Lua left it (LUA_MINSTACK on a fresh VM)
 	// and the API does not check pushes: reserve the function slot, every

@@ -36,6 +36,7 @@ const char* describe(LuaError::Status status) noexcept {
 		case LuaError::Status::Interrupted:         return "Interrupted";
 		case LuaError::Status::BudgetExceeded:      return "BudgetExceeded";
 		case LuaError::Status::StackOverflow:       return "StackOverflow";
+		case LuaError::Status::ResultTypeMismatch:  return "ResultTypeMismatch";
 	}
 	return "Unknown";
 }
