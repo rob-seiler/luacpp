@@ -1,0 +1,65 @@
+# Windows A/B benchmark: MSVC with and without LTO, and clang-cl, built from
+# one luacpp ref on one runner. Hosted runners vary between runs, so only the
+# ratios within one job count, and only above ~5-10 %. Linux is measured
+# locally (run_linux.sh): steadier numbers, and perf.
+#
+# Runs on every push to bench-tools (luacpp master), or manually with a ref.
+name: Benchmarks (Windows)
+
+on:
+  push:
+    branches: [ "bench-tools" ]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: luacpp ref to measure
+        default: master
+      rounds:
+        description: Rounds per benchmark (best value counts)
+        default: '5'
+
+env:
+  BENCHES: hostcall dispatch script alloc
+  COMMON: >-
+    -DLUACPP_BUILD_BENCHMARKS=ON -DLUACPP_BUILD_TESTS=OFF
+    -DBUILD_EXAMPLES=OFF -DLUACPP_INSTALL=OFF
+
+jobs:
+  windows:
+    name: MSVC with and without LTO, clang-cl
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4 # the tools (this branch)
+
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ inputs.ref || 'master' }}
+        path: src
+
+    - name: Build
+      shell: bash
+      run: |
+        build() { # name extra-cmake-args...
+          name=$1; shift
+          cmake -S src -B "build-$name" "$@" $COMMON
+          for bench in $BENCHES; do # an older ref may lack a benchmark
+            cmake --build "build-$name" --config Release -j 4 --target "luacpp_bench_$bench" \
+              || echo "::warning::$name has no luacpp_bench_$bench"
+          done
+        }
+        build msvc -DLUACPP_ENABLE_LTO=OFF
+        build msvc-lto -DLUACPP_ENABLE_LTO=ON
+        build clang-cl -T ClangCL -DLUACPP_ENABLE_LTO=OFF \
+          || echo "::warning::clang-cl configure failed, compared without it"
+
+    - name: Run
+      shell: bash
+      run: |
+        python bench_compare.py --rounds "${{ inputs.rounds || '5' }}" --bench $BENCHES \
+          --config msvc=build-msvc --config msvc-lto=build-msvc-lto --config clang-cl=build-clang-cl \
+          | tee results.md >> "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: benchmarks-windows
+        path: results.md
