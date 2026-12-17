@@ -89,7 +89,9 @@ auto hit = state.executeFunctionReturning<
 ```
 
 The result is `nullopt` when the call fails or any element has the wrong
-type. Return values the function does not produce read as `nil`: a plain
+type. A wrong type is reported through the error handler as
+`ResultTypeMismatch`, naming the result
+(`executeFunctionReturning: 'lookup': result 2: string expected, got number`). Return values the function does not produce read as `nil`: a plain
 element then fails the whole read, a `std::optional` element becomes
 `nullopt`.
 
