@@ -22,6 +22,7 @@ module;
 #include <luacpp/Metatable.hpp>
 #include <luacpp/PoolAllocator.hpp>
 #include <luacpp/Registry.hpp>
+#include <luacpp/ScriptError.hpp>
 #include <luacpp/Stack.hpp>
 #include <luacpp/StackGuard.hpp>
 #include <luacpp/State.hpp>
@@ -80,6 +81,7 @@ using ::Lua::DefaultStackGuard;
 // Error handling
 using ::Lua::LuaError;
 using ::Lua::LuaException;
+using ::Lua::ScriptError;
 using ::Lua::LuaMessage;
 using ::Lua::operator<<;
 using ::Lua::ErrorPolicy;

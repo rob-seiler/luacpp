@@ -426,6 +426,11 @@ void raiseCppException(lua_State* L, const char* what) {
 	std::abort();
 }
 
+void raiseScriptError(lua_State* L, const char* what) {
+	luaL_error(L, "%s", what != nullptr ? what : "");
+	std::abort();
+}
+
 void raiseNotOwning(lua_State* L) {
 	luaL_error(L, "std::shared_ptr result does not own its object (empty control "
 	              "block); return std::ref(object) for a non-owning reference");

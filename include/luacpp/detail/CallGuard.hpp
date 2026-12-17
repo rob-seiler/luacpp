@@ -11,6 +11,8 @@
 // carrying its what(), and any other C++ exception into "C++ exception:
 // unknown". Lua's own errors pass through unchanged.
 
+#include "../ScriptError.hpp"
+
 #include <exception>
 #include <string>
 
@@ -21,10 +23,13 @@ namespace detail {
 
 /// Raises a Lua error "<where>C++ exception: <what>". Defined in src/UserDataRef.cpp.
 [[noreturn]] void raiseCppException(lua_State* state, const char* what);
+/// Raises a Lua error "<where><what>" (a ScriptError). Defined in src/UserDataRef.cpp.
+[[noreturn]] void raiseScriptError(lua_State* state, const char* what);
 
 template <typename Body>
 int callCatching(lua_State* state, Body&& body) {
 	std::string what;
+	bool forScript = false;
 	try {
 		return body();
 	} catch (void*) { // NOLINT(misc-throw-by-value-catch-by-reference,cert-err09-cpp,cert-err61-cpp)
@@ -32,6 +37,14 @@ int callCatching(lua_State* state, Body&& body) {
 		// converts to void*; the type itself is private to ldo.c). Lua's own
 		// catch must see it untouched.
 		throw;
+	} catch (const ScriptError& e) {
+		// Meant for the script author: the message as is, no prefix.
+		forScript = true;
+		try {
+			what = e.what();
+		} catch (...) {
+			what.clear();
+		}
 	} catch (const std::exception& e) {
 		// Copy and leave the handler before raising: the Lua error is itself
 		// a C++ exception and must not be thrown from inside this catch.
@@ -44,6 +57,7 @@ int callCatching(lua_State* state, Body&& body) {
 		// Not a std::exception (throw 42): no message to carry.
 		what = "unknown";
 	}
+	if (forScript) raiseScriptError(state, what.c_str());
 	raiseCppException(state, what.c_str());
 }
 

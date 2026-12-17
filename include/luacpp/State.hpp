@@ -4,6 +4,7 @@
 #include "Basics.hpp"
 #include "Table.hpp"
 #include "Registry.hpp"
+#include "ScriptError.hpp"
 #include "Generic.hpp"
 #include "Debug.hpp"
 #include "File.hpp"
@@ -525,6 +526,21 @@ public:
 	 * @brief Get the number of values on the stack
 	*/
 	int getStackSize() const;
+
+	/**
+	 * @brief Run a full garbage collection cycle, finalizers (__gc) included.
+	 *
+	 * For determinism, not safety: finalizers of objects a run left behind
+	 * otherwise run during a later run and spend its instruction budget. The
+	 * collection itself is host-side (no budget); an error in a finalizer
+	 * becomes a warning, as Lua does. Collecting frees only what is already
+	 * unreachable; it does not drop references.
+	 */
+	void collectGarbage();
+
+	/// One incremental step (lua_gc LUA_GCSTEP with @p kilobytes); true if
+	/// it finished a cycle.
+	bool collectGarbageStep(int kilobytes = 0);
 	
 	/**
 	 * @brief Pop a number of values from the stack

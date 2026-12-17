@@ -85,6 +85,26 @@ int main() {
 
 `setReturnValue` pushes its arguments onto the stack and returns the count — exactly what Lua expects as the return value of a C callback.
 
+## Raising errors
+
+An exception thrown from a registered or bound function becomes an ordinary Lua error with the calling script's position; a script can catch it with `pcall`. Throw `Lua::ScriptError` for a message meant for the script author: it is raised as is (`motion:2: moveTo: velocity must be positive, got -1.000000`), like `luaL_error`. Any formatting works:
+
+<!-- snippet-prelude
+#include <stdexcept>
+#include <string>
+-->
+```c++
+lua.registerMethod("moveTo", [](Lua::State& s) -> int {
+    const double velocity = s.getArgument<double>(1);
+    if (velocity <= 0.0) {
+        throw Lua::ScriptError("moveTo: velocity must be positive, got " + std::to_string(velocity));
+    }
+    return 0;
+});
+```
+
+Any other `std::exception` is raised as `C++ exception: <what>` (it usually reports a host problem, not a script mistake), and an exception of another type as `C++ exception: unknown`.
+
 ## When to use which
 
 | Method | Use when |

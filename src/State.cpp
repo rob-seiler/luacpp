@@ -419,6 +419,14 @@ std::optional<LuaRef> State::load(const File& path) {
 	return LuaRef::fromStack(m_state, -1);
 }
 
+void State::collectGarbage() {
+	lua_gc(m_state, LUA_GCCOLLECT);
+}
+
+bool State::collectGarbageStep(int kilobytes) {
+	return lua_gc(m_state, LUA_GCSTEP, kilobytes) != 0;
+}
+
 LuaRef State::newTable(int arraySize, int fieldCount) {
 	if (!lua_checkstack(m_state, 1)) throw std::runtime_error("luacpp: newTable: Lua stack overflow");
 	lua_createtable(m_state, arraySize, fieldCount);

@@ -215,6 +215,30 @@ TEST_F(BindingSafetyTest, CppExceptionBecomesALuaError) {
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
+// The error carries the calling script's position, as luaL_error would.
+TEST_F(BindingSafetyTest, CppExceptionCarriesTheScriptPosition) {
+	lua.registerMethod("moveTo", [](State&) -> int { throw std::invalid_argument("bad velocity"); });
+	std::optional<LuaRef> chunk = lua.load("\nmoveTo(1)", "=motion");
+	ASSERT_TRUE(chunk.has_value());
+	EXPECT_EQ(lua.executeFunction(*chunk), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("motion:2: C++ exception: bad velocity"), std::string::npos)
+	    << lastMessage(log);
+}
+
+// A ScriptError is raised as is: position and message, no prefix.
+TEST_F(BindingSafetyTest, ScriptErrorIsRaisedWithoutPrefix) {
+	lua.registerMethod("moveTo", [](State&) -> int { throw ScriptError("velocity must be positive"); });
+	std::optional<LuaRef> chunk = lua.load("\nmoveTo(1)", "=motion");
+	ASSERT_TRUE(chunk.has_value());
+	EXPECT_EQ(lua.executeFunction(*chunk), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("motion:2: velocity must be positive"), std::string::npos)
+	    << lastMessage(log);
+	EXPECT_EQ(lastMessage(log).find("C++ exception"), std::string::npos) << lastMessage(log);
+
+	run("ok, msg = pcall(moveTo, 1)");
+	EXPECT_EQ(lua.variables.read<std::string>("msg"), "velocity must be positive"); // pcall'd C function: no position
+}
+
 // Any other C++ exception is a Lua error too (Lua itself would map it to a
 // message-less status -1); Lua's own errors keep their message.
 TEST_F(BindingSafetyTest, NonStdExceptionBecomesALuaError) {
