@@ -150,6 +150,14 @@ void LuaRef::rawGetAndRemoveTable(lua_State* state) {
 	lua_remove(state, -2);
 }
 
+bool LuaRef::setMetatable(const char* name) const {
+	lua_State* state = pushTable();
+	StackGuard guard(state); // pops the table (and a missing metatable's nil)
+	if (luaL_getmetatable(state, name) != LUA_TTABLE) return false;
+	lua_setmetatable(state, -2);
+	return true;
+}
+
 Type LuaRef::type() const {
 	if (m_main == nullptr) return Type::Nil;
 	lua_State* state = pushValue();

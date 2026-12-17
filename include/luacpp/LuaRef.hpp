@@ -107,6 +107,36 @@ public:
 		Table(state, -1).setElement(std::move(key), std::move(value));
 	}
 
+	/**
+	 * @brief setField that returns the ref, to build a table in one
+	 *        expression:
+	 *
+	 *     Lua::LuaRef result = lua.newTable()
+	 *         .set("ok", true)
+	 *         .set("reason", std::optional<std::string>{})   // empty: no field
+	 *         .set("measurements", lua.newTable().set("Fmax", 12.5));
+	 *
+	 * An empty std::optional writes nil, so the field is left out. A LuaRef
+	 * value stores the referenced value itself: the same table under two keys
+	 * is one table.
+	 */
+	template <typename Key, typename Value>
+	LuaRef& set(Key key, Value value) & {
+		setField(std::move(key), std::move(value));
+		return *this;
+	}
+	template <typename Key, typename Value>
+	LuaRef&& set(Key key, Value value) && {
+		setField(std::move(key), std::move(value));
+		return std::move(*this);
+	}
+
+	/// Give the referenced table the metatable registered under @p name
+	/// (luaL_newmetatable / Metatable<T>); false, and nothing changed, if
+	/// there is none. Throws TypeMismatchException if the value is not a
+	/// table: a bound userdata keeps the metatable its type checks rely on.
+	bool setMetatable(const char* name) const;
+
 	/// Raw equality of the referenced values; refs of different VMs are unequal.
 	friend bool operator==(const LuaRef& a, const LuaRef& b);
 	friend bool operator!=(const LuaRef& a, const LuaRef& b) { return !(a == b); }

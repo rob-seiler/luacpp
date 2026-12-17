@@ -134,6 +134,24 @@ auto title   = window.tryGet<std::string>();        // std::optional
 bool same    = (cfg == lua.variables.ref("config")); // raw equality
 ```
 
+`lua.newTable()` creates an anonymous table; `set` returns the ref, so a
+nested result is one expression. An empty `std::optional` leaves the field
+out, and a ref stored under two keys stays one table:
+
+<!-- snippet-prelude
+#include <luacpp/LuaRef.hpp>
+-->
+```c++
+Lua::LuaRef measurement = lua.newTable().set("name", "Fmax").set("value", 12.5);
+Lua::LuaRef result = lua.newTable()
+    .set("ok", true)
+    .set("reason", std::optional<std::string>{})          // no field
+    .set("byId", lua.newTable().set(7, measurement))
+    .set("byName", lua.newTable().set("Fmax", measurement));
+result.setMetatable("rx.CommandResult");                   // false if not registered
+lua.executeFunction("onResult", result);
+```
+
 Rules:
 
 - A ref to a global holds the value the global had when the ref was made.
