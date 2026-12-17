@@ -53,15 +53,15 @@ Registry::Registry(lua_State* L) : Table(L, LUA_REGISTRYINDEX) {
 	m_integerKeysReserved = true;
 }
 
-LuaError::Status Registry::loadScript(Generic key, const char* src) {
+LuaError::Status Registry::loadScript(Generic key, const char* src, const char* chunkName) {
 	switch (key.getType()) {
-		case Type::Boolean: return loadScript(key.get<bool>(), src);
+		case Type::Boolean: return loadScript(key.get<bool>(), src, chunkName);
 		case Type::Number:
 			if (key.isInteger()) {
-				return loadScript(key.get<int64_t>(), src);
+				return loadScript(key.get<int64_t>(), src, chunkName);
 			}
-			return loadScript(key.get<double>(), src);
-		case Type::String: return loadScript(key.get<std::string>().c_str(), src);
+			return loadScript(key.get<double>(), src, chunkName);
+		case Type::String: return loadScript(key.get<std::string>().c_str(), src, chunkName);
 		default: return LuaError::Status::InvalidKey;
 	}
 }
@@ -108,10 +108,12 @@ bool Registry::copyContent(Registry& other) {
 	return true;
 }
 
-LuaError::Status Registry::loadString(lua_State* state, const char* src) {
-	// luaL_loadstring plus the VM's StatePolicy load mode.
-	return static_cast<LuaError::Status>(
-		luaL_loadbufferx(state, src, std::strlen(src), src, detail::chunkMode(state)));
+LuaError::Status Registry::loadString(lua_State* state, const char* src, const char* chunkName,
+                                      const char* mode) {
+	// luaL_loadstring plus a chunk name and the VM's StatePolicy load mode.
+	return static_cast<LuaError::Status>(luaL_loadbufferx(
+		state, src, std::strlen(src), chunkName != nullptr ? chunkName : src,
+		detail::chunkMode(state, mode)));
 }
 
 LuaError::Status Registry::loadFile(lua_State* state, const File& path) {

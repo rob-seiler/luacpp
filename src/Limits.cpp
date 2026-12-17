@@ -5,6 +5,7 @@
 #include <lua/lua.hpp>
 
 #include <algorithm>
+#include <cstring>
 #include <exception>
 #include <numeric>
 #include <string>
@@ -237,9 +238,11 @@ void applyBasePolicy(lua_State* L, const StateContext* ctx) {
 	}
 }
 
-const char* chunkMode(lua_State* L) noexcept {
+const char* chunkMode(lua_State* L, const char* requested) noexcept {
 	const StateContext* ctx = StateRegistry::find(L);
-	return (ctx != nullptr && !ctx->binaryChunks) ? "t" : nullptr;
+	if (ctx == nullptr || ctx->binaryChunks) return requested;
+	if (requested == nullptr || std::strchr(requested, 't') != nullptr) return "t";
+	return "";
 }
 
 } // namespace detail

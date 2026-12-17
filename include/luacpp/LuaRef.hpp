@@ -137,6 +137,19 @@ public:
 	/// table: a bound userdata keeps the metatable its type checks rely on.
 	bool setMetatable(const char* name) const;
 
+	/**
+	 * @brief Run the referenced main chunk (State::load) with @p env as its
+	 *        globals (_ENV) from now on; nil for none.
+	 *
+	 * Sets the chunk's _ENV upvalue. Functions the chunk defined in earlier
+	 * runs share that upvalue and see @p env too; give every run a fresh
+	 * table to keep runs apart. Throws std::logic_error if the value is not
+	 * a Lua function whose first upvalue is _ENV (a C function, a function
+	 * not using globals, a binary chunk stripped of names) or @p env belongs
+	 * to another VM.
+	 */
+	void setEnvironment(const LuaRef& env) const;
+
 	/// Raw equality of the referenced values; refs of different VMs are unequal.
 	friend bool operator==(const LuaRef& a, const LuaRef& b);
 	friend bool operator!=(const LuaRef& a, const LuaRef& b) { return !(a == b); }

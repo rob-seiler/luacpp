@@ -111,6 +111,25 @@ std::optional<Lua::LuaRef> chunk = lua.load("runs = (runs or 0) + 1", "=evaluati
 if (chunk) lua.executeFunction(*chunk);             // compiled once, run often
 ```
 
+`load` takes Lua's chunk name (`"=evaluation"` reads as `evaluation:3:` in
+errors) and mode (`"t"`, `"b"`, `"bt"`, narrowed to text by
+`StatePolicy::binaryChunks`); `loadScript(key, code, chunkName)` takes the
+same name. To run one compiled chunk in fresh globals every time, give it a
+new environment before each run:
+
+<!-- snippet-prelude
+#include <luacpp/LuaRef.hpp>
+-->
+```c++
+std::optional<Lua::LuaRef> evaluation = lua.load("result = 1", "=evaluation", "t");
+Lua::LuaRef env = lua.newTable().set("math", lua.variables.ref("math"));
+evaluation->setEnvironment(env);                    // the chunk's _ENV
+lua.executeFunction(*evaluation);                   // writes env.result, not a global
+```
+
+Functions the chunk defined in an earlier run share its `_ENV` and see the
+new environment too.
+
 `executeFunction` and `executeFunctionReturning` take a ref wherever they
 take a name, with the same error reporting and limits. Refs are also
 arguments, return values of bound functions and parameters:

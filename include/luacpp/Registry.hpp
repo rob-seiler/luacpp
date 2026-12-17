@@ -21,16 +21,17 @@ class Registry : public Table {
 public:
 	Registry(lua_State* L);
 
-	LuaError::Status loadScript(Generic key, const char* src);
+	LuaError::Status loadScript(Generic key, const char* src, const char* chunkName = nullptr);
 	LuaError::Status loadScriptFromFile(Generic key, const File& path);
 
 	// Scripts live in a private table of the registry, not in the registry
 	// itself: its integer keys belong to luaL_ref (and LUA_RIDX_*), so a
 	// script key 1 or 4 would replace Lua's or luacpp's own references.
+	// @p chunkName as for State::load; null names the chunk after its source.
 	template <typename T>
-	LuaError::Status loadScript(T key, const char* src) {
+	LuaError::Status loadScript(T key, const char* src, const char* chunkName = nullptr) {
 		if (isInvalidKey(key)) return LuaError::Status::InvalidKey;
-		LuaError::Status res = loadString(m_state, src);
+		LuaError::Status res = loadString(m_state, src, chunkName);
 		if (res == LuaError::Status::Ok) {
 			Stack<T>::push(m_state, key);
 			storeScript(m_state);
@@ -67,8 +68,11 @@ public:
 	// implementation — see Registry.cpp for why we don't delegate to
 	// luaL_loadfile directly.
 	static LuaError::Status loadFile(lua_State* state, const File& path);
-	// Same for source text (State::loadAndExecuteScript(const char*)).
-	static LuaError::Status loadString(lua_State* state, const char* src);
+	// Same for source text (State::loadAndExecuteScript(const char*),
+	// State::load). Null @p chunkName: the source names the chunk; null
+	// @p mode: any, both narrowed by StatePolicy::binaryChunks.
+	static LuaError::Status loadString(lua_State* state, const char* src,
+	                                   const char* chunkName = nullptr, const char* mode = nullptr);
 
 private:
 	// A NaN or nil table key raises (unprotected here, so it would abort): a
