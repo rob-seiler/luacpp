@@ -17,6 +17,8 @@
 #include "detail/CallGuard.hpp"
 #include "detail/PushResult.hpp"
 #include "Synchronize.hpp"
+#include "Validity.hpp"
+#include "ScriptError.hpp"
 
 #include <type_traits>
 #include <tuple>
@@ -25,6 +27,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace Lua {
@@ -41,6 +45,27 @@ void addPropertyToMetatable(lua_State* L,
                             const char* propertyName,
                             Basics::NativeFunction getter,
                             Basics::NativeFunction setter);
+
+// Indexer tables of a bound class (see src/Bind.cpp): kind is "string",
+// "integer" or "any"; @p table "__indexers" or "__newindexers".
+void addIndexerToMetatable(lua_State* L,
+                           const char* metatableName,
+                           const char* table,
+                           const char* kind,
+                           Basics::NativeFunction func);
+
+// Sets metamethod @p event (__len, __pairs) on the class's metatable.
+void addMetamethodToMetatable(lua_State* L,
+                              const char* metatableName,
+                              const char* event,
+                              Basics::NativeFunction func);
+
+// pairs support: an empty key list pushed, a key appended (popped from the
+// top, at @p position), and with [self ... keyList] the iterator triple
+// (iterator, self, nil) pushed: returns 3.
+void pushKeyList(lua_State* L);
+void appendKey(lua_State* L, std::int64_t position);
+int pushPairsIterator(lua_State* L);
 
 // Records Base as a base class of Derived on Derived's metatable (both must be
 // registered). See detail/UserDataRef.hpp for the fields it writes.
@@ -114,6 +139,7 @@ int invokeMethod(lua_State* lvm, std::index_sequence<I...>) {
 	return callCatching(lvm, [lvm]() -> int {
 		T* self = checkUserData<T>(lvm, 1);
 		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		checkValid(*self);
 
 		if constexpr (std::is_void_v<R>) {
 			(self->*Method)(
@@ -151,6 +177,7 @@ int propertyGetter(lua_State* lvm) {
 	return callCatching(lvm, [lvm]() -> int {
 		T* self = checkUserData<T>(lvm, 1);
 		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		checkValid(*self);
 
 		static_assert(!is_tuple_like_v<FieldType>,
 		              "luacpp: std::tuple/std::pair members cannot be bound as a "
@@ -175,6 +202,7 @@ int propertySetter(lua_State* lvm) {
 	return callCatching(lvm, [lvm]() -> int {
 		T* self = checkUserData<T>(lvm, 1);
 		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		checkValid(*self);
 		self->*Field = ArgumentExtractor<FieldType>::extract(lvm, 2);
 		return 0;
 	});
@@ -195,6 +223,7 @@ int computedGetter(lua_State* lvm) {
 	return callCatching(lvm, [lvm]() -> int {
 		T* self = checkUserData<T>(lvm, 1);
 		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		checkValid(*self);
 		R result = (self->*Getter)();
 		CallState call(lvm);
 		pushResultAnchored(call, std::forward<R>(result), 1);
@@ -213,6 +242,7 @@ int computedSetter(lua_State* lvm) {
 	return callCatching(lvm, [lvm]() -> int {
 		T* self = checkUserData<T>(lvm, 1);
 		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		checkValid(*self);
 		(self->*Setter)(ArgumentExtractor<std::tuple_element_t<0, typename Traits::ArgsTuple>>
 			::extract(lvm, 2));
 		return 0;
@@ -256,6 +286,111 @@ void bindProperty(State& state, const char* name) {
 	}
 	addPropertyToMetatable(state.getState(), Metatable<T>::metatableName(), name,
 	                       getter, setter);
+}
+
+// Key kinds an indexer serves, chosen by its parameter type.
+template <typename K>
+constexpr const char* indexKindOf() {
+	using P = remove_cvref_t<K>;
+	if constexpr (std::is_same_v<P, std::string> || std::is_same_v<P, std::string_view>) {
+		return "string";
+	} else if constexpr (std::is_integral_v<P> && !std::is_same_v<P, bool>) {
+		return "integer";
+	} else {
+		static_assert(std::is_same_v<P, Generic>,
+		              "luacpp: an indexer key is a std::string / std::string_view, an "
+		              "integer type or Lua::Generic");
+		return "any";
+	}
+}
+
+template <typename K>
+std::optional<remove_cvref_t<K>> readIndexKey(lua_State* lvm, int index) {
+	using P = remove_cvref_t<K>;
+	if constexpr (std::is_same_v<P, Generic>) {
+		return Generic::fromStack(index, lvm);
+	} else {
+		return Stack<P>::tryGet(lvm, index);
+	}
+}
+
+template <auto Lookup>
+int indexerWrapper(lua_State* lvm) {
+	using Traits = MethodTraits<decltype(Lookup)>;
+	using T      = typename Traits::ClassType;
+	using R      = typename Traits::ReturnType;
+	using K      = std::tuple_element_t<0, typename Traits::ArgsTuple>;
+
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		checkValid(*self);
+		auto key = readIndexKey<K>(lvm, 2);
+		if (!key) {
+			Basics::pushNil(lvm); // a key of this kind that does not convert
+			return 1;
+		}
+		R result = (self->*Lookup)(*key);
+		CallState call(lvm);
+		pushResultAnchored(call, std::forward<R>(result), 1);
+		return 1;
+	});
+}
+
+template <auto Assign>
+int newIndexerWrapper(lua_State* lvm) {
+	using Traits = MethodTraits<decltype(Assign)>;
+	using T      = typename Traits::ClassType;
+	using K      = std::tuple_element_t<0, typename Traits::ArgsTuple>;
+	using V      = std::tuple_element_t<1, typename Traits::ArgsTuple>;
+
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		checkValid(*self);
+		auto key = readIndexKey<K>(lvm, 2);
+		if (!key) throw ScriptError("attempt to set unknown property");
+		(self->*Assign)(*key, ArgumentExtractor<V>::extract(lvm, 3));
+		return 0;
+	});
+}
+
+template <auto KeyList>
+int keysWrapper(lua_State* lvm) {
+	using T = typename MethodTraits<decltype(KeyList)>::ClassType;
+
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		{
+			[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+			checkValid(*self);
+			const auto keys = (self->*KeyList)();
+			pushKeyList(lvm);
+			std::int64_t position = 0;
+			for (const auto& key : keys) {
+				Stack<remove_cvref_t<decltype(key)>>::push(lvm, key);
+				appendKey(lvm, ++position);
+			}
+		}
+		return pushPairsIterator(lvm);
+	});
+}
+
+template <auto Size>
+int lengthWrapper(lua_State* lvm) {
+	using Traits = MethodTraits<decltype(Size)>;
+	using T      = typename Traits::ClassType;
+	using R      = remove_cvref_t<typename Traits::ReturnType>;
+	static_assert(std::is_integral_v<R> && !std::is_same_v<R, bool>,
+	              "luacpp: a length member returns an integer");
+
+	return callCatching(lvm, [lvm]() -> int {
+		T* self = checkUserData<T>(lvm, 1);
+		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
+		checkValid(*self);
+		Basics::pushInteger(lvm, static_cast<std::int64_t>((self->*Size)()));
+		return 1;
+	});
 }
 
 template <typename T>
@@ -396,6 +531,56 @@ void Bind::base(State& state) {
 		Metatable<Base>::metatableName(),
 		&detail::resolveErased<Derived>,
 		&detail::upcastErased<Derived, Base>);
+}
+
+template <typename T, auto Lookup>
+void Bind::indexer(State& state) {
+	using Traits = detail::MethodTraits<decltype(Lookup)>;
+	using R      = typename Traits::ReturnType;
+	static_assert(std::is_same_v<typename Traits::ClassType, T>,
+	              "luacpp: the indexer must be a member function of T");
+	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 1,
+	              "luacpp: an indexer takes exactly one parameter, the key");
+	static_assert(!std::is_void_v<R>, "luacpp: an indexer returns the value for the key");
+	static_assert(!detail::is_tuple_like_v<detail::remove_cvref_t<R>>,
+	              "luacpp: an indexer returns exactly one Lua value");
+	using K = std::tuple_element_t<0, typename Traits::ArgsTuple>;
+	detail::addIndexerToMetatable(state.getState(), Metatable<T>::metatableName(), "__indexers",
+	                              detail::indexKindOf<K>(), &detail::indexerWrapper<Lookup>);
+}
+
+template <typename T, auto Assign>
+void Bind::newIndexer(State& state) {
+	using Traits = detail::MethodTraits<decltype(Assign)>;
+	static_assert(std::is_same_v<typename Traits::ClassType, T>,
+	              "luacpp: the assigner must be a member function of T");
+	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 2,
+	              "luacpp: an assigner takes the key and the value");
+	using K = std::tuple_element_t<0, typename Traits::ArgsTuple>;
+	detail::addIndexerToMetatable(state.getState(), Metatable<T>::metatableName(), "__newindexers",
+	                              detail::indexKindOf<K>(), &detail::newIndexerWrapper<Assign>);
+}
+
+template <typename T, auto KeyList>
+void Bind::keys(State& state) {
+	using Traits = detail::MethodTraits<decltype(KeyList)>;
+	static_assert(std::is_same_v<typename Traits::ClassType, T>,
+	              "luacpp: the key list must be a member function of T");
+	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 0,
+	              "luacpp: the key list member takes no parameters");
+	detail::addMetamethodToMetatable(state.getState(), Metatable<T>::metatableName(), "__pairs",
+	                                 &detail::keysWrapper<KeyList>);
+}
+
+template <typename T, auto Size>
+void Bind::length(State& state) {
+	using Traits = detail::MethodTraits<decltype(Size)>;
+	static_assert(std::is_same_v<typename Traits::ClassType, T>,
+	              "luacpp: the length must be a member function of T");
+	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 0,
+	              "luacpp: the length member takes no parameters");
+	detail::addMetamethodToMetatable(state.getState(), Metatable<T>::metatableName(), "__len",
+	                                 &detail::lengthWrapper<Size>);
 }
 
 template <typename V>

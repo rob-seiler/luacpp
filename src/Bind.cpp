@@ -5,6 +5,8 @@
 
 #include <lua/lua.hpp>
 
+#include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -15,14 +17,18 @@ namespace {
 
 // Metatable layout of a bound class (all created by ensureDispatchersInstalled):
 //   __methods / __getters / __setters  own members, raw.
+//   __indexers / __newindexers  {string|integer|any = trampoline}: the
+//       Bind::indexer / newIndexer functions by key kind, chained like the
+//       other sub-tables.
 //       Each sub-table has a metatable whose __index chains to the same
 //       sub-table of the declared bases (a table for one base, a closure over
 //       the ordered base list for several). Inherited lookups follow these
 //       live chains, so nothing is copied and nothing can go stale.
 //   __index    __methods itself while neither the class nor any ancestor has a
 //              property (method calls never enter C), otherwise
-//              propertyIndexDispatcher.
+//              propertyIndexDispatcher (also for indexers).
 //   __newindex propertyNewindexDispatcher.
+//   __len / __pairs  Bind::length / Bind::keys, on the class's own metatable.
 // The class's private record (pushClassRecord) holds what the host reads back
 // later: the cast path (resolve, upcasts, cast cache), the reverse edges
 // (kDerivedField) and the base order (kBaseOrderField). Scripts reach the
@@ -34,7 +40,8 @@ namespace {
 //                  and to drop cast caches when the base graph changes.
 //   kBaseOrderField  {baseName, ...} in Bind::base declaration order.
 constexpr const char* kBaseOrderField = "baseorder";
-constexpr const char* kSubTables[] = {"__methods", "__getters", "__setters"};
+constexpr const char* kSubTables[] = {"__methods", "__getters", "__setters",
+                                      "__indexers", "__newindexers"};
 
 // Raw t[name] of the table at @p idx, pushed; returns its type.
 int rawGetField(lua_State* L, int idx, const char* name) {
@@ -83,7 +90,31 @@ int callGetter(lua_State* L) {
 	return 1;
 }
 
-// Upvalues: own __methods, own __getters.
+// Pushes the indexer (or assigner) of the table at @p indexers for the key
+// at index 2: the one for its kind (string, integer value), else the Generic
+// one. Returns false, nothing pushed, if there is none.
+bool pushIndexerFor(lua_State* L, int indexers) {
+	const char* kind = nullptr;
+	const int type = lua_type(L, 2);
+	if (type == LUA_TSTRING) {
+		kind = "string";
+	} else if (type == LUA_TNUMBER) {
+		int isInteger = 0;
+		(void)lua_tointegerx(L, 2, &isInteger); // 3.0 is an integer key, 3.5 is not
+		if (isInteger) kind = "integer";
+	}
+	if (kind != nullptr) {
+		lua_pushstring(L, kind);
+		if (lua_gettable(L, indexers) == LUA_TFUNCTION) return true;
+		lua_pop(L, 1);
+	}
+	lua_pushstring(L, "any");
+	if (lua_gettable(L, indexers) == LUA_TFUNCTION) return true;
+	lua_pop(L, 1);
+	return false;
+}
+
+// Upvalues: own __methods, own __getters, own __indexers.
 int propertyIndexDispatcher(lua_State* L) {
 	// Stack: [self, key]
 	const int methods = lua_upvalueindex(1);
@@ -105,10 +136,20 @@ int propertyIndexDispatcher(lua_State* L) {
 	lua_pop(L, 1);
 	lua_pushvalue(L, 2);
 	if (lua_gettable(L, getters) != LUA_TNIL) return callGetter(L);
-	return 1; // nil
+	lua_pop(L, 1);
+
+	// Not a member: the indexer for the key, if any.
+	if (pushIndexerFor(L, lua_upvalueindex(3))) {
+		lua_pushvalue(L, 1);
+		lua_pushvalue(L, 2);
+		lua_call(L, 2, 1);
+		return 1;
+	}
+	lua_pushnil(L);
+	return 1;
 }
 
-// Upvalue: own __setters (chained to the bases).
+// Upvalues: own __setters and own __newindexers (chained to the bases).
 int propertyNewindexDispatcher(lua_State* L) {
 	// Stack: [self, key, value]
 	lua_pushvalue(L, 2);
@@ -116,6 +157,14 @@ int propertyNewindexDispatcher(lua_State* L) {
 		lua_pushvalue(L, 1);
 		lua_pushvalue(L, 3);
 		lua_call(L, 2, 0);
+		return 0;
+	}
+	lua_pop(L, 1);
+	if (pushIndexerFor(L, lua_upvalueindex(2))) {
+		lua_pushvalue(L, 1);
+		lua_pushvalue(L, 2);
+		lua_pushvalue(L, 3);
+		lua_call(L, 3, 0);
 		return 0;
 	}
 	return luaL_error(L, "attempt to set unknown property '%s'",
@@ -166,7 +215,8 @@ void switchToDispatcher(lua_State* L, int mt, int depth) {
 
 	getOrCreateTable(L, mt, "__methods");
 	getOrCreateTable(L, mt, "__getters");
-	lua_pushcclosure(L, propertyIndexDispatcher, 2);
+	getOrCreateTable(L, mt, "__indexers");
+	lua_pushcclosure(L, propertyIndexDispatcher, 3);
 	rawSetField(L, mt, "__index");
 
 	if (pushDerived(L, mt)) {
@@ -228,7 +278,8 @@ void ensureDispatchersInstalled(lua_State* L) {
 	rawSetField(L, mt, "__index");
 
 	rawGetField(L, mt, "__setters");
-	lua_pushcclosure(L, propertyNewindexDispatcher, 1);
+	rawGetField(L, mt, "__newindexers");
+	lua_pushcclosure(L, propertyNewindexDispatcher, 2);
 	rawSetField(L, mt, "__newindex");
 }
 
@@ -275,7 +326,90 @@ void rebuildChains(lua_State* L, int mt, int record) {
 	lua_pop(L, 1); // order
 }
 
+// pairs over a Bind::keys class. Upvalues: the key list, the position
+// reached. Returns the next key whose value (obj[key]) is not nil.
+int pairsIterator(lua_State* L) {
+	// Stack: [self, previousKey]
+	const int keys = lua_upvalueindex(1);
+	lua_Integer position = lua_tointeger(L, lua_upvalueindex(2));
+	for (;;) {
+		++position;
+		if (lua_rawgeti(L, keys, position) == LUA_TNIL) break; // end: returns the nil
+		lua_pushvalue(L, -1);
+		if (lua_gettable(L, 1) != LUA_TNIL) {
+			lua_pushinteger(L, position);
+			lua_replace(L, lua_upvalueindex(2));
+			return 2;
+		}
+		lua_pop(L, 2); // gone since the loop started
+	}
+	lua_pushinteger(L, position);
+	lua_replace(L, lua_upvalueindex(2));
+	return 1;
+}
+
+[[noreturn]] void throwNotRegistered(const char* what, const char* metatableName) {
+	throw std::runtime_error(std::string(what) + ": metatable '" + metatableName +
+	                         "' not found. Call Metatable<T>::registerMetatable(state) first.");
+}
+
 } // anonymous namespace
+
+bool isLuacppDispatcher(int (*f)(lua_State*)) noexcept {
+	return f == propertyIndexDispatcher || f == propertyNewindexDispatcher || f == pairsIterator;
+}
+
+void addIndexerToMetatable(lua_State* L,
+                           const char* metatableName,
+                           const char* table,
+                           const char* kind,
+                           Basics::NativeFunction func) {
+	const bool reading = std::strcmp(table, "__indexers") == 0;
+	if (luaL_getmetatable(L, metatableName) != LUA_TTABLE) {
+		lua_pop(L, 1);
+		throwNotRegistered(reading ? "Bind::indexer" : "Bind::newIndexer", metatableName);
+	}
+	ensureDispatchersInstalled(L);
+	getOrCreateTable(L, -1, table);
+	lua_pushcfunction(L, func);
+	rawSetField(L, -2, kind);
+	lua_pop(L, 1);
+	// Reads need the dispatcher, here and in every derived class; writes go
+	// through it already.
+	if (reading) switchToDispatcher(L, lua_gettop(L), 0);
+	lua_pop(L, 1); // metatable
+}
+
+void addMetamethodToMetatable(lua_State* L,
+                              const char* metatableName,
+                              const char* event,
+                              Basics::NativeFunction func) {
+	if (luaL_getmetatable(L, metatableName) != LUA_TTABLE) {
+		lua_pop(L, 1);
+		throwNotRegistered(std::strcmp(event, "__len") == 0 ? "Bind::length" : "Bind::keys",
+		                   metatableName);
+	}
+	lua_pushcfunction(L, func);
+	rawSetField(L, -2, event);
+	lua_pop(L, 1);
+}
+
+void pushKeyList(lua_State* L) {
+	lua_newtable(L);
+}
+
+void appendKey(lua_State* L, std::int64_t position) {
+	lua_rawseti(L, -2, static_cast<lua_Integer>(position));
+}
+
+int pushPairsIterator(lua_State* L) {
+	// Stack: [self, ..., keyList]
+	lua_pushinteger(L, 0);
+	lua_pushcclosure(L, pairsIterator, 2);
+	lua_pushvalue(L, 1);
+	lua_pushnil(L);
+	return 3;
+}
 
 void addMethodToMetatable(lua_State* L,
                           const char* metatableName,

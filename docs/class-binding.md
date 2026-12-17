@@ -253,6 +253,89 @@ Metamethods (operators, `__tostring`) are not inherited — they come
 from the derived class's own `registerMetatable`. A plain `Base*` parameter
 rejects `nil`; use `std::optional<Base*>` for a nullable pointer.
 
+## Collections: indexers, `pairs` and `#`
+
+Host data that is looked up on access — modules by id or address, variables
+by name — stays a bound C++ class. Indexers resolve the keys that are
+neither methods nor properties; `keys` and `length` add `pairs` and `#`:
+
+<!-- snippet-prelude
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+struct Module { std::string id; };
+struct Modules {
+    std::optional<Module> byId(const std::string& id);
+    std::optional<Module> byAddress(std::int64_t address);
+    std::vector<std::string> ids() const;
+    std::size_t count() const;
+};
+Modules& stationModules();
+-->
+```c++
+Lua::Metatable<Module>::registerMetatable(lua);
+Lua::Metatable<Modules>::registerMetatable(lua);
+lua.binding.indexer<Modules, &Modules::byId>();       // modules["press-1"]
+lua.binding.indexer<Modules, &Modules::byAddress>();  // modules[0x12]
+lua.binding.keys<Modules, &Modules::ids>();           // pairs(modules)
+lua.binding.length<Modules, &Modules::count>();       // #modules
+lua.variables.write("modules", std::ref(stationModules()));
+```
+
+```lua
+local m = modules["press-1"]                 -- byId("press-1"); nil if not found
+for id, module in pairs(modules) do end      -- ids(), each value looked up on access
+print(#modules)
+```
+
+- The parameter type of an indexer says which keys it serves: a string type
+  for string keys, an integer type for numbers with an integer value
+  (`3.0` too), `Lua::Generic` for everything else. One indexer per kind; the
+  specific one wins, the `Generic` one catches the rest. A key no indexer
+  takes reads as `nil`.
+- Methods and properties come first: a method `count` hides the key
+  `"count"`. Indexers are inherited like methods; `keys` and `length` belong
+  to the class they are bound on.
+- `newIndexer<T, &T::assign>` handles `obj[key] = value` the same way
+  (`assign(key, value)`); a key no assigner takes raises "attempt to set
+  unknown property".
+- `pairs` takes the key list when the loop starts and looks up each value
+  when it gets there; a key whose value is `nil` by then is skipped.
+- A getter with logic of its own (`h.running` asking the command) is a
+  computed property, see [above](#read-only-and-computed-properties).
+
+### Objects that become invalid
+
+A proxy can outlive what it stands for (`station.loadedProgram` after
+another program was loaded). Specialize `Lua::Validity<T>`: its `check` runs
+before every method, property, indexer, `#` and `pairs` access, and a
+`Lua::ScriptError` it throws reaches the script with the script's position:
+
+<!-- snippet-prelude
+#include <string>
+struct ProgramProxy {
+    bool isLoaded() const;
+    std::string name() const;
+};
+-->
+```c++
+#include <luacpp/Validity.hpp>
+
+template <> struct Lua::Validity<ProgramProxy> {
+    static void check(const ProgramProxy& p) {
+        if (!p.isLoaded()) throw Lua::ScriptError("program '" + p.name() + "' is no longer loaded");
+    }
+};
+// Lua: loadedProgram:start()  -->  script.lua:12: program 'main' is no longer loaded
+```
+
+Classes without a specialization pay nothing. The check belongs to the class
+whose member is called (a method bound on a base checks `Validity<Base>`);
+operators and the finalizer do not check. Without a message of its own, a
+`std::weak_ptr` binding (see [Smart pointers](#smart-pointers)) already
+refuses access once the object is gone.
+
 ## Metatable names
 
 Every bound class is registered in Lua's registry under a metatable name.

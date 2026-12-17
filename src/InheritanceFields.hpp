@@ -36,6 +36,11 @@ constexpr const char* kDerivedField = "derived";
 /// Guards against cycles and runaway hierarchies in the base graph.
 constexpr int kMaxInheritanceDepth = 16;
 
+// Whether @p f is one of luacpp's own dispatchers (__index / __newindex of a
+// bound class, the pairs iterator): a C function between a script and the
+// bound function it reached. Error positions skip them (src/Bind.cpp).
+bool isLuacppDispatcher(int (*f)(lua_State*)) noexcept;
+
 } // namespace detail
 } // namespace Lua
 

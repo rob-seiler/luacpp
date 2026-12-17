@@ -29,6 +29,7 @@ module;
 #include <luacpp/Synchronize.hpp>
 #include <luacpp/Table.hpp>
 #include <luacpp/Type.hpp>
+#include <luacpp/Validity.hpp>
 #include <luacpp/TypeMismatchException.hpp>
 #include <luacpp/Version.hpp>
 #include <luacpp/WarningHandling.hpp>
@@ -63,6 +64,7 @@ using ::Lua::Metatable;
 using ::Lua::Bind;
 using ::Lua::EnumCheck;
 using ::Lua::Synchronize;
+using ::Lua::Validity;
 using ::Lua::ArrayView;
 
 // Used by a Metatable<T> specialization (docs/class-binding.md).
