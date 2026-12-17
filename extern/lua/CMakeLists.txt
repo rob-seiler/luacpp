@@ -209,7 +209,10 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h
 # force-include's '#include \"luaconf.h\"' to resolve.
 target_include_directories(${PROJECT_NAME} PRIVATE ${LUA_SRC_DIR})
 
-target_compile_options(${PROJECT_NAME} PRIVATE
-    $<$<CXX_COMPILER_ID:MSVC>:/FI${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h>
-    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-include${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h>
-)
+# MSVC is set for cl and clang-cl alike (the compiler id of clang-cl is
+# Clang, but it takes cl's options, not -include).
+if(MSVC)
+	target_compile_options(${PROJECT_NAME} PRIVATE /FI${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h)
+else()
+	target_compile_options(${PROJECT_NAME} PRIVATE -include${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h)
+endif()
