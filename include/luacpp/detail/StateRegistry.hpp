@@ -58,6 +58,9 @@ struct StateContext {
 	// Set when the State that registered methods dies while the VM lives on:
 	// its registerMethod closures must not dispatch any more (dispatchMethod).
 	bool             methodsDetached = false;
+	// Liveness token LuaRefs hold weakly; made on the first ref, gone with
+	// the context (src/LuaRef.cpp).
+	std::shared_ptr<void> refToken;
 
 	// Limits (state.limits) — see src/Limits.cpp.
 	std::uint64_t     instructionBudget = 0; // per outermost protected call; 0 = off

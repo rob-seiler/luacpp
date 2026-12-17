@@ -3,6 +3,7 @@
 
 #include "../Basics.hpp"
 #include "../Generic.hpp"
+#include "../LuaRef.hpp"
 #include "../Stack.hpp"
 #include "../StackGuard.hpp"
 #include "../Table.hpp"
@@ -66,6 +67,18 @@ public:
 		std::optional<T> result = Stack<T>::tryGet(m_state, -1);
 		Basics::popStack(m_state, 1);
 		return result;
+	}
+
+	/**
+	 * @brief Reference the current value of the global @p name (raw lookup;
+	 *        a LuaRef to nil if it is missing).
+	 *
+	 * The ref keeps that value: assigning the global later does not change it.
+	 */
+	[[nodiscard]] LuaRef ref(const char* name) {
+		Basics::pushGlobal(m_state, name);
+		StackGuard guard(m_state); // pops the value, also when fromStack throws
+		return LuaRef::fromStack(m_state, -1);
 	}
 
 	/// Write @p value into the global named @p name.

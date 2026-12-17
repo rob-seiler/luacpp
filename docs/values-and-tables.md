@@ -93,6 +93,61 @@ type. Return values the function does not produce read as `nil`: a plain
 element then fails the whole read, a `std::optional` element becomes
 `nullopt`.
 
+## Keeping Lua values: `LuaRef`
+
+A `Lua::LuaRef` holds a Lua value of any type (function, table, userdata,
+…) from C++ and keeps it alive until the last copy is gone. Calling a
+function through a ref skips the name lookup, and the script cannot swap or
+read the value through a global:
+
+```c++
+lua.loadAndExecuteScript("function onTick(dt) end");
+Lua::LuaRef onTick = lua.variables.ref("onTick");   // raw lookup, once
+lua.executeFunction(onTick, 0.016);                 // every tick, no lookup
+
+std::optional<Lua::LuaRef> chunk = lua.load("runs = (runs or 0) + 1", "=evaluation");
+if (chunk) lua.executeFunction(*chunk);             // compiled once, run often
+```
+
+`executeFunction` and `executeFunctionReturning` take a ref wherever they
+take a name, with the same error reporting and limits. Refs are also
+arguments, return values of bound functions and parameters:
+
+<!-- snippet-prelude
+#include <luacpp/LuaRef.hpp>
+-->
+```c++
+Lua::LuaRef handler;
+lua.registerMethod("setHandler", [&handler](Lua::State& s) {
+    handler = s.getArgument<Lua::LuaRef>(1);        // any value, nil included
+    return 0;
+});
+
+Lua::LuaRef cfg = lua.variables.ref("config");
+int width  = cfg.field<int>("width").value_or(640); // raw, like Table
+Lua::LuaRef window = cfg.field("window");           // nested ref
+cfg.setField("width", 800);
+double scale = window.get<double>();                // TypeMismatchException if not a number
+auto title   = window.tryGet<std::string>();        // std::optional
+bool same    = (cfg == lua.variables.ref("config")); // raw equality
+```
+
+Rules:
+
+- A ref to a global holds the value the global had when the ref was made.
+  Assigning the global later does not change the ref.
+- Copying makes a new reference to the same value; moving takes it over. A
+  default-constructed `LuaRef` is empty and reads as `nil`.
+- A ref belongs to one VM; using it with a `State` of another VM throws
+  `std::logic_error`. Coroutines of the same VM are fine.
+- A ref may outlive its `State`: every access then throws `std::logic_error`,
+  destroying it does nothing. The order in which a host tears things down
+  does not matter.
+- A C++ object that holds a ref to a Lua value which in turn keeps the object
+  alive (a cycle through a userdata) is never collected before the VM
+  closes.
+- Not thread-safe; the same rules as for `State` apply.
+
 ## Tables
 
 Tables come in several flavors depending on how much you know about their contents at compile time.

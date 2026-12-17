@@ -18,6 +18,7 @@ module;
 #include <luacpp/ErrorHandling.hpp>
 #include <luacpp/File.hpp>
 #include <luacpp/Generic.hpp>
+#include <luacpp/LuaRef.hpp>
 #include <luacpp/Metatable.hpp>
 #include <luacpp/PoolAllocator.hpp>
 #include <luacpp/Registry.hpp>
@@ -40,6 +41,7 @@ using ::Lua::State;
 using ::Lua::Table;
 using ::Lua::Registry;
 using ::Lua::File;
+using ::Lua::LuaRef;
 
 using ::Lua::Variables;
 using ::Lua::Binding;

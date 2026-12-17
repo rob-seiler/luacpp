@@ -162,7 +162,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 
 ### v0.5.0 — Lua values from C++
 
-- **`LuaRef`** — persistent strong references to Lua tables / functions / userdata.
+- ~~**`LuaRef`** — persistent strong references to Lua tables / functions / userdata (#79).~~ ✅
 - **Function overload resolution** by Lua argument types.
 
 ### v0.6.0 — Coroutines
