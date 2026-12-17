@@ -66,6 +66,20 @@ instruction, whatever the interval: expect roughly 25–35 % on tight loops.
 Scripts that mostly wait in host functions barely notice it. The budget
 also serves `interrupt()`.
 
+Finalizers (`__gc`) run when the collector gets to them, which can be
+during a later call: a finalizer left behind by one run then spends the next
+run's budget, so the same run can pass or fail depending on what ran before.
+When runs must be reproducible, collect between them; the collection is
+host-side and spends no budget:
+
+```c++
+lua.executeFunction("evaluate");
+lua.collectGarbage(); // finalizers of this run run now, not in the next one
+```
+
+`collectGarbage` frees only what is already unreachable. It is no safety
+mechanism for C++ memory Lua still refers to; `ArrayView` invalidation is.
+
 ### Memory limit
 
 luacpp counts every allocation of a `State` it created, including the

@@ -171,6 +171,10 @@ result.setMetatable("rx.CommandResult");                   // false if not regis
 lua.executeFunction("onResult", result);
 ```
 
+The type of a global or a field is one call away:
+`lua.variables.ref("onTick").type() == Lua::Type::Function`,
+`cfg.field("window").type()`.
+
 Rules:
 
 - A ref to a global holds the value the global had when the ref was made.
