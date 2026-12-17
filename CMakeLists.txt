@@ -201,7 +201,7 @@ luacpp_strict_warnings(${PROJECT_NAME})
 if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 	set(BUILD_GMOCK OFF)
 	set(INSTALL_GTEST OFF)
-	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+	if(MSVC) # cl and clang-cl
 		set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 		set(gtest_disable_pthreads ON) # there is a bug in cmake version >= 3.23 which detects pthreads in windows
 	endif()
