@@ -10,7 +10,9 @@
 #include "detail/UserDataRef.hpp"
 #include "Synchronize.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <type_traits>
 #include <utility>
 #include <string>
@@ -491,10 +493,9 @@ void registerOperators(Table& mt) {
 inline bool namesAnonymousNamespace(std::string_view name) noexcept {
 	constexpr std::string_view markers[] = {
 	    "(anonymous namespace)", "{anonymous}", "`anonymous namespace'", "_GLOBAL__N"};
-	for (std::string_view marker : markers) {
-		if (name.find(marker) != std::string_view::npos) return true;
-	}
-	return false;
+	return std::any_of(std::begin(markers), std::end(markers), [name](std::string_view marker) {
+		return name.find(marker) != std::string_view::npos;
+	});
 }
 
 template <typename T>
