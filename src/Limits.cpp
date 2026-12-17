@@ -1,6 +1,5 @@
 #include "Limits.hpp"
 
-#include <cstring>
 #include <State.hpp>
 #include <detail/CallGuard.hpp> // raiseCppException
 #include <lua/lua.hpp>
