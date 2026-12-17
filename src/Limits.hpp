@@ -98,8 +98,10 @@ private:
 // Applies restrictedBaseLibrary / binaryChunks to the opened base library.
 void applyBasePolicy(lua_State* L, const StateContext* ctx);
 
-// Load mode for luacpp's own loaders: "t" when binary chunks are disallowed.
-const char* chunkMode(lua_State* L) noexcept;
+// Load mode for luacpp's own loaders: @p requested ("t", "b", "bt"; null
+// for any), narrowed to text when binary chunks are disallowed ("" if
+// nothing is left: the load then fails with Lua's own mode error).
+const char* chunkMode(lua_State* L, const char* requested = nullptr) noexcept;
 
 } // namespace detail
 } // namespace Lua

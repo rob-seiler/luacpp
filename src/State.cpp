@@ -398,17 +398,15 @@ LuaError::Status State::loadAndExecuteScript(const File& path) {
 	return finishCall(callFunction(0, LUA_MULTRET));
 }
 
-std::optional<LuaRef> State::load(const char* code, const char* chunkName) {
-	const auto rc = static_cast<LuaError::Status>(luaL_loadbufferx(
-	    m_state, code, std::strlen(code), chunkName != nullptr ? chunkName : code,
-	    detail::chunkMode(m_state)));
+std::optional<LuaRef> State::load(const char* code, const char* chunkName, const char* mode) {
+	const auto rc = Registry::loadString(m_state, code, chunkName, mode);
 	if (reportStatus(LuaError::Category::Load, rc) != LuaError::Status::Ok) return std::nullopt;
 	StackGuard guard(m_state); // pops the chunk, also when fromStack throws
 	return LuaRef::fromStack(m_state, -1);
 }
 
-std::optional<LuaRef> State::load(const std::string& code, const char* chunkName) {
-	return load(code.c_str(), chunkName);
+std::optional<LuaRef> State::load(const std::string& code, const char* chunkName, const char* mode) {
+	return load(code.c_str(), chunkName, mode);
 }
 
 std::optional<LuaRef> State::load(const File& path) {

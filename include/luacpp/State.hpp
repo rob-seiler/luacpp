@@ -257,16 +257,20 @@ public:
 	 * @brief Load a script into the registry
 	 * @param key  Registry key under which the loaded chunk is stored
 	 * @param code The source code of the script
+	 * @param chunkName Name in error messages, as for load() ("=evaluation");
+	 *        null names the chunk after its source
 	 *
 	 * Reports a Load-category error via the configured handler on failure.
 	*/
 	template <typename T>
-	LuaError::Status loadScript(T key, const char* code) {
-		return reportStatus(LuaError::Category::Load, m_registry.loadScript<T>(key, code));
+	LuaError::Status loadScript(T key, const char* code, const char* chunkName = nullptr) {
+		return reportStatus(LuaError::Category::Load, m_registry.loadScript<T>(key, code, chunkName));
 	}
 
 	template <typename T>
-	LuaError::Status loadScript(T key, const std::string& code) { return loadScript<T>(key, code.c_str()); }
+	LuaError::Status loadScript(T key, const std::string& code, const char* chunkName = nullptr) {
+		return loadScript<T>(key, code.c_str(), chunkName);
+	}
 
 	/**
 	 * @brief Load a Lua script from a file into the registry
@@ -341,11 +345,17 @@ public:
 	 *
 	 * @p chunkName follows Lua's convention ("=name" is shown as is, "@path"
 	 * as a file); without one the source itself names the chunk, as for
-	 * loadAndExecuteScript. Reports a Load-category error via the configured
-	 * handler and returns nullopt on failure.
+	 * loadAndExecuteScript. @p mode is Lua's ("t" text, "b" binary, "bt"
+	 * both; null for both), narrowed to text by StatePolicy::binaryChunks.
+	 * Reports a Load-category error via the configured handler and returns
+	 * nullopt on failure.
+	 *
+	 * To run the chunk in its own globals, see LuaRef::setEnvironment.
 	 */
-	[[nodiscard]] std::optional<LuaRef> load(const char* code, const char* chunkName = nullptr);
-	[[nodiscard]] std::optional<LuaRef> load(const std::string& code, const char* chunkName = nullptr);
+	[[nodiscard]] std::optional<LuaRef> load(const char* code, const char* chunkName = nullptr,
+	                                         const char* mode = nullptr);
+	[[nodiscard]] std::optional<LuaRef> load(const std::string& code, const char* chunkName = nullptr,
+	                                         const char* mode = nullptr);
 	/// load() for a Lua source file (see loadAndExecuteScript(const File&)).
 	[[nodiscard]] std::optional<LuaRef> load(const File& path);
 

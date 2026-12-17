@@ -3,6 +3,7 @@
 
 #include <detail/StateRegistry.hpp>
 
+#include <cstring>
 #include <stdexcept>
 
 namespace Lua {
@@ -156,6 +157,22 @@ bool LuaRef::setMetatable(const char* name) const {
 	if (luaL_getmetatable(state, name) != LUA_TTABLE) return false;
 	lua_setmetatable(state, -2);
 	return true;
+}
+
+void LuaRef::setEnvironment(const LuaRef& env) const {
+	if (m_main == nullptr) throw std::logic_error("luacpp: setEnvironment: the LuaRef is empty");
+	lua_State* state = pushValue();
+	StackGuard guard(state); // pops the function (and _ENV's value) on every exit
+	const char* upvalue = lua_type(state, -1) == LUA_TFUNCTION && !lua_iscfunction(state, -1)
+	                          ? lua_getupvalue(state, -1, 1)
+	                          : nullptr;
+	if (upvalue == nullptr || std::strcmp(upvalue, "_ENV") != 0) {
+		throw std::logic_error(
+		    "luacpp: setEnvironment: not a Lua function whose first upvalue is _ENV");
+	}
+	lua_pop(state, 1);   // the old _ENV value
+	env.push(state);     // throws for another VM or a dead one
+	lua_setupvalue(state, -2, 1);
 }
 
 Type LuaRef::type() const {
