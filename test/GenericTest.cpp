@@ -17,6 +17,13 @@ TEST_F(GenericTest, ctor) {
     EXPECT_EQ("nil", generic.toString());
 }
 
+TEST_F(GenericTest, nullCStringIsNil) {
+    const char* none = nullptr;
+    Generic generic(none);
+    EXPECT_EQ(Type::Nil, generic.getType());
+    EXPECT_EQ(Generic(nullptr), generic);
+}
+
 TEST_F(GenericTest, ctor_withValue) {
     Generic generic(42);
     EXPECT_EQ(Type::Number, generic.getType());

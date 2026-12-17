@@ -35,7 +35,10 @@ public:
 	Generic(bool val) : m_value(val), m_type(Type::Boolean) { }
 	Generic(float val) : m_value(static_cast<double>(val)), m_type(Type::Number) { }
 	Generic(double val) : m_value(val), m_type(Type::Number) { }
-	Generic(const char* val) : m_value(std::string(val)), m_type(Type::String) { }
+	/// A null pointer is nil, like Generic(nullptr).
+	Generic(const char* val)
+	    : m_value(val != nullptr ? Value(std::string(val)) : Value(nullptr)),
+	      m_type(val != nullptr ? Type::String : Type::Nil) { }
 	Generic(const std::string& val) : m_value(val), m_type(Type::String) { }
 	Generic(void* val) : m_value(val), m_type(Type::LightUserData) { }
 	Generic(std::nullptr_t) : m_value(nullptr), m_type(Type::Nil) { }
@@ -133,7 +136,9 @@ inline const std::map<Generic, Generic>& Generic::get<const std::map<Generic, Ge
 }
 
 namespace detail {
-/// Copies the table at @p index (nested tables included). Throws
+/// Copies the table at @p index (nested tables included). Entries with a
+/// function, userdata or thread key are skipped (no Generic form); such
+/// values read as nil. Throws
 /// std::runtime_error for nesting deeper than 100 levels, which covers
 /// cycles (t.self = t has no finite copy). @p depth: nesting so far.
 std::map<Generic, Generic> readGenericTable(lua_State* state, int index, int depth = 0);

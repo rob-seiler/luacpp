@@ -483,16 +483,27 @@ void registerOperators(Table& mt) {
 	registerToString<T>(mt);
 }
 
+// Whether a default metatable name names a type in an anonymous namespace,
+// in the spelling of each compiler: Clang and demangled typeid names
+// "(anonymous namespace)", GCC's __PRETTY_FUNCTION__ "{anonymous}", MSVC
+// "`anonymous namespace'", and "_GLOBAL__N" in a mangled typeid name. A name
+// that merely contains "anonymous" (ns::anonymous_id) is a named type.
+inline bool namesAnonymousNamespace(std::string_view name) noexcept {
+	constexpr std::string_view markers[] = {
+	    "(anonymous namespace)", "{anonymous}", "`anonymous namespace'", "_GLOBAL__N"};
+	for (std::string_view marker : markers) {
+		if (name.find(marker) != std::string_view::npos) return true;
+	}
+	return false;
+}
+
 template <typename T>
 void registerDefaultMetatable(State& state) {
 	// Types in anonymous namespaces of different translation units get the
 	// same default name; a shared metatable would mix up their userdata and
 	// destructors. (Other same-name/different-key cases are the same type in
 	// host and plugin binaries and are fine.)
-	// "_GLOBAL__N": the mangled typeid name (LUACPP_HAS_STABLE_TYPENAME=0, GCC).
-	const std::string_view defaultName = Metatable<T>::metatableName();
-	if ((defaultName.find("anonymous") != std::string_view::npos ||
-	     defaultName.find("_GLOBAL__N") != std::string_view::npos) &&
+	if (namesAnonymousNamespace(Metatable<T>::metatableName()) &&
 	    !claimMetatableName(state.getState(), Metatable<T>::metatableName(), typeKey<T>())) {
 		throw std::logic_error(
 			std::string("luacpp: metatable name '") + Metatable<T>::metatableName() +
@@ -529,10 +540,22 @@ struct Metatable {
 		detail::registerDefaultMetatable<T>(state);
 	}
 
+	/// Construct a T in a new userdata on the stack, with its metatable.
+	/// Throws std::logic_error if T's metatable is not registered.
 	template <typename... Args>
 	static T* create(State& state, Args&&... args) {
-		T* obj = state.createUserData<T>(std::forward<Args>(args)...);
-		detail::assignMetatable(state.getState(), detail::typeKey<T>(), metatableName());
+		// Metatable first: an object that exists has its __gc (#73).
+		const int base = state.getStackSize();
+		detail::pushMetatableForNew(state.getState(), detail::typeKey<T>(), metatableName());
+		T* obj = nullptr;
+		try {
+			obj = state.createUserData<T>(std::forward<Args>(args)...);
+		} catch (...) {
+			// T's constructor threw: drop the metatable and the empty userdata.
+			state.popStack(state.getStackSize() - base);
+			throw;
+		}
+		detail::attachPushedMetatable(state.getState());
 		return obj;
 	}
 };

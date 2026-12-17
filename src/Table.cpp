@@ -27,7 +27,7 @@ void Table::writeGeneric(const std::map<Generic, Generic>& map) {
 		if (Generic::toStack(key, m_state) != Generic::ErrorCode::NoError) {
 			throw std::invalid_argument("Lua::Table: unsupported key type");
 		}
-		checkKey(m_state, -1);
+		checkKey(m_state, -1, m_integerKeysReserved);
 		if (Generic::toStack(value, m_state) != Generic::ErrorCode::NoError) {
 			throw std::invalid_argument("Lua::Table: unsupported value type");
 		}
@@ -70,12 +70,22 @@ void Table::setTableRaw(lua_State* state, int idx) {
 	lua_rawset(state, idx);
 }
 
-void Table::checkKey(lua_State* state, int idx) {
+void Table::checkKey(lua_State* state, int idx, bool integerKeysReserved) {
 	const int type = lua_type(state, idx);
 	const bool nan = type == LUA_TNUMBER && !lua_isinteger(state, idx) &&
 	                 std::isnan(lua_tonumber(state, idx));
 	if (type == LUA_TNIL || nan) {
 		throw std::invalid_argument("Lua::Table: a table key cannot be nil or NaN");
+	}
+	if (integerKeysReserved && type == LUA_TNUMBER) {
+		// Lua stores a float with an integer value (2.0) under the integer key.
+		int isInteger = 0;
+		(void)lua_tointegerx(state, idx, &isInteger); // true for 2.0, false for 2.5
+		if (isInteger) {
+			throw std::invalid_argument(
+				"Lua::Registry: integer keys belong to luaL_ref and Lua's own entries "
+				"(LUA_RIDX_GLOBALS, LUA_RIDX_MAINTHREAD); use a string key");
+		}
 	}
 }
 

@@ -55,6 +55,9 @@ struct StateContext {
 	WarningState     warning;
 	bool             tracebackEnabled = false; // opt-in pcall message handler (Diagnostics::setTracebackEnabled)
 	std::string      pendingTraceback;         // set by the msgh, consumed by State::popErrorFromStack
+	// The State whose m_callbacks registerMethod closures dispatch to; reset
+	// when it dies while the VM lives on (State::~State, dispatchMethod).
+	State*           methodOwner = nullptr;
 
 	// Limits (state.limits) — see src/Limits.cpp.
 	std::uint64_t     instructionBudget = 0; // per outermost protected call; 0 = off

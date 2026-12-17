@@ -41,9 +41,11 @@ target_link_libraries(myapp PRIVATE luacpp::module)
 
 `luacpp::module` is an alias for the module target and transitively links the underlying static library, so a single `target_link_libraries` line wires up both the module surface and the runtime.
 
+The module target is not installed: `LUACPP_INSTALL` exports only the static library and its headers. Consume the module from a build tree (`add_subdirectory` / `FetchContent`); an installed package is used through the headers.
+
 ## What is exported
 
-Everything in the `Lua::` namespace that consumers would normally reach through the public headers — `State`, `Table`, `Registry`, `Generic`, `Metatable<T>`, `Bind`, `Stack<T>`, `Version`, `Debug`, `TypeMismatchException`, the event-mask constants, `Type`, `toString(Type)`, the `Basics` helper.
+Everything in the `Lua::` namespace that consumers would normally reach through the public headers — `State`, `Table`, `Registry`, `Generic`, `Metatable<T>`, `Bind`, `Stack<T>`, `Version`, `Debug`, `TypeMismatchException`, the event-mask constants, `Type`, `toString(Type)`, the `Basics` helper, the stack guards, `ErrorPolicy`, `operator<<` for `LuaMessage`, and `detail::registerDefaultMetatable` for a custom `Metatable<T>` specialization.
 
 ## Validation
 

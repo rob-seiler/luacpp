@@ -19,6 +19,9 @@ if(LUACPP_ENABLE_CMODULE_LOADING AND WIN32)
 	)
 else()
 	add_library(${PROJECT_NAME} STATIC)
+	# Debug and Release archives side by side in one install prefix. Not on
+	# lua.dll above: C modules bind to that file name.
+	set_target_properties(${PROJECT_NAME} PROPERTIES DEBUG_POSTFIX d)
 endif()
 add_library(luacpp::lua ALIAS ${PROJECT_NAME})
 # Installed as luacpp::lua too (export namespace luacpp:: + this name).

@@ -29,12 +29,13 @@ public:
 	Table(lua_State* state, int index = -1);
 
 	/// Throws std::invalid_argument for a nil or NaN key (Lua cannot store
-	/// one); the stack and the table are then unchanged.
+	/// one), and on the Registry for an integer key (see Registry); the
+	/// stack and the table are then unchanged.
 	template <typename Key, typename Value>
 	void setElement(Key key, Value value) {
 		StackGuard guard(m_state, 0); // drops the key if a push or the check throws
 		Stack<Key>::push(m_state, key);
-		checkKey(m_state, -1);
+		checkKey(m_state, -1, m_integerKeysReserved);
 		Stack<Value>::push(m_state, value);
 		setTableRaw(m_state, m_tableIndex);
 		guard.release();
@@ -66,6 +67,8 @@ public:
 		return retVal;
 	}
 
+	/// Copy of the table (nested tables included). Entries with a function,
+	/// userdata or thread key are skipped; such values read as nil.
 	std::map<Generic, Generic> readGeneric();
 
 	template <typename Key, typename Value>
@@ -167,8 +170,9 @@ protected:
 	static Type getTableRaw(lua_State* state, int idx);
 	static void setTableRaw(lua_State* state, int idx);
 
-	/// Throws std::invalid_argument if the value at @p idx is nil or NaN.
-	static void checkKey(lua_State* state, int idx);
+	/// Throws std::invalid_argument if the value at @p idx is nil or NaN, or
+	/// (with @p integerKeysReserved) a number with an integer value.
+	static void checkKey(lua_State* state, int idx, bool integerKeysReserved);
 
 	static int getNext(lua_State* state, int idx);
 
@@ -176,6 +180,8 @@ protected:
 
 	lua_State* m_state;
 	int m_tableIndex;
+	// Set by Registry: its integer keys belong to luaL_ref and LUA_RIDX_*.
+	bool m_integerKeysReserved = false;
 };
 
 } // namespace Lua

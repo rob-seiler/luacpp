@@ -55,15 +55,11 @@ void storeArrayElement(lua_State* state, void* data, std::size_t index, int valu
 			: std::numeric_limits<double>::max();
 		element = static_cast<E>(arrayElementNumber(state, valueIndex, max));
 	} else {
-		// Lua integers are 64-bit: a wider unsigned range is capped there.
-		constexpr std::int64_t min = std::is_signed_v<E>
-			? static_cast<std::int64_t>(std::numeric_limits<E>::min()) : 0;
-		constexpr std::int64_t max =
-			static_cast<std::uint64_t>(std::numeric_limits<E>::max()) >
-			static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())
-				? std::numeric_limits<std::int64_t>::max()
-				: static_cast<std::int64_t>(std::numeric_limits<E>::max());
-		element = static_cast<E>(arrayElementInteger(state, valueIndex, min, max));
+		// The range Stack<E> reads: a 64-bit unsigned E takes the whole
+		// int64_t range and wraps, matching how its elements are pushed, so
+		// v[i] = v[i] works for every element (#76).
+		constexpr IntegerRange range = integerRange<E>();
+		element = static_cast<E>(arrayElementInteger(state, valueIndex, range.min, range.max));
 	}
 }
 

@@ -212,6 +212,10 @@ State::~State() {
 		m_context->debugHook = {};
 		m_context->debugMask = 0;
 		detail::applyHook(m_context); // keeps an instruction budget's hook
+		// Another wrapper keeps the VM running: registerMethod closures must
+		// not reach m_callbacks once it is gone. When this is the last wrapper
+		// the VM closes inside release() below, while m_callbacks still lives.
+		if (m_context->refCount > 1) m_context->methodOwner = nullptr;
 	}
 	detail::StateRegistry::release(m_context);
 }
@@ -346,8 +350,13 @@ void State::registerNativeFunction(const char* name, NativeFunction func, int nu
 void State::registerMethod(const char* name, Method method) {
 	// Owner-only: dispatchMethod captures `this`, m_callbacks is per-State.
 	requireOwnedState("registerMethod");
-	m_callbacks.push_back(method);
-	registerNativeFunctionWithUpvalues(name, dispatchMethod, m_callbacks.size() - 1, this);
+	m_callbacks.push_back(std::move(method));
+	m_context->methodOwner = this;
+	// Upvalue 2 is the context, not `this`: it lives as long as the VM can run
+	// the closure, and tells dispatchMethod whether the owner is still alive.
+	Basics::pushInteger(m_state, static_cast<lua_Integer>(m_callbacks.size() - 1));
+	lua_pushlightuserdata(m_state, m_context);
+	registerNativeFunction(name, dispatchMethod, 2);
 }
 
 void State::installDebugHook(DebugHook hook, int mask, int count) {
@@ -439,7 +448,10 @@ bool State::assignMetaTable(const char* name) {
 
 int State::dispatchMethod(lua_State* state) {
 	const int32_t index = static_cast<int32_t>(lua_tointeger(state, lua_upvalueindex(1)));
-	State* luaState = static_cast<State*>(lua_touserdata(state, lua_upvalueindex(2)));
+	const auto* ctx = static_cast<const detail::StateContext*>(lua_touserdata(state, lua_upvalueindex(2)));
+	State* luaState = ctx->methodOwner;
+	if (luaState == nullptr)
+		return luaL_error(state, "luacpp: method called after the State that registered it was destroyed");
 	// registerMethod callbacks are bound C++ like any other: a std::exception
 	// becomes a Lua error (detail/CallGuard.hpp).
 	return detail::callCatching(state, [&]() -> int { return luaState->m_callbacks[index](*luaState); });

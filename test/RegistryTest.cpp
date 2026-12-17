@@ -4,6 +4,9 @@
 
 #include <lua/lua.hpp>
 
+#include <map>
+#include <stdexcept>
+
 
 namespace Lua {
 
@@ -22,17 +25,45 @@ protected:
 
 TEST_F(RegistryTest, setElement_getElement) {
 	m_registry.setElement("test", 42);
-	m_registry.setElement(42, "test");
-	m_registry.setElement(43.0, true);
+	m_registry.setElement(43.5, true);
 
 	EXPECT_EQ(m_registry.getElement("test"), Type::Number);
 	EXPECT_EQ(Stack<int>::get(m_state, -1), 42);
-	
-	EXPECT_EQ(m_registry.getElement(42), Type::String);
-	EXPECT_EQ(Stack<std::string>::get(m_state, -1), "test");
 
-	EXPECT_EQ(m_registry.getElement(43.0), Type::Boolean);
+	EXPECT_EQ(m_registry.getElement(43.5), Type::Boolean);
 	EXPECT_EQ(Stack<bool>::get(m_state, -1), true);
+}
+
+// Integer keys of the registry belong to luaL_ref and Lua itself:
+// LUA_RIDX_GLOBALS (2) is the globals table.
+TEST_F(RegistryTest, integerKeysAreRefused) {
+	const int top = lua_gettop(m_state);
+	EXPECT_THROW(m_registry.setElement(LUA_RIDX_GLOBALS, "x"), std::invalid_argument);
+	EXPECT_THROW(m_registry.setElement(2.0, "x"), std::invalid_argument); // stored as integer 2
+	EXPECT_THROW(m_registry.setElement(Generic(2), "x"), std::invalid_argument);
+	EXPECT_THROW(m_registry.write(std::map<int, int>{{7, 1}}), std::invalid_argument);
+	EXPECT_THROW(m_registry.writeGeneric({{Generic(7), Generic(1)}}), std::invalid_argument);
+	EXPECT_EQ(lua_gettop(m_state), top);
+	EXPECT_EQ(lua_rawgeti(m_state, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS), LUA_TTABLE);
+	lua_pop(m_state, 1);
+	EXPECT_EQ(lua_rawgeti(m_state, LUA_REGISTRYINDEX, 7), LUA_TNIL);
+	lua_pop(m_state, 1);
+}
+
+TEST_F(RegistryTest, nullStringScriptKeyIsInvalid) {
+	const char* key = nullptr;
+	EXPECT_EQ(m_registry.loadScript(key, "x = 1"), LuaError::Status::InvalidKey);
+	EXPECT_EQ(m_registry.loadScript(Generic(key), "x = 1"), LuaError::Status::InvalidKey);
+	EXPECT_EQ(lua_gettop(m_state), 0);
+}
+
+TEST_F(RegistryTest, copyContentWithinOneVmIsANoOp) {
+	m_registry.setElement("test", 42);
+	Registry sameVm(m_state);
+	EXPECT_TRUE(sameVm.copyContent(m_registry));
+	EXPECT_EQ(m_registry.getElement("test"), Type::Number);
+	EXPECT_EQ(Stack<int>::get(m_state, -1), 42);
+	lua_pop(m_state, 1);
 }
 
 TEST_F(RegistryTest, loadScript) {
@@ -76,7 +107,8 @@ TEST_F(RegistryTest, copyContent) {
 	m_registry.setElement("bytes", std::string("a\0b", 3));
 	m_registry.setElement("big", (std::int64_t{1} << 53) + 1); // not exact as a double
 	m_registry.setElement(43.5, true);
-	m_registry.setElement(42, "test"); // integer keys are Lua's (luaL_ref): not copied
+	lua_pushstring(m_state, "test"); // integer keys are Lua's (luaL_ref): not copied
+	lua_rawseti(m_state, LUA_REGISTRYINDEX, 42);
 
 	lua_State* otherState = luaL_newstate();
 	Registry cpy(otherState);
@@ -102,4 +134,4 @@ TEST_F(RegistryTest, copyContent) {
 	lua_close(otherState);
 }
 
-} // namespace Lua
+} // namespace Lua

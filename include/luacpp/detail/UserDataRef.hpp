@@ -65,6 +65,17 @@ bool pushMetatable(lua_State* state, const void* key, const char* name);
 // metatable is registered. Defined in src/UserDataRef.cpp.
 bool assignMetatable(lua_State* state, const void* key, const char* name);
 
+// First half of constructing a bound object: pushes the metatable for
+// (@p key, @p name) before the object exists, so a missing registration (or a
+// memory error caching the lookup) cannot leave a constructed object without
+// its __gc. Throws std::logic_error, stack unchanged, if none is registered.
+// Defined in src/UserDataRef.cpp.
+void pushMetatableForNew(lua_State* state, const void* key, const char* name);
+
+// Second half: [metatable, userdata] -> [userdata with that metatable].
+// Cannot fail. Defined in src/UserDataRef.cpp.
+void attachPushedMetatable(lua_State* state) noexcept;
+
 // luaL_testudata through the keyed lookup: the userdata block at @p index if
 // its metatable is the one registered under @p name, else nullptr.
 // Leaves the stack as it found it. Defined in src/UserDataRef.cpp.

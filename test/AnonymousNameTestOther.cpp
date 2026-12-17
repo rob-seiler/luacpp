@@ -9,4 +9,9 @@ namespace AnonymousNameTest {
 void registerOtherItem(Lua::State& state) {
 	Lua::Metatable<Item>::registerMetatable(state);
 }
+
+bool otherItemAcceptsTop(Lua::State& state) {
+	return Lua::detail::testUserDataKeyed(state.getState(), -1, Lua::detail::typeKey<Item>(),
+	                                      Lua::Metatable<Item>::metatableName()) != nullptr;
+}
 }
