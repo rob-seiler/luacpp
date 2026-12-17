@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -32,9 +33,25 @@ bool hasMetatable(lua_State* L, int index, const char* metatableName) noexcept {
 	return luaL_testudata(L, index, metatableName) != nullptr;
 }
 
+namespace {
+
+std::string claimEntry(const char* name) { return std::string("luacpp.owner:") + name; }
+
+// The type key that claimed @p name, or nullptr if it is unclaimed.
+const void* claimOwner(lua_State* state, const char* name) {
+	const void* owner = nullptr;
+	if (lua_getfield(state, LUA_REGISTRYINDEX, claimEntry(name).c_str()) == LUA_TLIGHTUSERDATA) {
+		owner = lua_touserdata(state, -1);
+	}
+	lua_pop(state, 1);
+	return owner;
+}
+
+} // namespace
+
 bool claimMetatableName(lua_State* state, const char* name, const void* key) {
 	// Separate registry entry per name; the metatable itself stays untouched.
-	const std::string claimName = std::string("luacpp.owner:") + name;
+	const std::string claimName = claimEntry(name);
 	bool ok = true;
 	if (lua_getfield(state, LUA_REGISTRYINDEX, claimName.c_str()) == LUA_TLIGHTUSERDATA) {
 		ok = lua_touserdata(state, -1) == key;
@@ -51,6 +68,14 @@ bool pushMetatable(lua_State* state, const void* key, const char* name) {
 	if (lua_rawgetp(state, LUA_REGISTRYINDEX, key) == LUA_TTABLE) return true;
 	lua_pop(state, 1);
 	if (luaL_getmetatable(state, name) != LUA_TTABLE) return false; // nil pushed
+	// A claimed name belongs to one type (anonymous namespaces of different
+	// translation units share names): another type must not adopt it.
+	const void* owner = claimOwner(state, name);
+	if (owner != nullptr && owner != key) {
+		lua_pop(state, 1);
+		lua_pushnil(state);
+		return false;
+	}
 	lua_pushvalue(state, -1);
 	lua_rawsetp(state, LUA_REGISTRYINDEX, key);
 	return true;
@@ -63,6 +88,19 @@ bool assignMetatable(lua_State* state, const void* key, const char* name) {
 	}
 	lua_setmetatable(state, -2);
 	return true;
+}
+
+void pushMetatableForNew(lua_State* state, const void* key, const char* name) {
+	if (!pushMetatable(state, key, name)) {
+		lua_pop(state, 1);
+		throw std::logic_error(std::string("luacpp: no metatable registered as '") + name +
+		                       "'; call Metatable<T>::registerMetatable first");
+	}
+}
+
+void attachPushedMetatable(lua_State* state) noexcept {
+	lua_rotate(state, -2, 1); // [userdata, metatable]
+	lua_setmetatable(state, -2);
 }
 
 void* testUserDataKeyed(lua_State* state, int index, const void* key, const char* name) {

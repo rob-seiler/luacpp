@@ -476,6 +476,20 @@ TEST_F(StateTest, registerMethodRejectedOnBorrowedState) {
 	    std::logic_error);
 }
 
+TEST_F(StateTest, registerMethodOutlivedByItsVmFailsCleanly) {
+	// A second wrapper keeps the VM alive after the registering State dies:
+	// the closure must raise a Lua error, not reach the dead m_callbacks (#77).
+	auto owner = std::make_unique<State>(State::LibBase);
+	State other(owner->getState());
+	int calls = 0;
+	owner->registerMethod("f", [&calls](State&) { ++calls; return 0; });
+	ASSERT_EQ(other.loadAndExecuteScript("f()"), LuaError::Status::Ok);
+	EXPECT_EQ(calls, 1);
+	owner.reset();
+	EXPECT_NE(other.loadAndExecuteScript("f()"), LuaError::Status::Ok);
+	EXPECT_EQ(calls, 1);
+}
+
 TEST_F(StateTest, registerDebugHookRejectedOnBorrowedState) {
 	// A borrowed wrapper must not register a debug hook: the s_debugHooks
 	// entry is keyed by the lua_State and only an owning State's destructor

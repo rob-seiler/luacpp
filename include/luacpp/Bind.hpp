@@ -310,8 +310,10 @@ void Bind::constructor(State& state, const char* name) {
 	int (*callFunc)(lua_State*) = [](lua_State* lvm) -> int {
 		return detail::callCatching(lvm, [lvm]() -> int {
 			State L(lvm);
+			// Metatable first: an object that exists has its __gc (#73).
+			detail::pushMetatableForNew(lvm, detail::typeKey<T>(), Metatable<T>::metatableName());
 			detail::createInUserdata<T, Args...>(L, 2);
-			detail::assignMetatable(lvm, detail::typeKey<T>(), Metatable<T>::metatableName());
+			detail::attachPushedMetatable(lvm);
 			return 1;
 		});
 	};

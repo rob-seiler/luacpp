@@ -184,6 +184,20 @@ TEST_F(ArrayViewTest, WritesReachTheBuffer) {
 	EXPECT_DOUBLE_EQ(curve[2], 0.5);
 }
 
+// uint64_t elements of 2^63 and more read as negative integers (as Stack
+// pushes them) and must write back unchanged (#76).
+TEST_F(ArrayViewTest, Uint64ElementsRoundTrip) {
+	run("function copy(c) for i = 1, #c do c[i] = c[i] end end "
+	    "function setneg(c) c[1] = -1 end");
+	std::uint64_t values[] = {std::numeric_limits<std::uint64_t>::max(), std::uint64_t{1} << 63, 7};
+	ASSERT_EQ(lua.executeFunction("copy", ArrayView<std::uint64_t>(values)), Status::Ok) << lastMessage(log);
+	EXPECT_EQ(values[0], std::numeric_limits<std::uint64_t>::max());
+	EXPECT_EQ(values[1], std::uint64_t{1} << 63);
+	EXPECT_EQ(values[2], 7u);
+	ASSERT_EQ(lua.executeFunction("setneg", ArrayView<std::uint64_t>(values)), Status::Ok) << lastMessage(log);
+	EXPECT_EQ(values[0], std::numeric_limits<std::uint64_t>::max());
+}
+
 TEST_F(ArrayViewTest, WriteChecksIndexAndValue) {
 	run("function set(c, i, v) c[i] = v end");
 	std::uint8_t bytes[] = {1, 2};

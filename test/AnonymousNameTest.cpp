@@ -6,7 +6,8 @@
 #include <stdexcept>
 
 namespace AnonymousNameTest {
-void registerOtherItem(Lua::State& state); // defined in AnonymousNameTestOther.cpp
+void registerOtherItem(Lua::State& state);   // defined in AnonymousNameTestOther.cpp
+bool otherItemAcceptsTop(Lua::State& state); // ditto: is the top value that TU's Item?
 }
 
 namespace {
@@ -18,4 +19,25 @@ TEST(AnonymousNameTest, secondAnonymousTypeWithSameNameIsRejected) {
 	Lua::Metatable<Item>::registerMetatable(state);
 	Lua::Metatable<Item>::registerMetatable(state); // same type again is fine
 	EXPECT_THROW(AnonymousNameTest::registerOtherItem(state), std::logic_error);
+}
+
+TEST(AnonymousNameTest, unregisteredAnonymousTypeDoesNotAdoptAnotherTypesMetatable) {
+	// Only this TU's Item is registered; the other TU's Item has the same
+	// name but was never registered and must not accept this one's objects.
+	Lua::State state;
+	Lua::Metatable<Item>::registerMetatable(state);
+	Lua::Metatable<Item>::create(state);
+	EXPECT_FALSE(AnonymousNameTest::otherItemAcceptsTop(state));
+	EXPECT_FALSE(AnonymousNameTest::otherItemAcceptsTop(state)); // not cached either
+	state.popStack(1);
+}
+
+TEST(AnonymousNameTest, onlyAnonymousNamespaceSpellingsCount) {
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace(Lua::Metatable<Item>::metatableName()));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.(anonymous namespace)::Item"));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.{anonymous}::Item"));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.`anonymous namespace'::Item"));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.N12_GLOBAL__N_14ItemE"));
+	EXPECT_FALSE(Lua::detail::namesAnonymousNamespace("luacpp.ns::anonymous_id"));
+	EXPECT_FALSE(Lua::detail::namesAnonymousNamespace("luacpp.anonymous::Item"));
 }

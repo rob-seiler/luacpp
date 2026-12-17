@@ -76,6 +76,7 @@ public:
 	}
 
 	/// Read a global table as a Generic→Generic map (empty if not a table).
+	/// Entries with a function, userdata or thread key are skipped.
 	[[nodiscard]] std::map<Generic, Generic> readTableGeneric(const char* tableName);
 
 	/// Read a global table as a Key→Value map (may throw TypeMismatchException).

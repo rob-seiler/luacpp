@@ -166,6 +166,9 @@ target_include_directories(
 	$<INSTALL_INTERFACE:include>
 )
 add_library(luacpp::luacpp ALIAS ${PROJECT_NAME})
+# Debug and Release installed into one prefix must not overwrite each other
+# (the package config picks the matching one per configuration).
+set_target_properties(${PROJECT_NAME} PROPERTIES DEBUG_POSTFIX d)
 
 target_link_libraries(
 	${PROJECT_NAME}
@@ -408,8 +411,14 @@ if(LUACPP_BUILD_BENCHMARKS)
 	endforeach()
 endif()
 
-option(BUILD_EXAMPLES "Build examples" ${LUACPP_IS_TOP_LEVEL})
-if(BUILD_EXAMPLES)
+# Formerly BUILD_EXAMPLES, which clashed with a parent project's option of
+# that name. The old spelling is still honoured, but only at top level.
+set(_luacpp_examples_default ${LUACPP_IS_TOP_LEVEL})
+if(LUACPP_IS_TOP_LEVEL AND DEFINED BUILD_EXAMPLES)
+	set(_luacpp_examples_default ${BUILD_EXAMPLES})
+endif()
+option(LUACPP_BUILD_EXAMPLES "Build examples" ${_luacpp_examples_default})
+if(LUACPP_BUILD_EXAMPLES)
 	SET (EXAMPLEDIR ${CMAKE_CURRENT_SOURCE_DIR}/examples)
 
 	# Get a list of all subdirectories

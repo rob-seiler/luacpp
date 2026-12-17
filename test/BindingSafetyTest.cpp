@@ -55,6 +55,19 @@ struct EqB {
 	int w = 0;
 };
 
+// Counts live objects; never registered as a bound class.
+struct Unregistered {
+	inline static int live = 0;
+	Unregistered() { ++live; }
+	Unregistered(const Unregistered&) { ++live; }
+	~Unregistered() { --live; }
+};
+
+struct ThrowingCtor {
+	ThrowingCtor() { throw std::runtime_error("ctor failed"); }
+	~ThrowingCtor() {}
+};
+
 } // namespace
 
 namespace Lua {
@@ -242,6 +255,28 @@ TEST_F(BindingSafetyTest, EqualityWithAnotherBoundClassIsFalse) {
 	EXPECT_EQ(lua.variables.read<bool>("same"), true);
 	EXPECT_EQ(lua.variables.read<bool>("mixed"), false);
 	EXPECT_EQ(lua.variables.read<bool>("mixed2"), false);
+}
+
+// A constructor of an unregistered class must fail before the object exists:
+// an object without its metatable would never be destroyed (#73).
+TEST_F(BindingSafetyTest, ConstructorOfAnUnregisteredClassBuildsNothing) {
+	lua.binding.constructor<Unregistered>("Unregistered");
+	EXPECT_EQ(lua.loadAndExecuteScript("u = Unregistered()"), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("no metatable registered"), std::string::npos) << lastMessage(log);
+	EXPECT_EQ(Unregistered::live, 0);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+TEST_F(BindingSafetyTest, CreateOfAnUnregisteredClassThrowsAndBuildsNothing) {
+	EXPECT_THROW(Metatable<Unregistered>::create(lua), std::logic_error);
+	EXPECT_EQ(Unregistered::live, 0);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+TEST_F(BindingSafetyTest, CreateWithAThrowingConstructorLeavesTheStack) {
+	Metatable<ThrowingCtor>::registerMetatable(lua);
+	EXPECT_THROW(Metatable<ThrowingCtor>::create(lua), std::runtime_error);
+	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
 } // namespace

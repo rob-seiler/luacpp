@@ -152,6 +152,22 @@ TEST(HostSafetyTest, GenericReadOfACyclicTable) {
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
+// Function, userdata and thread keys have no Generic form: those entries are
+// skipped instead of colliding as nil keys, and the copy writes back (#75).
+TEST(HostSafetyTest, GenericReadSkipsUnrepresentableKeys) {
+	State lua(State::LibBase | State::LibCoroutine);
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		t = { a = 1, [print] = 2, [coroutine.create(print)] = 3, f = print }
+	)"), Status::Ok);
+	const auto map = lua.variables.readTableGeneric("t");
+	ASSERT_EQ(map.size(), 2u); // a and f; f's function value reads as nil
+	EXPECT_EQ(map.at(Generic("a")), Generic(1));
+	EXPECT_EQ(map.at(Generic("f")), Generic());
+	EXPECT_NO_THROW(lua.variables.write("copy", Generic(map)));
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(copy.a == 1 and copy.f == nil)"), Status::Ok);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
 // A Generic holding a table is pushed as a new table (nested ones too).
 TEST(HostSafetyTest, PushingATableGenericCreatesATable) {
 	State lua(State::LibBase);

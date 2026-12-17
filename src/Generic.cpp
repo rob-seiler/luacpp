@@ -130,8 +130,14 @@ std::map<Generic, Generic> readGenericTable(lua_State* state, int index, int dep
 	std::map<Generic, Generic> result;
 	lua_pushnil(state);
 	while (lua_next(state, table) != 0) {
-		Generic key = fromStackAt(-2, state, depth);
-		result[key] = fromStackAt(-1, state, depth);
+		// A function, userdata or thread key has no Generic form: it would
+		// read as nil, collide with other such keys and refuse to be written
+		// back. Skip the entry (#75).
+		const int keyType = lua_type(state, -2);
+		if (keyType != LUA_TFUNCTION && keyType != LUA_TUSERDATA && keyType != LUA_TTHREAD) {
+			Generic key = fromStackAt(-2, state, depth);
+			result[key] = fromStackAt(-1, state, depth);
+		}
 		lua_pop(state, 1); // the value; the key drives the next lua_next
 	}
 	return result;

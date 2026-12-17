@@ -204,7 +204,7 @@ jobs:
 
     - name: Configure CMake
       run: >
-        cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_EXAMPLES=OFF
+        cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLUACPP_BUILD_EXAMPLES=OFF
         -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
         -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread
         -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -S .

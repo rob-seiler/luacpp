@@ -62,16 +62,25 @@ using ::Lua::EnumCheck;
 using ::Lua::Synchronize;
 using ::Lua::ArrayView;
 
+// Used by a Metatable<T> specialization (docs/class-binding.md).
+namespace detail {
+using ::Lua::detail::registerDefaultMetatable;
+}
+
 // Stack interface
 using ::Lua::Stack;
 using ::Lua::pushToStack;
 using ::Lua::getStackValue;
 using ::Lua::StackGuard;
+using ::Lua::AssertionStackGuard;
+using ::Lua::DefaultStackGuard;
 
 // Error handling
 using ::Lua::LuaError;
 using ::Lua::LuaException;
 using ::Lua::LuaMessage;
+using ::Lua::operator<<;
+using ::Lua::ErrorPolicy;
 using ::Lua::Traceback;
 using ::Lua::ErrorLogger;
 using ::Lua::StreamLogger;

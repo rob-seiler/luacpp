@@ -215,7 +215,8 @@ buffer. The size is fixed: an index outside `1..#v` is an error, not an
 append. The value must fit the element type — nothing is truncated or
 converted silently: `300` into a `uint8_t` buffer, `2.5` into an `int`
 buffer, a string into a number buffer or a number into a `bool` buffer raise
-an error. A writable view converts to a read-only one
+an error. A `uint64_t` buffer follows the reading rule above: elements of
+2^63 and more read as negative integers, and those write back unchanged. A writable view converts to a read-only one
 (`ArrayView<const T> ro = rw;`); both share the lifetime below. If another
 C++ thread reads the buffer while a script writes it, synchronize as in plain
 C++ — `Synchronize<T>` covers bound classes, not views.

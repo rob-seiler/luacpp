@@ -241,6 +241,9 @@ public:
 	 *         from an existing lua_State*). The closure captures `this` and the
 	 *         callback list is instance-local, so only the State that owns the
 	 *         lua_State may register methods.
+	 *
+	 * If this State is destroyed while another wrapper keeps the VM running,
+	 * calling the function from Lua raises a Lua error instead.
 	 */
 	void registerMethod(const char* name, Method method);
 
