@@ -165,8 +165,8 @@ without the policy.
   without prefix (`"collectgarbage"`). Use it when a script needs a library
   but not all of it; for instance, evaluation scripts that must give the
   same result on every run get no `math.random`. A name that does not exist
-  throws `std::invalid_argument` when its library is opened, so a typo does
-  not go unnoticed. `preloadLibrary` leaves an affected library out.
+  throws `std::invalid_argument` when its library is opened (after the
+  other names are removed), so a typo does not go unnoticed. `preloadLibrary` leaves an affected library out.
   The list removes, it does not restrict: when a capability has several
   ways in (writing files: `io.open` with `"w"`, `io.output`, `os.remove`,
   ...), bind a function of your own instead, such as a read-only
@@ -273,24 +273,33 @@ What a run sees, built anew for every run:
 
 - the state's global functions and other non-table values, copied;
 - every global table (the libraries, the tables of bound classes) as a
-  read-only stand-in: reading, calling and `pairs` go through, assigning
-  raises, `rawset` writes only into this run's stand-in, `getmetatable`
-  returns `false`. Stand-ins are shallow: a table inside one is the real
-  table;
+  read-only stand-in: reading, calling, `pairs` and `#` go through,
+  assigning raises, `rawset` writes only into this run's stand-in,
+  `getmetatable` returns `false`. Stand-ins are shallow: a table inside one
+  is the real table. To `next`, `rawget` and to C++ (luacpp reads tables
+  raw) a stand-in is empty: put a table meant for a bound function into
+  `run.environment()` instead of a global;
 - `_G` as the run's environment; `load` and `loadfile` default to it;
 - not `package`, `debug`, `require` and `dofile`, which reach the real
   globals or run code outside the environment
   (`IsolationOptions::hiddenGlobals`).
 
-The string metatable is hidden from `getmetatable` once a run was made, for
-good: it is one table for the whole state.
+The metatables of strings and `io` file handles are hidden from
+`getmetatable` once a run was made, for good: each is one table for the
+whole state, and through it the real `string` and file methods.
+
+A closure made in a run keeps that run's environment, also after it: a
+callback the host keeps cannot write into the state's globals, nor into a
+later run's.
 
 The destructor runs a full garbage collection outside any budget, so the
-finalizers of this run run there, before the next run. If the script
-stopped the collector, it is restarted. Finalizers run without budget and
-interrupt (see [Execution limits](#execution-limits));
-`IsolationOptions::refuseFinalizers` makes `setmetatable` refuse a
-metatable with `__gc`.
+finalizers of this run run there, before the next run. The collector is
+then running or stopped as before the run, whatever the script did.
+Finalizers run without budget and interrupt (see
+[Execution limits](#execution-limits));
+`IsolationOptions::refuseFinalizers` makes the global `setmetatable` refuse
+a metatable with `__gc`. It covers that name only: do not hand the original
+to scripts otherwise (in a table of yours, or through `debug`).
 
 Not isolated: userdata and the C++ objects behind them (the host decides
 what a run may change), values the host keeps from a run as `LuaRef`, and

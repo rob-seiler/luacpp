@@ -431,6 +431,22 @@ TEST(LimitsTest, UnknownExcludedFunctionsThrow) {
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
+TEST(LimitsTest, UnknownExcludedFunctionLeavesNoOtherBehind) {
+	State::Policy policy;
+	policy.excludedFunctions = {"math.randon", "os.execute"};
+	State lua(State::LibBase, policy);
+	EXPECT_THROW(lua.openLibrary(State::LibMath | State::LibOS), std::invalid_argument);
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(os.execute == nil)"), Status::Ok);
+	EXPECT_THROW(lua.openLibrary(State::LibMath), std::invalid_argument); // still reported
+}
+
+TEST(LimitsTest, ExcludedFunctionsAlreadyGoneAreNoError) {
+	State::Policy policy;
+	policy.restrictedBaseLibrary = true;
+	policy.excludedFunctions = {"dofile", "math.random", "math.random"};
+	EXPECT_NO_THROW(State(State::LibBase | State::LibMath, policy));
+}
+
 TEST(LimitsTest, PreloadLeavesLibrariesWithExclusionsOut) {
 	State::Policy policy;
 	policy.excludedFunctions = {"math.random"};

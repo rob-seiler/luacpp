@@ -18,9 +18,10 @@ struct IsolationOptions {
 	/// run's environment.
 	std::vector<std::string> hiddenGlobals{"package", "debug", "require", "dofile"};
 
-	/// setmetatable refuses a metatable with __gc. Finalizers run without
-	/// instruction budget and interrupt: refuse them for scripts that must
-	/// not be able to hang the host.
+	/// The global setmetatable refuses a metatable with __gc. Finalizers run
+	/// without instruction budget and interrupt: refuse them for scripts
+	/// that must not be able to hang the host. Covers that name only, not
+	/// the original reached otherwise (a host table holding it, debug).
 	bool refuseFinalizers = false;
 };
 
@@ -36,12 +37,17 @@ struct IsolationOptions {
  *   are shallow: a nested table is the real one;
  * - _G is the environment, load and loadfile default to it;
  * - IsolationOptions::hiddenGlobals are left out.
- * The string metatable is hidden from getmetatable, for good (once per VM).
+ * The metatables of strings and io file handles are hidden from
+ * getmetatable, for good (once per VM).
  *
  * The destructor gives the chunks their previous _ENV back, drops the
  * environment and runs a full garbage collection, outside any instruction
  * budget: the finalizers of this run run there, before the next run starts.
- * If the script stopped the collector, it is restarted.
+ * The collector is left running or stopped as before the run. A closure
+ * made in a run keeps that run's environment, also after it.
+ *
+ * Stand-ins look empty to next, rawget and host-side (raw) reads: a table
+ * meant for C++ functions goes into environment(), not a global.
  *
  *   LuaRef chunk = *lua.load(code, "=evaluate");   // compiled once
  *   {
@@ -82,12 +88,13 @@ public:
 	}
 
 private:
-	// Sets the chunk's _ENV to the environment, remembering the old value.
+	// Gives the chunk a new _ENV upvalue holding the environment; the old
+	// upvalue is kept by a holder function and restored by the destructor.
 	void adopt(const LuaRef& chunk);
 
 	State& m_state;
 	LuaRef m_environment;
-	std::vector<std::pair<LuaRef, LuaRef>> m_chunks; // chunk, previous _ENV
+	std::vector<std::pair<LuaRef, LuaRef>> m_chunks; // chunk, holder of its own _ENV upvalue
 	bool m_collectorWasRunning = true;
 };
 

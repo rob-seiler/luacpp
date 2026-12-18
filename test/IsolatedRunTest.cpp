@@ -79,6 +79,36 @@ TEST(IsolatedRunTest, LoadDefaultsToTheRunEnvironment) {
 	EXPECT_EQ(lua.variables.read<int>("y"), std::nullopt);
 }
 
+TEST(IsolatedRunTest, FileHandleMetatableIsHidden) {
+	State lua(State::LibBase | State::LibIO);
+	IsolatedRun run(lua);
+	EXPECT_EQ(run.execute(compile(lua, "assert(getmetatable(io.stdout) == false)")), Status::Ok);
+}
+
+TEST(IsolatedRunTest, ClosuresKeepTheirRunsEnvironment) {
+	State lua(State::LibBase);
+	const LuaRef chunk = compile(lua, "return function() n = (n or 0) + 1 return n end");
+	std::optional<LuaRef> first;
+	std::optional<LuaRef> second;
+	{
+		IsolatedRun run(lua);
+		first = run.executeReturning<LuaRef>(chunk);
+	}
+	{
+		IsolatedRun run(lua);
+		second = run.executeReturning<LuaRef>(chunk);
+		ASSERT_TRUE(first && second);
+		EXPECT_EQ(lua.executeFunctionReturning<int>(*first), std::optional<int>(1));
+		EXPECT_EQ(lua.executeFunctionReturning<int>(*second), std::optional<int>(1));
+	}
+	EXPECT_EQ(lua.executeFunctionReturning<int>(*first), std::optional<int>(2));
+	EXPECT_EQ(lua.variables.read<int>("n"), std::nullopt);
+	const std::optional<LuaRef> plain = lua.executeFunctionReturning<LuaRef>(chunk);
+	ASSERT_TRUE(plain.has_value());
+	EXPECT_EQ(lua.executeFunctionReturning<int>(*plain), std::optional<int>(1));
+	EXPECT_EQ(lua.variables.read<int>("n"), std::optional<int>(1)); // outside a run: real globals
+}
+
 TEST(IsolatedRunTest, HiddenGlobals) {
 	State lua(State::LibBase | State::LibPackage | State::LibDebug);
 	{
@@ -159,6 +189,16 @@ TEST(IsolatedRunTest, StoppedCollectorIsRestarted) {
 		EXPECT_EQ(run.execute(compile(lua, "collectgarbage('stop')")), Status::Ok);
 	}
 	EXPECT_NE(lua_gc(lua.getState(), LUA_GCISRUNNING), 0);
+}
+
+TEST(IsolatedRunTest, StoppedCollectorStaysStopped) {
+	State lua(State::LibBase);
+	lua_gc(lua.getState(), LUA_GCSTOP);
+	{
+		IsolatedRun run(lua);
+		EXPECT_EQ(run.execute(compile(lua, "collectgarbage('restart')")), Status::Ok);
+	}
+	EXPECT_EQ(lua_gc(lua.getState(), LUA_GCISRUNNING), 0);
 }
 
 TEST(IsolatedRunTest, ChunkGetsItsEnvironmentBack) {

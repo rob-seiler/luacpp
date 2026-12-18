@@ -290,7 +290,11 @@ std::uint32_t librariesWithExclusions(const StateContext* ctx) {
 void applyExclusions(lua_State* L, StateContext* ctx, std::uint32_t opened) {
 	std::string library;
 	std::string function;
-	for (const std::string& entry : ctx->excludedFunctions) {
+	std::string missing;          // the first name not found
+	std::uint32_t failed = 0;     // its library stays unchecked: reopening reports it again
+	const auto& list = ctx->excludedFunctions;
+	for (auto it = list.begin(); it != list.end(); ++it) {
+		const std::string& entry = *it;
 		const std::uint32_t bit = splitExclusion(entry, library, function);
 		if ((bit & opened) == 0) continue;
 		lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
@@ -311,12 +315,24 @@ void applyExclusions(lua_State* L, StateContext* ctx, std::uint32_t opened) {
 			lua_rawset(L, -3);
 		}
 		lua_pop(L, 1);
-		if (!found && (ctx->exclusionsApplied & bit) == 0) {
-			throw std::invalid_argument("luacpp: excludedFunctions: '" + entry +
-			                            "' does not exist in the opened library");
+		// Not an error: removed by an earlier open of the library, by an
+		// earlier entry of the list, or by restrictedBaseLibrary.
+		const bool known = (ctx->exclusionsApplied & bit) != 0 ||
+		                   std::find(list.begin(), it, entry) != it ||
+		                   (library.empty() && ctx->restrictedBaseLibrary &&
+		                    (function == "dofile" || function == "loadfile"));
+		if (!found && !known) {
+			failed |= bit;
+			if (missing.empty()) missing = entry;
 		}
 	}
-	ctx->exclusionsApplied |= opened;
+	// Every function found is gone before reporting: a host that catches
+	// the error keeps no excluded function the list did name correctly.
+	ctx->exclusionsApplied |= opened & ~failed;
+	if (!missing.empty()) {
+		throw std::invalid_argument("luacpp: excludedFunctions: '" + missing +
+		                            "' does not exist in the opened library");
+	}
 }
 
 const char* chunkMode(lua_State* L, const char* requested) noexcept {

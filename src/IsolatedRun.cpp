@@ -113,8 +113,10 @@ void wrapLoader(lua_State* L, int env, const char* name, int envArg) {
 	lua_setfield(L, env, name);
 }
 
-// getmetatable("") would hand out a table that outlives every run.
-void hideStringMetatable(lua_State* L) {
+// Metatables shared by every run: getmetatable("") or getmetatable(io.stdout)
+// would hand out a table (and through __index a library's real method
+// table) that outlives every run.
+void hideSharedMetatables(lua_State* L) {
 	lua_pushliteral(L, "");
 	if (lua_getmetatable(L, -1)) {
 		lua_pushboolean(L, 0);
@@ -122,6 +124,17 @@ void hideStringMetatable(lua_State* L) {
 		lua_pop(L, 1);
 	}
 	lua_pop(L, 1);
+	if (luaL_getmetatable(L, LUA_FILEHANDLE) == LUA_TTABLE) {
+		lua_pushboolean(L, 0);
+		lua_setfield(L, -2, "__metatable");
+	}
+	lua_pop(L, 1);
+}
+
+// Pushes an empty Lua chunk: a Lua closure with one upvalue of its own,
+// to hold an _ENV upvalue for lua_upvaluejoin.
+void pushUpvalueHolder(lua_State* L) {
+	if (luaL_loadbufferx(L, "", 0, "=(isolated run)", "t") != LUA_OK) lua_error(L);
 }
 
 } // namespace
@@ -132,7 +145,7 @@ IsolatedRun::IsolatedRun(State& state, const IsolationOptions& options)
 	if (!lua_checkstack(L, 12)) throw std::runtime_error("luacpp: IsolatedRun: Lua stack overflow");
 	const int top = lua_gettop(L);
 	try {
-		hideStringMetatable(L);
+		hideSharedMetatables(L);
 		m_collectorWasRunning = lua_gc(L, LUA_GCISRUNNING) != 0;
 
 		lua_newtable(L);                                    // top+1: environment
@@ -186,32 +199,57 @@ void IsolatedRun::adopt(const LuaRef& chunk) {
 		if (entry.first == chunk) return;
 	}
 	lua_State* L = m_state.getState();
+	if (!lua_checkstack(L, 4)) throw std::runtime_error("luacpp: IsolatedRun: Lua stack overflow");
 	const int top = lua_gettop(L);
-	chunk.push(L);
-	const char* upvalue = lua_type(L, -1) == LUA_TFUNCTION && !lua_iscfunction(L, -1)
-	                          ? lua_getupvalue(L, -1, 1)
+	chunk.push(L); // throws for another VM or a dead one
+	const int fn = top + 1;
+	const char* upvalue = lua_type(L, fn) == LUA_TFUNCTION && !lua_iscfunction(L, fn)
+	                          ? lua_getupvalue(L, fn, 1)
 	                          : nullptr;
 	if (upvalue == nullptr || std::strcmp(upvalue, "_ENV") != 0) {
 		lua_settop(L, top);
 		throw std::logic_error("luacpp: IsolatedRun: not a chunk (a Lua function whose first "
 		                       "upvalue is _ENV)");
 	}
-	LuaRef previous = LuaRef::fromStack(L, -1);
-	lua_settop(L, top);
-	m_chunks.emplace_back(chunk, std::move(previous));
-	chunk.setEnvironment(m_environment);
+	lua_pop(L, 1);
+	try {
+		// The chunk's _ENV upvalue is shared with every closure made in it.
+		// Instead of changing its value, the chunk gets a new upvalue for
+		// this run: closures of earlier runs keep theirs, closures of this
+		// run keep this run's environment after it.
+		pushUpvalueHolder(L);                  // keeps the chunk's own upvalue
+		lua_upvaluejoin(L, top + 2, 1, fn, 1);
+		LuaRef previous = LuaRef::fromStack(L, top + 2);
+		pushUpvalueHolder(L);                  // the run's upvalue
+		m_environment.push(L);
+		lua_setupvalue(L, top + 3, 1);
+		lua_upvaluejoin(L, fn, 1, top + 3, 1);
+		lua_settop(L, top);
+		m_chunks.emplace_back(chunk, std::move(previous));
+	} catch (...) {
+		lua_settop(L, top);
+		throw;
+	}
 }
 
 IsolatedRun::~IsolatedRun() {
-	try {
-		for (const auto& entry : m_chunks) entry.first.setEnvironment(entry.second);
-	} catch (...) { // NOLINT(bugprone-empty-catch): the VM is gone; nothing to restore
+	lua_State* L = m_state.getState();
+	for (const auto& entry : m_chunks) {
+		// The chunk gets its own upvalue back (holder: a Lua closure).
+		try {
+			entry.first.push(L);
+			entry.second.push(L);
+			lua_upvaluejoin(L, -2, 1, -1, 1);
+			lua_pop(L, 2);
+		} catch (...) { // NOLINT(bugprone-empty-catch): the VM is gone; nothing to restore
+		}
 	}
 	m_chunks.clear();
 	m_environment.reset();
-	lua_State* L = m_state.getState();
+	// The collector as the host had it, whatever the script did to it.
 	if (m_collectorWasRunning && lua_gc(L, LUA_GCISRUNNING) == 0) lua_gc(L, LUA_GCRESTART);
 	m_state.collectGarbage();
+	if (!m_collectorWasRunning && lua_gc(L, LUA_GCISRUNNING) != 0) lua_gc(L, LUA_GCSTOP);
 }
 
 } // namespace Lua
