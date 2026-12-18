@@ -27,10 +27,13 @@ struct Account {
 	void setBalance(int b) { balance = b; ++audits; }
 };
 
-struct Point { float x = 1, y = 2; };
-struct Shape {
-	Point origin;
-	Point& getOrigin() { return origin; }
+// Names unique among the test files: GCC 8 gives instantiations on a member
+// pointer of an anonymous-namespace type (&Point::x) external linkage, and
+// the linker then merges them with another file's Point.
+struct Anchor { float x = 1, y = 2; };
+struct Frame {
+	Anchor origin;
+	Anchor& getOrigin() { return origin; }
 };
 
 struct Base { int level = 1; };
@@ -116,14 +119,14 @@ TEST_F(PropertyTest, UnknownPropertyMessageIsUnchanged) {
 
 TEST_F(PropertyTest, ComputedGetterReturningAReferenceAliases) {
 	State lua(State::LibBase);
-	Metatable<Point>::registerMetatable(lua);
-	Metatable<Shape>::registerMetatable(lua);
-	lua.binding.property<Point, &Point::x>("x");
-	lua.binding.constructor<Shape>("Shape");
-	lua.binding.property<Shape, &Shape::getOrigin>("origin");
-	run(lua, "s = Shape(); s.origin.x = 5; x = s.origin.x");
+	Metatable<Anchor>::registerMetatable(lua);
+	Metatable<Frame>::registerMetatable(lua);
+	lua.binding.property<Anchor, &Anchor::x>("x");
+	lua.binding.constructor<Frame>("Frame");
+	lua.binding.property<Frame, &Frame::getOrigin>("origin");
+	run(lua, "s = Frame(); s.origin.x = 5; x = s.origin.x");
 	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "x")), 5.0f);
-	EXPECT_FLOAT_EQ((*lua.variables.read<Shape*>("s"))->origin.x, 5.0f);
+	EXPECT_FLOAT_EQ((*lua.variables.read<Frame*>("s"))->origin.x, 5.0f);
 }
 
 TEST_F(PropertyTest, ReadOnlyOwnPropertyShadowsWritableBaseProperty) {

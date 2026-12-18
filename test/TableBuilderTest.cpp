@@ -24,7 +24,7 @@ struct Measurement {
 };
 
 struct TableBuilderTest : ::testing::Test {
-	State lua{State::LibBase | State::LibTable};
+	State lua{State::LibBase | State::LibTable | State::LibMath};
 	MemoryLogger& log = lua.diagnostics.installLogger<MemoryLogger>();
 
 	void check(const char* src) {

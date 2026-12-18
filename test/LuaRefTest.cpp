@@ -28,7 +28,7 @@ std::string lastMessage(MemoryLogger& log) {
 }
 
 struct LuaRefTest : ::testing::Test {
-	State lua{State::LibBase | State::LibTable};
+	State lua{State::LibBase | State::LibTable | State::LibCoroutine};
 	MemoryLogger& log = lua.diagnostics.installLogger<MemoryLogger>();
 
 	void run(const char* src) { ASSERT_EQ(lua.loadAndExecuteScript(src), Status::Ok) << lastMessage(log); }
@@ -71,7 +71,8 @@ TEST_F(LuaRefTest, GetAndTryGet) {
 TEST_F(LuaRefTest, MissingGlobalIsANilRef) {
 	LuaRef ref = lua.variables.ref("missing");
 	EXPECT_TRUE(ref.isNil());
-	EXPECT_EQ(ref.tryGet<std::optional<int>>(), std::optional<std::optional<int>>(std::nullopt));
+	// nil reads as an empty optional: the read succeeds.
+	EXPECT_EQ(ref.tryGet<std::optional<int>>(), std::optional<std::optional<int>>(std::optional<int>{}));
 }
 
 TEST_F(LuaRefTest, EmptyRefReadsAsNil) {

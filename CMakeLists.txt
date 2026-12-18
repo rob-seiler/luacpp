@@ -194,8 +194,14 @@ if(MSVC)
 	# Guard in State::anchorOwned) do not run when Lua throws.
 	#
 	# Appending /EHs after the default /EHsc makes MSVC honor the last /EH
-	# flag, dropping the /EHc assumption for this target.
-	target_compile_options(${PROJECT_NAME} PRIVATE /EHs)
+	# flag, dropping the /EHc assumption.
+	#
+	# PUBLIC: luacpp's headers (binding trampolines, operator wrappers) are
+	# compiled in the consumer's translation units and call the throwing Lua
+	# API too. Under /EHsc with link-time code generation MSVC then drops the
+	# handlers around those calls: a Lua error raised in a bound function
+	# crashed (access violation) instead of reaching pcall.
+	target_compile_options(${PROJECT_NAME} PUBLIC $<$<COMPILE_LANGUAGE:CXX>:/EHs>)
 else()
 	target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra)
 endif()
@@ -224,6 +230,10 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# C++20 module consumer — it has no business in the gtest exe, which
 	# is plain C++17 header-based code.
 	list(FILTER TEST_SRC_FILES EXCLUDE REGEX "module_consumer\\.cpp$")
+	# test/cmake_consumer is a separate project (find_package smoke test)
+	# with a main() of its own: linked in, it replaces gtest_main and the
+	# test binary runs no test at all.
+	list(FILTER TEST_SRC_FILES EXCLUDE REGEX "/test/cmake_consumer/")
 	target_sources(${PROJECT_NAME}_test PRIVATE ${TEST_SRC_FILES})
 	luacpp_strict_warnings(${PROJECT_NAME}_test)
 

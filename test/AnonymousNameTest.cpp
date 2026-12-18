@@ -37,6 +37,7 @@ TEST(AnonymousNameTest, onlyAnonymousNamespaceSpellingsCount) {
 	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.(anonymous namespace)::Item"));
 	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.{anonymous}::Item"));
 	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.`anonymous namespace'::Item"));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.`anonymous-namespace'::Item"));
 	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.N12_GLOBAL__N_14ItemE"));
 	EXPECT_FALSE(Lua::detail::namesAnonymousNamespace("luacpp.ns::anonymous_id"));
 	EXPECT_FALSE(Lua::detail::namesAnonymousNamespace("luacpp.anonymous::Item"));

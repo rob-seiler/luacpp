@@ -30,9 +30,15 @@ std::size_t Limits::memoryLimit() const noexcept {
 std::size_t Limits::memoryUsed() const noexcept {
 	const detail::StateContext* ctx = m_state.m_context;
 	if (ctx->memory != nullptr) return ctx->memory->used;
-	// A wrapped foreign VM before setMemoryLimit: Lua's count (without
-	// external strings).
 	lua_State* L = ctx->state;
+	// A tracker an earlier wrapper of this VM left behind (detached) still
+	// counts every block: the count setMemoryLimit will adopt.
+	void* ud = nullptr;
+	if (lua_getallocf(L, &ud) == &detail::limitedAlloc) {
+		return static_cast<const detail::MemoryTracker*>(ud)->used;
+	}
+	// A wrapped foreign VM before setMemoryLimit: Lua's count (without
+	// external strings, which Lua 5.5's string buffers make).
 	return static_cast<std::size_t>(lua_gc(L, LUA_GCCOUNT)) * 1024 +
 	       static_cast<std::size_t>(lua_gc(L, LUA_GCCOUNTB));
 }

@@ -43,6 +43,11 @@ points let a consumer adapt luacpp from its own CMake without patching it:
   constructible from `const char*`, support `/` with a `const char*`,
   provide `string()` and `u8string()`, and open a `std::ifstream`.
 
+GCC 8 gives a template instantiation on a member pointer of a class in an
+anonymous namespace (`property<T, &T::x>`) external linkage: two translation
+units binding same-named anonymous-namespace classes this way get one of the
+two instantiations. Give such classes distinct names (or a named namespace).
+
 On GCC 8, link `stdc++fs` yourself. Where `std::filesystem` has no
 implementation at all (QNX 7.1), inject e.g.
 [ghc::filesystem](https://github.com/gulrak/filesystem):
@@ -73,6 +78,11 @@ target_link_libraries(app PRIVATE luacpp::luacpp)
 Bundled Lua is the target `luacpp::lua` (subproject and installed; the
 underlying target is `luacpp_lua`), so it does not clash with a `lua` target
 of your own project.
+
+Linking `luacpp::luacpp` also compiles your C++ sources with MSVC's `/EHs`
+(instead of the default `/EHsc`): Lua's API is `extern "C"` but throws C++
+exceptions, and luacpp's headers call it in your translation units. Without
+CMake, add `/EHs` yourself.
 
 As a subproject (`add_subdirectory` / FetchContent), set luacpp's options as
 normal variables before adding it, e.g. `set(LUACPP_LUA_VERSION 5.4)`.
