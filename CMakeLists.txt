@@ -224,6 +224,10 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# C++20 module consumer — it has no business in the gtest exe, which
 	# is plain C++17 header-based code.
 	list(FILTER TEST_SRC_FILES EXCLUDE REGEX "module_consumer\\.cpp$")
+	# test/cmake_consumer is a separate project (find_package smoke test)
+	# with a main() of its own: linked in, it replaces gtest_main and the
+	# test binary runs no test at all.
+	list(FILTER TEST_SRC_FILES EXCLUDE REGEX "/test/cmake_consumer/")
 	target_sources(${PROJECT_NAME}_test PRIVATE ${TEST_SRC_FILES})
 	luacpp_strict_warnings(${PROJECT_NAME}_test)
 

@@ -487,12 +487,14 @@ void registerOperators(Table& mt) {
 
 // Whether a default metatable name names a type in an anonymous namespace,
 // in the spelling of each compiler: Clang and demangled typeid names
-// "(anonymous namespace)", GCC's __PRETTY_FUNCTION__ "{anonymous}", MSVC
-// "`anonymous namespace'", and "_GLOBAL__N" in a mangled typeid name. A name
+// "(anonymous namespace)", GCC's __PRETTY_FUNCTION__ "{anonymous}", MSVC's
+// typeid "`anonymous namespace'" and __FUNCSIG__ "`anonymous-namespace'",
+// and "_GLOBAL__N" in a mangled typeid name. A name
 // that merely contains "anonymous" (ns::anonymous_id) is a named type.
 inline bool namesAnonymousNamespace(std::string_view name) noexcept {
 	constexpr std::string_view markers[] = {
-	    "(anonymous namespace)", "{anonymous}", "`anonymous namespace'", "_GLOBAL__N"};
+	    "(anonymous namespace)", "{anonymous}", "`anonymous namespace'", "`anonymous-namespace'",
+	    "_GLOBAL__N"};
 	return std::any_of(std::begin(markers), std::end(markers), [name](std::string_view marker) {
 		return name.find(marker) != std::string_view::npos;
 	});

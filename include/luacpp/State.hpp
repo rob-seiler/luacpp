@@ -246,6 +246,9 @@ public:
 	 *
 	 * If this State is destroyed while another wrapper keeps the VM running,
 	 * calling the function from Lua raises a Lua error instead.
+	 *
+	 * The callback gets this State, or, when called from a coroutine, a
+	 * State for that coroutine (its arguments are on the coroutine's stack).
 	 */
 	void registerMethod(const char* name, Method method);
 
@@ -355,6 +358,8 @@ public:
 	 */
 	[[nodiscard]] std::optional<LuaRef> load(const char* code, const char* chunkName = nullptr,
 	                                         const char* mode = nullptr);
+	/// load for a string of known length: binary chunks (string.dump), which
+	/// hold NUL bytes, load whole.
 	[[nodiscard]] std::optional<LuaRef> load(const std::string& code, const char* chunkName = nullptr,
 	                                         const char* mode = nullptr);
 	/// load() for a Lua source file (see loadAndExecuteScript(const File&)).

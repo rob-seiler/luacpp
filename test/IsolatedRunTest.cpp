@@ -170,7 +170,7 @@ TEST(IsolatedRunTest, FinalizersOfARunRunBeforeTheNext) {
 }
 
 TEST(IsolatedRunTest, RefuseFinalizers) {
-	State lua(State::LibBase);
+	State lua(State::LibBase | State::LibString);
 	IsolationOptions options;
 	options.refuseFinalizers = true;
 	IsolatedRun run(lua, options);

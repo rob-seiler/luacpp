@@ -411,7 +411,13 @@ std::optional<LuaRef> State::load(const char* code, const char* chunkName, const
 }
 
 std::optional<LuaRef> State::load(const std::string& code, const char* chunkName, const char* mode) {
-	return load(code.c_str(), chunkName, mode);
+	// By length, not strlen: a binary chunk (string.dump) holds NUL bytes.
+	const auto rc = static_cast<LuaError::Status>(luaL_loadbufferx(
+		m_state, code.data(), code.size(), chunkName != nullptr ? chunkName : code.c_str(),
+		detail::chunkMode(m_state, mode)));
+	if (reportStatus(LuaError::Category::Load, rc) != LuaError::Status::Ok) return std::nullopt;
+	StackGuard guard(m_state); // pops the chunk, also when fromStack throws
+	return LuaRef::fromStack(m_state, -1);
 }
 
 std::optional<LuaRef> State::load(const File& path) {
@@ -494,7 +500,13 @@ int State::dispatchMethod(lua_State* state) {
 	State* luaState = static_cast<State*>(lua_touserdata(state, lua_upvalueindex(2)));
 	// registerMethod callbacks are bound C++ like any other: a std::exception
 	// becomes a Lua error (detail/CallGuard.hpp).
-	return detail::callCatching(state, [&]() -> int { return luaState->m_callbacks[index](*luaState); });
+	if (state == luaState->m_state) {
+		return detail::callCatching(state, [&]() -> int { return luaState->m_callbacks[index](*luaState); });
+	}
+	// Called from a coroutine: the arguments are on its stack, not the main
+	// thread's, so the callback gets a view of the calling thread.
+	State caller(luaState->m_context, state);
+	return detail::callCatching(state, [&]() -> int { return luaState->m_callbacks[index](caller); });
 }
 
 bool State::loadFunction(const detail::CString& funcName) {
