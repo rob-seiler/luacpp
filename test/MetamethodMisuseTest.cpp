@@ -65,8 +65,8 @@ std::string lastMessage(MemoryLogger& log) {
 	return log.entries().empty() ? std::string{} : log.entries().back().message.raw();
 }
 
-// TEMPORARY CI diagnostic (#116): the call about to be made, reported if the
-// test fails (gtest turns a Windows access violation into a failure).
+// The call about to be made, reported if the test fails: gtest turns a
+// Windows access violation into a failure, so a crash names its call.
 std::string g_lastCall;
 int traceCall(lua_State* L) {
 	g_lastCall = luaL_optstring(L, 1, "?");

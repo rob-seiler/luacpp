@@ -74,6 +74,11 @@ Bundled Lua is the target `luacpp::lua` (subproject and installed; the
 underlying target is `luacpp_lua`), so it does not clash with a `lua` target
 of your own project.
 
+Linking `luacpp::luacpp` also compiles your C++ sources with MSVC's `/EHs`
+(instead of the default `/EHsc`): Lua's API is `extern "C"` but throws C++
+exceptions, and luacpp's headers call it in your translation units. Without
+CMake, add `/EHs` yourself.
+
 As a subproject (`add_subdirectory` / FetchContent), set luacpp's options as
 normal variables before adding it, e.g. `set(LUACPP_LUA_VERSION 5.4)`.
 `LUACPP_INSTALL` is then `OFF`: turn it `ON` if your project

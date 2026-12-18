@@ -194,8 +194,14 @@ if(MSVC)
 	# Guard in State::anchorOwned) do not run when Lua throws.
 	#
 	# Appending /EHs after the default /EHsc makes MSVC honor the last /EH
-	# flag, dropping the /EHc assumption for this target.
-	target_compile_options(${PROJECT_NAME} PRIVATE /EHs)
+	# flag, dropping the /EHc assumption.
+	#
+	# PUBLIC: luacpp's headers (binding trampolines, operator wrappers) are
+	# compiled in the consumer's translation units and call the throwing Lua
+	# API too. Under /EHsc with link-time code generation MSVC then drops the
+	# handlers around those calls: a Lua error raised in a bound function
+	# crashed (access violation) instead of reaching pcall.
+	target_compile_options(${PROJECT_NAME} PUBLIC $<$<COMPILE_LANGUAGE:CXX>:/EHs>)
 else()
 	target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra)
 endif()
