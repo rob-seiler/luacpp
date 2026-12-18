@@ -9,6 +9,40 @@ namespace Lua {
 
 namespace {
 
+// Per VM, in the registry: what every run reuses.
+char kCacheKey;
+constexpr int kHolderFactory = 1; // returns a closure with an upvalue of its own
+constexpr int kMetatables = 2;    // { [real table] = stand-in metatable }, weak keys
+constexpr int kSizeHint = 3;      // entries of the last environment
+
+// Pushes the cache table, creating it on first use.
+void pushCache(lua_State* L) {
+	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kCacheKey) == LUA_TTABLE) return;
+	lua_pop(L, 1);
+	lua_createtable(L, 3, 0);
+	// Every call makes a new local v, so every closure it returns has an
+	// upvalue of its own: a holder for lua_upvaluejoin, without the parser.
+	static const char factory[] = "local v return function() return v end";
+	if (luaL_loadbufferx(L, factory, sizeof factory - 1, "=(isolated run)", "t") != LUA_OK) {
+		lua_error(L);
+	}
+	lua_rawseti(L, -2, kHolderFactory);
+	lua_newtable(L);
+	lua_createtable(L, 0, 1);
+	lua_pushliteral(L, "k");
+	lua_setfield(L, -2, "__mode");
+	lua_setmetatable(L, -2);
+	lua_rawseti(L, -2, kMetatables);
+	lua_pushvalue(L, -1);
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &kCacheKey);
+}
+
+// Pushes a Lua closure with one upvalue of its own (see pushCache).
+void pushUpvalueHolder(lua_State* L, int cache) {
+	lua_rawgeti(L, cache, kHolderFactory);
+	lua_call(L, 0, 1);
+}
+
 // __newindex of a stand-in: upvalue 1 is the global's name.
 int refuseWrite(lua_State* L) {
 	const char* name = lua_tostring(L, lua_upvalueindex(1));
@@ -53,9 +87,16 @@ void setMetamethod(lua_State* L, int real, lua_CFunction f, const char* event) {
 }
 
 // Pushes a read-only stand-in for the table at @p real, named by the value
-// at @p name.
-void pushStandIn(lua_State* L, int real, int name) {
+// at @p name. Its metatable is made once per real table and kept in
+// @p metatables: scripts cannot reach it (__metatable), so runs may share it.
+void pushStandIn(lua_State* L, int real, int name, int metatables) {
 	lua_newtable(L);
+	lua_pushvalue(L, real);
+	if (lua_rawget(L, metatables) == LUA_TTABLE) {
+		lua_setmetatable(L, -2);
+		return;
+	}
+	lua_pop(L, 1);
 	lua_createtable(L, 0, 6);
 	lua_pushvalue(L, real);
 	lua_setfield(L, -2, "__index");
@@ -67,6 +108,9 @@ void pushStandIn(lua_State* L, int real, int name) {
 	setMetamethod(L, real, standInLen, "__len");
 	lua_pushboolean(L, 0);
 	lua_setfield(L, -2, "__metatable");
+	lua_pushvalue(L, real);
+	lua_pushvalue(L, -2);
+	lua_rawset(L, metatables);
 	lua_setmetatable(L, -2);
 }
 
@@ -131,31 +175,33 @@ void hideSharedMetatables(lua_State* L) {
 	lua_pop(L, 1);
 }
 
-// Pushes an empty Lua chunk: a Lua closure with one upvalue of its own,
-// to hold an _ENV upvalue for lua_upvaluejoin.
-void pushUpvalueHolder(lua_State* L) {
-	if (luaL_loadbufferx(L, "", 0, "=(isolated run)", "t") != LUA_OK) lua_error(L);
-}
-
 } // namespace
 
 IsolatedRun::IsolatedRun(State& state, const IsolationOptions& options)
 : m_state(state) {
 	lua_State* L = state.getState();
-	if (!lua_checkstack(L, 12)) throw std::runtime_error("luacpp: IsolatedRun: Lua stack overflow");
+	if (!lua_checkstack(L, 16)) throw std::runtime_error("luacpp: IsolatedRun: Lua stack overflow");
 	const int top = lua_gettop(L);
 	try {
 		hideSharedMetatables(L);
 		m_collectorWasRunning = lua_gc(L, LUA_GCISRUNNING) != 0;
 
-		lua_newtable(L);                                    // top+1: environment
-		const int env = top + 1;
-		lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS); // top+2: real globals
-		const int globals = top + 2;
+		pushCache(L);                                       // top+1
+		const int cache = top + 1;
+		lua_rawgeti(L, cache, kMetatables);                 // top+2
+		const int metatables = top + 2;
+		lua_rawgeti(L, cache, kSizeHint);
+		const int sizeHint = static_cast<int>(lua_tointeger(L, -1));
+		lua_pop(L, 1);
+		lua_createtable(L, 0, sizeHint);                    // top+3: environment
+		const int env = top + 3;
+		lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS); // top+4: real globals
+		const int globals = top + 4;
+		int entries = 1;                                    // _G
 		lua_pushnil(L);
-		while (lua_next(L, globals) != 0) {                 // key top+3, value top+4
-			const int key = top + 3;
-			const int value = top + 4;
+		while (lua_next(L, globals) != 0) {                 // key top+5, value top+6
+			const int key = top + 5;
+			const int value = top + 6;
 			const char* name = lua_type(L, key) == LUA_TSTRING ? lua_tostring(L, key) : nullptr;
 			const bool hidden = name != nullptr &&
 			    std::find(options.hiddenGlobals.begin(), options.hiddenGlobals.end(), name) !=
@@ -163,15 +209,18 @@ IsolatedRun::IsolatedRun(State& state, const IsolationOptions& options)
 			if (!hidden && !lua_rawequal(L, value, globals)) {
 				lua_pushvalue(L, key);
 				if (lua_istable(L, value)) {
-					pushStandIn(L, value, key);
+					pushStandIn(L, value, key, metatables);
 				} else {
 					lua_pushvalue(L, value);
 				}
 				lua_rawset(L, env);
+				++entries;
 			}
 			lua_pop(L, 1); // the value; the key stays for lua_next
 		}
 		lua_pop(L, 1); // real globals
+		lua_pushinteger(L, entries);
+		lua_rawseti(L, cache, kSizeHint);
 
 		lua_pushvalue(L, env);
 		lua_setfield(L, env, "_G");
@@ -199,7 +248,7 @@ void IsolatedRun::adopt(const LuaRef& chunk) {
 		if (entry.first == chunk) return;
 	}
 	lua_State* L = m_state.getState();
-	if (!lua_checkstack(L, 4)) throw std::runtime_error("luacpp: IsolatedRun: Lua stack overflow");
+	if (!lua_checkstack(L, 6)) throw std::runtime_error("luacpp: IsolatedRun: Lua stack overflow");
 	const int top = lua_gettop(L);
 	chunk.push(L); // throws for another VM or a dead one
 	const int fn = top + 1;
@@ -217,13 +266,14 @@ void IsolatedRun::adopt(const LuaRef& chunk) {
 		// Instead of changing its value, the chunk gets a new upvalue for
 		// this run: closures of earlier runs keep theirs, closures of this
 		// run keep this run's environment after it.
-		pushUpvalueHolder(L);                  // keeps the chunk's own upvalue
-		lua_upvaluejoin(L, top + 2, 1, fn, 1);
-		LuaRef previous = LuaRef::fromStack(L, top + 2);
-		pushUpvalueHolder(L);                  // the run's upvalue
+		pushCache(L);                          // top+2
+		pushUpvalueHolder(L, top + 2);         // top+3: keeps the chunk's own upvalue
+		lua_upvaluejoin(L, top + 3, 1, fn, 1);
+		LuaRef previous = LuaRef::fromStack(L, top + 3);
+		pushUpvalueHolder(L, top + 2);         // top+4: the run's upvalue
 		m_environment.push(L);
-		lua_setupvalue(L, top + 3, 1);
-		lua_upvaluejoin(L, fn, 1, top + 3, 1);
+		lua_setupvalue(L, top + 4, 1);
+		lua_upvaluejoin(L, fn, 1, top + 4, 1);
 		lua_settop(L, top);
 		m_chunks.emplace_back(chunk, std::move(previous));
 	} catch (...) {

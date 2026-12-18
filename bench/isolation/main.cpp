@@ -3,6 +3,9 @@
 // small script; the fresh State also opens its libraries, binds a class and
 // compiles the script.
 //
+// An argument runs only the cases whose label contains it (for perf):
+//   luacpp_bench_isolation IsolatedRun
+//
 // Build in Release:
 //   cmake -DLUACPP_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luacpp_bench_isolation
 
@@ -13,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 
 using namespace Lua;
@@ -38,8 +42,11 @@ void bind(State& lua) {
 	lua.binding.method<Station, &Station::factor>("factor");
 }
 
+const char* g_filter = nullptr;
+
 template <typename Body>
 void measure(const char* label, Body body) {
+	if (g_filter != nullptr && std::strstr(label, g_filter) == nullptr) return;
 	double best = 1e300;
 	for (int repeat = 0; repeat < kRepeats; ++repeat) {
 		const auto start = std::chrono::steady_clock::now();
@@ -56,7 +63,8 @@ void measure(const char* label, Body body) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+	if (argc > 1) g_filter = argv[1];
 	Station station;
 
 	measure("fresh State (open, bind, compile)", [&] {
@@ -76,6 +84,18 @@ int main() {
 		IsolatedRun run(kept);
 		run.environment().setField("station", std::ref(station));
 		return run.executeReturning<int>(*chunk).has_value();
+	});
+
+	// Its parts: the environment alone, and with an empty chunk run in it.
+	const std::optional<LuaRef> empty = kept.load("", "=empty");
+	if (!empty) return 1;
+	measure("IsolatedRun: environment + GC only", [&] {
+		IsolatedRun run(kept);
+		return true;
+	});
+	measure("IsolatedRun: empty chunk", [&] {
+		IsolatedRun run(kept);
+		return run.execute(*empty) == LuaError::Status::Ok;
 	});
 
 	kept.variables.write("station", std::ref(station));
