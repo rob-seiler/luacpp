@@ -7,6 +7,7 @@
 
 #include "TestSupport.hpp"
 
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -64,9 +65,23 @@ std::string lastMessage(MemoryLogger& log) {
 	return log.entries().empty() ? std::string{} : log.entries().back().message.raw();
 }
 
+// TEMPORARY CI diagnostic (#116): the call about to be made, reported if the
+// test fails (gtest turns a Windows access violation into a failure).
+std::string g_lastCall;
+int traceCall(lua_State* L) {
+	g_lastCall = luaL_optstring(L, 1, "?");
+	return 0;
+}
+
 class MetamethodMisuseTest : public ::testing::Test {
 protected:
-	void SetUp() override { Victim::alive = 0; }
+	void SetUp() override {
+		Victim::alive = 0;
+		g_lastCall.clear();
+	}
+	void TearDown() override {
+		if (HasFailure()) std::fprintf(stderr, "last call: %s\n", g_lastCall.c_str());
+	}
 
 	static void bind(State& lua) {
 		Metatable<Victim>::registerMetatable(lua);
@@ -93,6 +108,7 @@ TEST_F(MetamethodMisuseTest, EveryReachableFunctionSurvivesHostileArguments) {
 		State lua(State::LibBase | State::LibTable | State::LibString | State::LibMath | State::LibDebug);
 		MemoryLogger& log = lua.diagnostics.installLogger<MemoryLogger>();
 		bind(lua);
+		lua.registerNativeFunction("trace", traceCall);
 		// One value of each kind luacpp hands to scripts.
 		std::vector<int> buffer{1, 2, 3};
 		const std::vector<double> constBuffer{1.5, 2.5};
@@ -122,29 +138,39 @@ TEST_F(MetamethodMisuseTest, EveryReachableFunctionSurvivesHostileArguments) {
 			-- the objects' metatables and the bound class/enum tables.
 			local reg = debug.getregistry()
 			local skip = { [_G] = true, [reg._LOADED or 0] = true }
-			local functions, seen = {}, {}
-			local function collect(v, depth)
+			local functions, seen, where = {}, {}, {}
+			local function collect(v, depth, path)
 				if v == nil or seen[v] then return end
 				seen[v] = true
 				if type(v) == "function" then
-					if debug.getinfo(v, "S").what == "C" then functions[#functions + 1] = v end
+					if debug.getinfo(v, "S").what == "C" then
+						functions[#functions + 1] = v
+						where[v] = path
+					end
 				elseif type(v) == "table" and not skip[v] and depth < 4 then
-					for _, x in next, v do collect(x, depth + 1) end
-					collect(debug.getmetatable(v), depth + 1)
+					for k, x in next, v do collect(x, depth + 1, path .. "." .. tostring(k)) end
+					collect(debug.getmetatable(v), depth + 1, path .. "<mt>")
 				end
 			end
-			collect(reg, 0)
-			for _, o in ipairs(objects) do collect(debug.getmetatable(o), 1) end
-			for _, name in ipairs({ "Victim", "Heir", "Mode" }) do collect(_G[name], 1) end
+			collect(reg, 0, "reg")
+			for i, o in ipairs(objects) do collect(debug.getmetatable(o), 1, "obj" .. i .. "<mt>") end
+			for _, name in ipairs({ "Victim", "Heir", "Mode" }) do collect(_G[name], 1, name) end
 
 			local calls = 0
 			for _, f in ipairs(functions) do
+				local w = where[f]
+				trace(w .. " []")
 				pcall(f)
 				pcall(f, nil)
-				for _, a in ipairs(args) do
+				for i, a in ipairs(args) do
+					trace(w .. " [" .. i .. "]")
 					pcall(f, a)
 					pcall(f, a, a)
-					for _, b in ipairs(args) do pcall(f, a, b) end
+					for j, b in ipairs(args) do
+						trace(w .. " [" .. i .. ", " .. j .. "]")
+						pcall(f, a, b)
+					end
+					trace(w .. " [" .. i .. ", 'value', 5 / 1, 5]")
 					pcall(f, a, "value", 5)
 					pcall(f, a, 1, 5)
 					calls = calls + 1
