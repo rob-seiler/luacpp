@@ -216,6 +216,13 @@ target_include_directories(${PROJECT_NAME} PRIVATE ${LUA_SRC_DIR})
 # Clang, but it takes cl's options, not -include).
 if(MSVC)
 	target_compile_options(${PROJECT_NAME} PRIVATE /FI${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h)
+	# Lua's sources stay unpatched; their warnings would only make a
+	# consumer's build look unstable. Selected warnings, not /W0, which
+	# clashes with a consumer's global /W4 (D9025).
+	target_compile_definitions(${PROJECT_NAME} PRIVATE _CRT_SECURE_NO_WARNINGS) # C4996: sprintf, fopen, ...
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+		target_compile_options(${PROJECT_NAME} PRIVATE /wd4334) # 32-bit shift widened to 64 bit (lgc.c, ltable.c)
+	endif()
 else()
 	target_compile_options(${PROJECT_NAME} PRIVATE -include${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h)
 endif()
