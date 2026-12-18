@@ -172,13 +172,13 @@ TEST(TypeNameTest, typeKeysAreDistinctPerType) {
 }
 
 TEST(TypeNameTest, customMetatableNameWorksOnTypedPaths) {
-	State lua(State::LibBase);
+	State lua(State::LibBase | State::LibDebug);
 	Metatable<LuaTypeNameTest::Tagged>::registerMetatable(lua);
 	lua.binding.constructor<LuaTypeNameTest::Tagged>("Tagged");
 	lua.binding.method<LuaTypeNameTest::Tagged, &LuaTypeNameTest::Tagged::get>("get");
 	lua.binding.staticFunction<&LuaTypeNameTest::readTagged>("Tagged", "read");
 	ASSERT_EQ(lua.loadAndExecuteScript(
-		"t = Tagged(); a = t:get(); b = Tagged.read(t); n = getmetatable(t).__name"),
+		"t = Tagged(); a = t:get(); b = Tagged.read(t); n = debug.getmetatable(t).__name"),
 		LuaError::Status::Ok);
 	EXPECT_EQ(lua.variables.read<int>("a"), std::optional<int>(4));
 	EXPECT_EQ(lua.variables.read<int>("b"), std::optional<int>(4));

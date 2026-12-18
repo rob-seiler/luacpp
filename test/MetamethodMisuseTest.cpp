@@ -182,12 +182,12 @@ TEST_F(MetamethodMisuseTest, ManualGcCallsDoNotDestroy) {
 		const char* src = R"(
 			local v = Victim()
 			v:inc()
-			local gc = getmetatable(v).__gc
+			local gc = debug.getmetatable(v).__gc
 			gc(v); gc(v)
 			assert(v:get() == 1, "object destroyed by a manual __gc call")
 
 			local h = Heir()
-			getmetatable(h).__gc(h)
+			debug.getmetatable(h).__gc(h)
 			assert(h:getExtra() == 7)
 
 			local s = shared
@@ -212,10 +212,10 @@ TEST_F(MetamethodMisuseTest, ManualGcCallsDoNotDestroy) {
 	EXPECT_EQ(Victim::alive, 0);
 }
 
-// A bound class's metatable is reachable (getmetatable), so it must not hold
-// anything luacpp calls through: no function pointers, no raw byte blocks.
+// A bound class's metatable is reachable (debug.getmetatable), so it must not
+// hold anything luacpp calls through: no function pointers, no raw byte blocks.
 TEST_F(MetamethodMisuseTest, ClassMetatablesHoldNoRawPointers) {
-	State lua(State::LibBase);
+	State lua(State::LibBase | State::LibDebug);
 	MemoryLogger& log = lua.diagnostics.installLogger<MemoryLogger>();
 	bind(lua);
 	const char* src = R"(
@@ -230,14 +230,14 @@ TEST_F(MetamethodMisuseTest, ClassMetatablesHoldNoRawPointers) {
 				assert(type(v) ~= "userdata", "raw pointer or block at " .. where)
 				if type(v) == "table" then scan(v, where) end
 			end
-			local mt = getmetatable(t)
+			local mt = debug.getmetatable(t)
 			if type(mt) == "table" then scan(mt, path .. "<mt>") end
 		end
-		scan(getmetatable(h), "Heir")
-		scan(getmetatable(Victim()), "Victim")
+		scan(debug.getmetatable(h), "Heir")
+		scan(debug.getmetatable(Victim()), "Victim")
 
 		-- Replacing what is reachable changes behaviour at most.
-		local mt = getmetatable(h)
+		local mt = debug.getmetatable(h)
 		for k in pairs(mt) do if k ~= "__gc" then mt[k] = nil end end
 		assert(not pcall(function() return h:get() end))
 	)";

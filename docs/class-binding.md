@@ -1,6 +1,6 @@
 # Binding C++ classes to Lua
 
-luacpp can expose entire C++ classes to Lua as userdata with their own metatable. The `Metatable<T>` template inspects `T` at compile time and registers a default set of metamethods for whichever operators `T` actually provides — `+`, `-`, `*`, `/`, unary `-`, the bitwise operators `&`, `|`, `^` (Lua `~`), `~`, `<<`, `>>`, `==`, `<`, `<=`, a `toString()` method and (if `T` is not trivially destructible) a `__gc` handler that calls the destructor.
+luacpp can expose entire C++ classes to Lua as userdata with their own metatable. The `Metatable<T>` template inspects `T` at compile time and registers a default set of metamethods for whichever operators `T` actually provides — `+`, `-`, `*`, `/`, unary `-`, the bitwise operators `&`, `|`, `^` (Lua `~`), `~`, `<<`, `>>`, `==`, `<`, `<=`, a `toString()` method and (if `T` is not trivially destructible) a `__gc` handler that calls the destructor. Scripts do not get the metatable: `getmetatable(obj)` returns `false`, so no script can change a class's methods for the scripts after it (`debug.getmetatable` still reaches it).
 
 ## Minimal binding
 

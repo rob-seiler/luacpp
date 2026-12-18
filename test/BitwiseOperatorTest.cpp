@@ -136,11 +136,11 @@ TEST_F(BitwiseOperatorTest, NarrowIntegralParameterIsRangeChecked) {
 }
 
 TEST_F(BitwiseOperatorTest, TypesWithoutOperatorsGetNoMetamethods) {
-	State lua(State::LibBase);
+	State lua(State::LibBase | State::LibDebug);
 	Metatable<Plain>::registerMetatable(lua);
 	lua.binding.constructor<Plain>("Plain");
 	run(lua, R"(
-		mt = getmetatable(Plain())
+		mt = debug.getmetatable(Plain())
 		none = mt.__band == nil and mt.__bor == nil and mt.__bxor == nil
 		   and mt.__shl == nil and mt.__shr == nil and mt.__bnot == nil
 	)");

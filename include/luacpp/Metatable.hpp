@@ -514,6 +514,9 @@ void registerDefaultMetatable(State& state) {
 	state.createMetaTable(Metatable<T>::metatableName(), [](Table& mt) {
 		registerOperators<T>(mt);
 		registerGC<T>(mt);
+		// getmetatable(obj) returns false: a script cannot edit the class's
+		// methods for every later script (debug.getmetatable still can).
+		mt.setElement("__metatable", false);
 	});
 }
 } // namespace detail

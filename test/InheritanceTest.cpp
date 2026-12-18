@@ -394,7 +394,8 @@ protected:
 		lua.binding.constructor<LGrand>("LGrand");
 	}
 	static bool indexIsTable(State& lua, const char* expr) {
-		const std::string src = std::string("isTable = type(getmetatable(") + expr +
+		lua.openLibrary(State::LibDebug); // class metatables are hidden from getmetatable
+		const std::string src = std::string("isTable = type(debug.getmetatable(") + expr +
 		                        ").__index) == 'table'";
 		EXPECT_EQ(lua.loadAndExecuteScript(src.c_str()), LuaError::Status::Ok);
 		return readVar<bool>(lua, "isTable");

@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 struct lua_State;
 
@@ -77,6 +78,8 @@ struct StateContext {
 	// StatePolicy (fixed at construction).
 	bool              binaryChunks = true;
 	bool              restrictedBaseLibrary = false;
+	std::vector<std::string> excludedFunctions;
+	std::uint32_t     exclusionsApplied = 0; // library bits already checked
 
 	uint32_t         refCount;
 	bool             closing;

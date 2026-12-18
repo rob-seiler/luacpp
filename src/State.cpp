@@ -100,9 +100,11 @@ State::State(Library libraries, Allocator allocator, void* allocatorData, const 
 void State::initOwned(Library libraries, const Policy& policy) {
 	m_context->binaryChunks = policy.binaryChunks;
 	m_context->restrictedBaseLibrary = policy.restrictedBaseLibrary;
+	m_context->excludedFunctions = policy.excludedFunctions;
 	// Manual release on body-throw: ~State doesn't run when a ctor body
 	// throws and m_context has no RAII handle.
 	try {
+		detail::librariesWithExclusions(m_context); // reject unknown names up front
 		detail::trackMemory(m_context); // memoryUsed / setMemoryLimit
 		openLibrary(libraries);
 	} catch (...) {
@@ -303,6 +305,7 @@ void State::anchorOwned(void* ptr, void (*deleter)(void*)) {
 void State::openLibrary(Library library) {
 	detail::openSelectedLibs(m_state, static_cast<int>(library), 0);
 	if (library & LibBase) detail::applyBasePolicy(m_state, m_context);
+	if (!m_context->excludedFunctions.empty()) detail::applyExclusions(m_state, m_context, library);
 }
 
 void State::preloadLibrary(Library library) {
@@ -310,6 +313,8 @@ void State::preloadLibrary(Library library) {
 	// policy (dofile, loadfile, binary load back), so a restrictive policy
 	// leaves it out.
 	if (m_context->restrictedBaseLibrary || !m_context->binaryChunks) library &= ~LibBase;
+	// Likewise a library with excluded functions: require would open it whole.
+	library &= ~detail::librariesWithExclusions(m_context);
 	detail::openSelectedLibs(m_state, 0, static_cast<int>(library));
 }
 
