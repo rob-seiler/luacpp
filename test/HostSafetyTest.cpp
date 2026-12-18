@@ -318,7 +318,7 @@ struct MDerived : MBase, MOther {};
 // Bookkeeping in a class metatable is reachable by scripts; a later binding
 // from the host must not trust it, nor run a metatable the script attached.
 TEST(HostSafetyTest, ScriptEditedClassMetatablesDoNotBreakLaterBindings) {
-	State lua(State::LibBase);
+	State lua(State::LibBase | State::LibDebug);
 	Metatable<MBase>::registerMetatable(lua);
 	Metatable<MOther>::registerMetatable(lua);
 	Metatable<MDerived>::registerMetatable(lua);
@@ -327,13 +327,13 @@ TEST(HostSafetyTest, ScriptEditedClassMetatablesDoNotBreakLaterBindings) {
 	lua.binding.constructor<MDerived>("MDerived");
 	ASSERT_EQ(lua.loadAndExecuteScript(
 	              "local trap = function() error('trap') end "
-	              "local mt = getmetatable(MBase()) "
+	              "local mt = debug.getmetatable(MBase()) "
 	              "mt.__luacpp_derived = mt.__luacpp_derived or {} "
 	              "mt.__luacpp_derived[{}] = true "
 	              "mt.__luacpp_derived[1] = true "
 	              "setmetatable(mt.__getters, { __newindex = trap }) "
 	              "setmetatable(mt, { __index = trap, __newindex = trap }) "
-	              "getmetatable(MDerived()).__luacpp_baseorder = { 'nope', {} }"),
+	              "debug.getmetatable(MDerived()).__luacpp_baseorder = { 'nope', {} }"),
 	          Status::Ok);
 	lua.binding.property<MBase, &MBase::v>("v");
 	lua.binding.base<MDerived, MOther>();

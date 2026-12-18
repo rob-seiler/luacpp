@@ -399,5 +399,62 @@ TEST(LimitsTest, PolicyAppliesToLaterOpenedBaseLibrary) {
 	EXPECT_EQ(lua.loadAndExecuteScript("assert(dofile == nil)"), Status::Ok);
 }
 
+TEST(LimitsTest, ExcludedFunctionsAreRemoved) {
+	State::Policy policy;
+	policy.excludedFunctions = {"math.random", "math.randomseed", "collectgarbage"};
+	State lua(State::LibBase | State::LibMath, policy);
+	EXPECT_EQ(lua.loadAndExecuteScript(R"(
+		assert(math.random == nil and math.randomseed == nil and collectgarbage == nil)
+		assert(math.floor and print)
+	)"), Status::Ok);
+}
+
+TEST(LimitsTest, ExcludedFunctionsApplyToLaterOpenedLibraries) {
+	State::Policy policy;
+	policy.excludedFunctions = {"math.random"};
+	State lua(State::LibBase, policy);
+	lua.openLibrary(State::LibMath);
+	EXPECT_NO_THROW(lua.openLibrary(State::LibMath)); // already removed: no error
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(math.random == nil and math.floor)"), Status::Ok);
+}
+
+TEST(LimitsTest, UnknownExcludedFunctionsThrow) {
+	State::Policy prefix;
+	prefix.excludedFunctions = {"maths.random"};
+	EXPECT_THROW(State(State::LibBase, prefix), std::invalid_argument);
+
+	State::Policy typo;
+	typo.excludedFunctions = {"math.randon"};
+	EXPECT_THROW(State(State::LibMath, typo), std::invalid_argument);
+	State lua(State::LibBase, typo); // math not opened: nothing to check yet
+	EXPECT_THROW(lua.openLibrary(State::LibMath), std::invalid_argument);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+TEST(LimitsTest, UnknownExcludedFunctionLeavesNoOtherBehind) {
+	State::Policy policy;
+	policy.excludedFunctions = {"math.randon", "os.execute"};
+	State lua(State::LibBase, policy);
+	EXPECT_THROW(lua.openLibrary(State::LibMath | State::LibOS), std::invalid_argument);
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(os.execute == nil)"), Status::Ok);
+	EXPECT_THROW(lua.openLibrary(State::LibMath), std::invalid_argument); // still reported
+}
+
+TEST(LimitsTest, ExcludedFunctionsAlreadyGoneAreNoError) {
+	State::Policy policy;
+	policy.restrictedBaseLibrary = true;
+	policy.excludedFunctions = {"dofile", "math.random", "math.random"};
+	EXPECT_NO_THROW(State(State::LibBase | State::LibMath, policy));
+}
+
+TEST(LimitsTest, PreloadLeavesLibrariesWithExclusionsOut) {
+	State::Policy policy;
+	policy.excludedFunctions = {"math.random"};
+	State lua(State::LibBase | State::LibPackage, policy);
+	lua.preloadLibrary(State::LibMath | State::LibString);
+	EXPECT_EQ(lua.loadAndExecuteScript("require('math')"), Status::RuntimeError);
+	EXPECT_EQ(lua.loadAndExecuteScript("assert(require('string').rep('x', 2) == 'xx')"), Status::Ok);
+}
+
 } // namespace
 } // namespace Lua

@@ -98,6 +98,17 @@ private:
 // Applies restrictedBaseLibrary / binaryChunks to the opened base library.
 void applyBasePolicy(lua_State* L, const StateContext* ctx);
 
+// Library bits (State::Library) of the libraries StatePolicy::
+// excludedFunctions names; throws std::invalid_argument for an unknown
+// library prefix.
+std::uint32_t librariesWithExclusions(const StateContext* ctx);
+
+// Removes the excluded functions of the libraries in @p opened (bits);
+// throws std::invalid_argument for one that does not exist.
+// A library opened again keeps its table (package.loaded), so a function
+// already removed is no error then.
+void applyExclusions(lua_State* L, StateContext* ctx, std::uint32_t opened);
+
 // Load mode for luacpp's own loaders: @p requested ("t", "b", "bt"; null
 // for any), narrowed to text when binary chunks are disallowed ("" if
 // nothing is left: the load then fails with Lua's own mode error).

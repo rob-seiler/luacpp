@@ -3,6 +3,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace Lua {
 
@@ -11,8 +13,8 @@ class State;
 /**
  * @brief Construction-time rules for a State (see the State constructors).
  *
- * Neither field is a sandbox by itself; see docs/untrusted-scripts.md for
- * what else running untrusted code needs.
+ * No field is a sandbox by itself; see docs/untrusted-scripts.md for what
+ * else running untrusted code needs.
  */
 struct StatePolicy {
 	/// Whether precompiled (binary) chunks may be loaded. false restricts
@@ -24,6 +26,14 @@ struct StatePolicy {
 	/// Open the base library without dofile and loadfile (file access), and
 	/// with load restricted to text chunks.
 	bool restrictedBaseLibrary = false;
+
+	/// Library functions removed whenever their library is opened:
+	/// "math.random", "os.execute", or a base-library name without prefix
+	/// ("collectgarbage"). Opening a library that lacks a listed function,
+	/// or a name whose prefix is not a standard library, throws
+	/// std::invalid_argument. preloadLibrary leaves an affected library out,
+	/// as require would open it without the exclusions.
+	std::vector<std::string> excludedFunctions;
 };
 
 /**

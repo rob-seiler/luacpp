@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstring>
 #include <exception>
+#include <stdexcept>
 #include <numeric>
 #include <string>
 
@@ -235,6 +236,102 @@ void applyBasePolicy(lua_State* L, const StateContext* ctx) {
 		wrapLoader(L, "loadfile", 2); // loadfile(filename, mode, env)
 		lua_pushcfunction(L, textOnlyDofile);
 		Basics::setGlobal(L, "dofile");
+	}
+}
+
+namespace {
+
+struct LibraryName {
+	const char* name;
+	std::uint32_t bit;
+};
+// Bits as State::Library (lualib.h's LUA_*K order).
+constexpr LibraryName kLibraryNames[] = {
+	{"package", 1u << 1}, {"coroutine", 1u << 2}, {"debug", 1u << 3}, {"io", 1u << 4},
+	{"math", 1u << 5},    {"os", 1u << 6},        {"string", 1u << 7}, {"table", 1u << 8},
+	{"utf8", 1u << 9},
+};
+constexpr std::uint32_t kBaseBit = 1u;
+
+// Library bit and the name of the global table ("" for the base library)
+// of an excludedFunctions entry; the function's name goes to @p function.
+std::uint32_t splitExclusion(const std::string& entry, std::string& library, std::string& function) {
+	const std::size_t dot = entry.find('.');
+	if (dot == std::string::npos) {
+		library.clear();
+		function = entry;
+		if (!function.empty()) return kBaseBit;
+	} else {
+		library = entry.substr(0, dot);
+		function = entry.substr(dot + 1);
+		for (const LibraryName& lib : kLibraryNames) {
+			if (library == lib.name && !function.empty() &&
+			    function.find('.') == std::string::npos) {
+				return lib.bit;
+			}
+		}
+	}
+	throw std::invalid_argument("luacpp: excludedFunctions: '" + entry +
+	                            "' is not a standard library function");
+}
+
+} // namespace
+
+std::uint32_t librariesWithExclusions(const StateContext* ctx) {
+	std::uint32_t bits = 0;
+	std::string library;
+	std::string function;
+	for (const std::string& entry : ctx->excludedFunctions) {
+		bits |= splitExclusion(entry, library, function);
+	}
+	return bits;
+}
+
+void applyExclusions(lua_State* L, StateContext* ctx, std::uint32_t opened) {
+	std::string library;
+	std::string function;
+	std::string missing;          // the first name not found
+	std::uint32_t failed = 0;     // its library stays unchecked: reopening reports it again
+	const auto& list = ctx->excludedFunctions;
+	for (auto it = list.begin(); it != list.end(); ++it) {
+		const std::string& entry = *it;
+		const std::uint32_t bit = splitExclusion(entry, library, function);
+		if ((bit & opened) == 0) continue;
+		lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+		if (!library.empty()) {
+			lua_pushstring(L, library.c_str());
+			lua_rawget(L, -2);
+			lua_remove(L, -2);
+		}
+		bool found = false;
+		if (lua_istable(L, -1)) {
+			lua_pushstring(L, function.c_str());
+			found = lua_rawget(L, -2) != LUA_TNIL;
+			lua_pop(L, 1);
+		}
+		if (found) {
+			lua_pushstring(L, function.c_str());
+			lua_pushnil(L);
+			lua_rawset(L, -3);
+		}
+		lua_pop(L, 1);
+		// Not an error: removed by an earlier open of the library, by an
+		// earlier entry of the list, or by restrictedBaseLibrary.
+		const bool known = (ctx->exclusionsApplied & bit) != 0 ||
+		                   std::find(list.begin(), it, entry) != it ||
+		                   (library.empty() && ctx->restrictedBaseLibrary &&
+		                    (function == "dofile" || function == "loadfile"));
+		if (!found && !known) {
+			failed |= bit;
+			if (missing.empty()) missing = entry;
+		}
+	}
+	// Every function found is gone before reporting: a host that catches
+	// the error keeps no excluded function the list did name correctly.
+	ctx->exclusionsApplied |= opened & ~failed;
+	if (!missing.empty()) {
+		throw std::invalid_argument("luacpp: excludedFunctions: '" + missing +
+		                            "' does not exist in the opened library");
 	}
 }
 

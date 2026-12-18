@@ -49,9 +49,10 @@ so neither the budget nor `interrupt()` can stop a script finalizer that
 loops forever. Finalizers run during garbage collection inside a call, and
 at the latest when the state is closed (`~State`), outside any call. A
 script that can call `setmetatable` can install one; to rule this out,
-do not give untrusted scripts `setmetatable` (remove it from the globals
-after opening `LibBase`) — or accept that an endless finalizer hangs the
-thread that collects or closes the state.
+do not give untrusted scripts `setmetatable` (`excludedFunctions`, see
+[Policies](#policies)), run them in an `IsolatedRun` with
+`refuseFinalizers` — or accept that an endless finalizer hangs the thread
+that collects or closes the state.
 
 ### Instruction budget
 
@@ -76,6 +77,8 @@ host-side and spends no budget:
 lua.executeFunction("evaluate");
 lua.collectGarbage(); // finalizers of this run run now, not in the next one
 ```
+
+An [`IsolatedRun`](#isolated-runs) does this in its destructor.
 
 `collectGarbage` frees only what is already unreachable. It is no safety
 mechanism for C++ memory Lua still refers to; `ArrayView` invalidation is.
@@ -138,6 +141,7 @@ slows down every instruction. A user count hook keeps its interval.
 Lua::State::Policy policy;
 policy.binaryChunks = false;          // text chunks only
 policy.restrictedBaseLibrary = true;  // no dofile/loadfile
+policy.excludedFunctions = {"math.random", "math.randomseed"};
 
 Lua::State lua(Lua::State::LibBase | Lua::State::LibString, policy);
 ```
@@ -156,6 +160,17 @@ without the policy.
 - **`restrictedBaseLibrary = true`**: `dofile` and `loadfile` (file access)
   are removed, `load` accepts text chunks only. `print`, `pcall`, `pairs`,
   `setmetatable`, ... stay.
+- **`excludedFunctions`**: single library functions removed whenever their
+  library is opened — `"math.random"`, `"os.execute"`, or a base function
+  without prefix (`"collectgarbage"`). Use it when a script needs a library
+  but not all of it; for instance, evaluation scripts that must give the
+  same result on every run get no `math.random`. A name that does not exist
+  throws `std::invalid_argument` when its library is opened (after the
+  other names are removed), so a typo does not go unnoticed. `preloadLibrary` leaves an affected library out.
+  The list removes, it does not restrict: when a capability has several
+  ways in (writing files: `io.open` with `"w"`, `io.output`, `os.remove`,
+  ...), bind a function of your own instead, such as a read-only
+  `readFile`.
 
 ## Custom allocator
 
@@ -210,8 +225,9 @@ A reasonable starting point:
   effect.
 - **Bindings:** a script can call everything you bind. Bind a narrow API,
   check arguments, and treat values coming from scripts as untrusted.
-  luacpp's own metamethods are safe to call with any arguments (a script
-  can reach them through `getmetatable`): `__gc` only destroys when Lua's
+  luacpp's own metamethods are safe to call with any arguments (the
+  metatables of bound classes are hidden from `getmetatable`, but
+  `debug.getmetatable` reaches them): `__gc` only destroys when Lua's
   garbage collector runs it as the finalizer. A script finalizer that
   still holds an object, or a reference to a member of it, after its
   owner was finalized (finalizers run newest first) gets a Lua error
@@ -219,8 +235,74 @@ A reasonable starting point:
   the host reads back is kept out of a script's reach, and host access to
   globals and tables is raw, so a metatable a script sets on `_G`, a table
   or a class metatable never runs inside a host call.
-- **Globals:** scripts share the state's globals. Give each script its own
-  environment table (`_ENV`) if scripts must not see or change each
-  other's globals.
+- **Globals:** scripts share the state's globals. Run them in an
+  [`IsolatedRun`](#isolated-runs) if one run must not see or change what
+  another left behind.
 - **Errors:** messages and tracebacks show script source and names; decide
   what reaches the user.
+
+## Isolated runs
+
+Scripts that evaluate something on every cycle must not depend on what an
+earlier run left behind: a global, a value written into a library table,
+a finalizer still pending. A fresh `State` per run guarantees that, but
+opening the libraries, binding the classes and compiling the script again
+costs several times the run itself; `bench/isolation` measures it on your
+target. `IsolatedRun` gives one run globals of its own on a kept state:
+
+<!-- snippet-prelude
+#include <functional>
+#include <optional>
+struct Station { double factor() const; };
+extern Station station;
+extern const char* script;
+-->
+```c++
+#include <luacpp/IsolatedRun.hpp>
+
+auto evaluate = lua.load(script, "=evaluate");   // compiled once, kept
+
+{
+    Lua::IsolatedRun run(lua);
+    run.environment().setField("station", std::ref(station));
+    std::optional<double> result = run.executeReturning<double>(*evaluate);
+}   // previous _ENV back, environment dropped, full garbage collection
+```
+
+What a run sees, built anew for every run:
+
+- the state's global functions and other non-table values, copied;
+- every global table (the libraries, the tables of bound classes) as a
+  read-only stand-in: reading, calling, `pairs` and `#` go through,
+  assigning raises, `rawset` writes only into this run's stand-in,
+  `getmetatable` returns `false`. Stand-ins are shallow: a table inside one
+  is the real table. To `next`, `rawget` and to C++ (luacpp reads tables
+  raw) a stand-in is empty: put a table meant for a bound function into
+  `run.environment()` instead of a global;
+- `_G` as the run's environment; `load` and `loadfile` default to it;
+- not `package`, `debug`, `require` and `dofile`, which reach the real
+  globals or run code outside the environment
+  (`IsolationOptions::hiddenGlobals`).
+
+The metatables of strings and `io` file handles are hidden from
+`getmetatable` once a run was made, for good: each is one table for the
+whole state, and through it the real `string` and file methods.
+
+A closure made in a run keeps that run's environment, also after it: a
+callback the host keeps cannot write into the state's globals, nor into a
+later run's.
+
+The destructor runs a full garbage collection outside any budget, so the
+finalizers of this run run there, before the next run. The collector is
+then running or stopped as before the run, whatever the script did.
+Finalizers run without budget and interrupt (see
+[Execution limits](#execution-limits));
+`IsolationOptions::refuseFinalizers` makes the global `setmetatable` refuse
+a metatable with `__gc`. It covers that name only: do not hand the original
+to scripts otherwise (in a table of yours, or through `debug`).
+
+Not isolated: userdata and the C++ objects behind them (the host decides
+what a run may change), values the host keeps from a run as `LuaRef`, and
+the state's settings a script can change through a function it was given
+(`collectgarbage("generational")`; exclude it with `excludedFunctions` if
+that matters).
