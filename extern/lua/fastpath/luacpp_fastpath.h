@@ -1,0 +1,28 @@
+// Read-only fast paths through Lua internals, for luacpp's hot paths (#90).
+// Defined in luacpp_fastpath.cpp, compiled into luacpp_lua with the Lua
+// sources unchanged. Not installed: only luacpp's own sources use it.
+//
+// Include after lua.h (inside Lua) or <lua/lua.hpp> (luacpp): LUA_API gives
+// the C linkage and, for lua.dll, the dllexport / dllimport.
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// luaL_testudata against the metatable stored in the registry under the
+/// light-userdata key @p key (lua_rawgetp). Returns the userdata block when
+/// the value at @p idx is a full userdata with exactly that metatable, else
+/// NULL. Sets *@p decided to 0 when it cannot tell (no table under @p key
+/// yet, or a pseudo-index): the caller then takes the API path. Stack
+/// unchanged.
+LUA_API void* luacpp_testudata(lua_State* L, int idx, const void* key, int* decided);
+
+/// Pushes the global @p name, read raw (no __index on _G), and returns its
+/// type: lua_rawget on the globals table without the four API calls. Needs
+/// one free stack slot. Raises a memory error like lua_pushstring.
+LUA_API int luacpp_rawgetglobal(lua_State* L, const char* name);
+
+#ifdef __cplusplus
+}
+#endif

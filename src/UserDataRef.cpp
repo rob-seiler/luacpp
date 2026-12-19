@@ -2,6 +2,7 @@
 #include "InheritanceFields.hpp"
 
 #include <lua/lua.hpp>
+#include <luacpp_fastpath.h>
 
 #include <cstdlib>
 #include <algorithm>
@@ -104,6 +105,9 @@ void attachPushedMetatable(lua_State* state) noexcept {
 }
 
 void* testUserDataKeyed(lua_State* state, int index, const void* key, const char* name) {
+	int decided = 0;
+	void* fast = luacpp_testudata(state, index, key, &decided);
+	if (decided) return fast;
 	void* block = lua_touserdata(state, index);
 	if (block == nullptr || !lua_getmetatable(state, index)) return nullptr;
 	const bool match = pushMetatable(state, key, name) && lua_rawequal(state, -1, -2);
