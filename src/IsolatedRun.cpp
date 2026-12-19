@@ -92,9 +92,10 @@ void setMetamethod(lua_State* L, int real, lua_CFunction f, const char* event) {
 // Pushes the stand-in metatable for the table at @p real, named by the
 // value at @p name. It is made once per real table and kept in
 // @p metatables: scripts cannot reach it (__metatable), so runs share it.
-void pushStandInMetatable(lua_State* L, int real, int name, int metatables) {
+// Returns its index.
+int pushStandInMetatable(lua_State* L, int real, int name, int metatables) {
 	lua_pushvalue(L, real);
-	if (lua_rawget(L, metatables) == LUA_TTABLE) return;
+	if (lua_rawget(L, metatables) == LUA_TTABLE) return lua_gettop(L);
 	lua_pop(L, 1);
 	lua_createtable(L, 0, 6);
 	lua_pushvalue(L, real);
@@ -110,6 +111,7 @@ void pushStandInMetatable(lua_State* L, int real, int name, int metatables) {
 	lua_pushvalue(L, real);
 	lua_pushvalue(L, -2);
 	lua_rawset(L, metatables);
+	return lua_gettop(L);
 }
 
 // load / loadfile defaulting to the run's environment: upvalue 1 the
@@ -208,8 +210,8 @@ IsolatedRun::IsolatedRun(State& state, const IsolationOptions& options)
 				if (lua_istable(L, value)) {
 					// A read-only stand-in: an empty table of its own per run.
 					lua_newtable(L);
-					pushStandInMetatable(L, value, key, metatables);
-					lua_setmetatable(L, -2);
+					const int metatable = pushStandInMetatable(L, value, key, metatables);
+					lua_setmetatable(L, metatable - 1);
 				} else {
 					lua_pushvalue(L, value);
 				}
