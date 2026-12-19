@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 
 using namespace Lua;
 
@@ -17,9 +18,11 @@ namespace {
 
 constexpr int kIterations = 1'000'000;
 constexpr int kRuns = 7;
+const char* g_filter = nullptr; // argv[1]: run only cases whose label contains it
 
 template <typename F>
 void runCase(const char* label, F&& call) {
+	if (g_filter != nullptr && std::strstr(label, g_filter) == nullptr) return;
 	double best = 1e300;
 	for (int run = 0; run < kRuns; ++run) {
 		const auto start = std::chrono::steady_clock::now();
@@ -32,7 +35,8 @@ void runCase(const char* label, F&& call) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+	if (argc > 1) g_filter = argv[1];
 	State lua(State::LibBase);
 	if (lua.loadAndExecuteScript("function noop() end function add(a, b) return a + b end") !=
 	    LuaError::Status::Ok) {
@@ -49,6 +53,16 @@ int main() {
 		lua_pushinteger(L, i);
 		lua_pushinteger(L, 1);
 		lua_pcall(L, 2, 0, 0);
+	});
+	runCase("raw ... add(i, 1) + read int", [&](int i) {
+		lua_getglobal(L, "add");
+		lua_pushinteger(L, i);
+		lua_pushinteger(L, 1);
+		lua_pcall(L, 2, 1, 0);
+		int isInteger = 0;
+		volatile lua_Integer r = lua_tointegerx(L, -1, &isInteger);
+		(void)r;
+		lua_pop(L, 1);
 	});
 	runCase("executeFunction noop()", [&](int) { lua.executeFunction("noop"); });
 	runCase("executeFunction add(i, 1)", [&](int i) { lua.executeFunction("add", i, 1); });
