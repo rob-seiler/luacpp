@@ -247,8 +247,19 @@ Scripts that evaluate something on every cycle must not depend on what an
 earlier run left behind: a global, a value written into a library table,
 a finalizer still pending. A fresh `State` per run guarantees that, but
 opening the libraries, binding the classes and compiling the script again
-costs several times the run itself; `bench/isolation` measures it on your
-target. `IsolatedRun` gives one run globals of its own on a kept state:
+costs several times the run itself. `IsolatedRun` gives one run globals of
+its own on a kept state. For a short evaluation script (`bench/isolation`;
+Ryzen 7 5700U, GCC 15, Release):
+
+| Per run | µs |
+|---|---|
+| fresh `State`: open libraries, bind, compile, run | 35.9 |
+| `IsolatedRun` on a kept state, full GC included | 12.0 |
+| plain call on a kept state, plus full GC | 7.9 |
+| plain call on a kept state | 6.0 |
+
+Run `bench/isolation` on your target for its numbers.
+
 
 <!-- snippet-prelude
 #include <functional>
