@@ -543,6 +543,13 @@ LuaError State::resultTypeMismatch(const char* api, const detail::CString* name,
 	                    ": " + reason};
 }
 
+void State::reportResultMismatch(const char* api, const detail::CString* name,
+                                 NativeFunction describer) {
+	LuaError error = resultTypeMismatch(api, name, 1, 1, describer);
+	lua_pop(m_state, 1); // before the report: a throwing handler leaves the stack clean
+	reportError(std::move(error));
+}
+
 bool State::hasCallStackRoom(std::size_t numArgs, int numResults) {
 	// A host call only has the stack Lua left it (LUA_MINSTACK on a fresh VM)
 	// and the API does not check pushes: reserve the function slot, every

@@ -171,6 +171,13 @@ TEST_F(NumberConversionTest, HostReadsReturnNulloptInsteadOfConverting) {
 	EXPECT_EQ(lua.executeFunctionReturning<int>("f"), std::nullopt);
 	EXPECT_EQ(lua.executeFunctionReturning<double>("f"), 2.5);
 	EXPECT_EQ(lua.getStackSize(), 0);
+
+	run("function whole() return 2.0 end; function zero() return -0.0 end; function str() return '2' end");
+	EXPECT_EQ(lua.executeFunctionReturning<int>("whole"), 2);
+	EXPECT_EQ(lua.executeFunctionReturning<int>("zero"), 0);
+	EXPECT_EQ(lua.executeFunctionReturning<int>("str"), std::nullopt);
+	EXPECT_EQ(lua.executeFunctionReturning<std::uint8_t>("whole"), 2);
+	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
 TEST_F(NumberConversionTest, TableReadsCheckTheSubtype) {

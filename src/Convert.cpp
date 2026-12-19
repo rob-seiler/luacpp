@@ -49,14 +49,20 @@ std::int64_t checkInteger(lua_State* L, int index, IntegerRange range) {
 	return value;
 }
 
+// No out-parameter for Lua: the common integer case stays two API calls
+// without an address-taken local. A float takes Lua's exact float -> integer
+// conversion (doubleToInteger); strings are no numbers here.
 bool testInteger(lua_State* L, int index, IntegerRange range, std::int64_t& out) noexcept {
+	if (lua_isinteger(L, index)) {
+		const lua_Integer value = lua_tointegerx(L, index, nullptr);
+		if (!inRange(value, range)) return false;
+		out = value;
+		return true;
+	}
 	if (lua_type(L, index) != LUA_TNUMBER) return false;
-	int isInteger = 0;
-	const lua_Integer value = lua_tointegerx(L, index, &isInteger);
-	if (!isInteger || !inRange(value, range)) return false;
-	out = value;
-	return true;
+	return doubleToInteger(static_cast<double>(lua_tonumberx(L, index, nullptr)), range, out);
 }
+
 
 double checkNumber(lua_State* L, int index, double limit) {
 	if (lua_type(L, index) != LUA_TNUMBER) {

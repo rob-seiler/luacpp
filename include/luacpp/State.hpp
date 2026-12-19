@@ -807,14 +807,12 @@ private:
 			return result;
 		} else {
 			std::optional<T> result = Stack<T>::tryGet(m_state, -1);
-			if (!result) {
-				LuaError error = resultTypeMismatch(api, name, 1, 1, &describeReadFailure<T>);
+			if (result) {
 				popStack(1);
-				reportError(std::move(error));
 				return result;
 			}
-			popStack(1);
-			return result;
+			reportResultMismatch(api, name, &describeReadFailure<T>);
+			return std::nullopt;
 		}
 	}
 
@@ -849,6 +847,9 @@ private:
 	/// Stack unchanged.
 	LuaError resultTypeMismatch(const char* api, const detail::CString* name, int position,
 	                            int depth, NativeFunction describer);
+	/// The single-result failure path, out of line to keep the read inline:
+	/// pops the result, then reports its resultTypeMismatch.
+	void reportResultMismatch(const char* api, const detail::CString* name, NativeFunction describer);
 
 	/**
 	 * @brief loads a function from the global scope onto the stack
