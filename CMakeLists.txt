@@ -61,6 +61,14 @@ option(LUACPP_COVERAGE "Build with coverage instrumentation (GCC/Clang)" OFF)
 # or LTO-aware tools (GCC/Clang). A subproject build shares the parent's
 # toolchain and can turn it on.
 option(LUACPP_ENABLE_LTO "Build Lua and luacpp with link-time optimization" OFF)
+# Profile-guided optimization of Lua (GCC/Clang, docs/lua-pgo.md): build with
+# GENERATE, run your own workload, reconfigure the same build directory with
+# USE. A profile belongs to one compiler version and these sources, so none
+# ships with luacpp.
+set(LUACPP_LUA_PGO "" CACHE STRING "Profile-guided optimization of Lua: GENERATE or USE (GCC/Clang)")
+set_property(CACHE LUACPP_LUA_PGO PROPERTY STRINGS "" GENERATE USE)
+set(LUACPP_LUA_PGO_DIR "${CMAKE_BINARY_DIR}/lua-pgo" CACHE PATH
+    "Where a GENERATE build writes and a USE build reads the Lua profile")
 
 # Fails the configure if the toolchain cannot do LTO; needs an enabled
 # language, so it runs where the targets are made, not here.

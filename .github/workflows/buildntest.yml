@@ -186,6 +186,44 @@ jobs:
       working-directory: build
       run: ctest --output-on-failure
 
+  # LUACPP_LUA_PGO end to end: instrumented build, the test suite as the
+  # training run, then the optimized build, tested again.
+  lua_pgo:
+    name: Lua PGO (${{ matrix.compiler.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler:
+          - { cc: gcc, cxx: g++ }
+          - { cc: clang, cxx: clang++ }
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: true
+
+    - name: Configure CMake (GENERATE)
+      run: >
+        cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUACPP_BUILD_EXAMPLES=OFF
+        -DLUACPP_WARNINGS_AS_ERRORS=ON -DLUACPP_LUA_PGO=GENERATE
+        -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -S .
+
+    - name: Build (GENERATE)
+      run: cmake --build build --target luacpp_test -j 4
+
+    - name: Training run
+      run: ./build/luacpp_test --gtest_brief=1
+
+    - name: Configure CMake (USE)
+      run: cmake -B build -DLUACPP_LUA_PGO=USE -S .
+
+    - name: Build (USE)
+      run: cmake --build build --target luacpp_test -j 4
+
+    - name: Test
+      run: ./build/luacpp_test --gtest_brief=1
+
   # ThreadSanitizer on the limits tests: interrupt() is the one cross-thread
   # entry point (#51).
   tsan:
