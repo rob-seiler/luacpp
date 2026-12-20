@@ -32,9 +32,8 @@ const TValue* stackValue(lua_State* L, int idx) {
 }
 
 // Raw lookups: true and the value in @p out when present.
-bool lookup(lua_State* L, Table* t, const TValue* key, TValue* out) {
+bool lookup([[maybe_unused]] lua_State* L, Table* t, const TValue* key, TValue* out) {
 #if LUA_VERSION_NUM >= 505
-	(void)L;
 	return !tagisempty(luaH_get(t, key, out));
 #else
 	const TValue* v = luaH_get(t, key);
@@ -44,9 +43,8 @@ bool lookup(lua_State* L, Table* t, const TValue* key, TValue* out) {
 #endif
 }
 
-bool lookupInt(lua_State* L, Table* t, lua_Integer key, TValue* out) {
+bool lookupInt([[maybe_unused]] lua_State* L, Table* t, lua_Integer key, TValue* out) {
 #if LUA_VERSION_NUM >= 505
-	(void)L;
 	return !tagisempty(luaH_getint(t, key, out));
 #else
 	const TValue* v = luaH_getint(t, key);
@@ -56,9 +54,8 @@ bool lookupInt(lua_State* L, Table* t, lua_Integer key, TValue* out) {
 #endif
 }
 
-bool lookupStr(lua_State* L, Table* t, TString* key, TValue* out) {
+bool lookupStr([[maybe_unused]] lua_State* L, Table* t, TString* key, TValue* out) {
 #if LUA_VERSION_NUM >= 505
-	(void)L;
 	return !tagisempty(luaH_getstr(t, key, out));
 #else
 	const TValue* v = luaH_getstr(t, key);
