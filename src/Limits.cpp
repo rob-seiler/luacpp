@@ -177,10 +177,10 @@ void applyHook(StateContext* ctx, lua_State* thread) noexcept {
 
 void* defaultAlloc(void*, void* ptr, std::size_t, std::size_t nsize) noexcept {
 	if (nsize == 0) {
-		std::free(ptr);
+		std::free(ptr); // NOLINT(cppcoreguidelines-no-malloc): the allocator itself
 		return nullptr;
 	}
-	return std::realloc(ptr, nsize);
+	return std::realloc(ptr, nsize); // NOLINT(cppcoreguidelines-no-malloc)
 }
 
 void* limitedAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize) {
