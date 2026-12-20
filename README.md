@@ -103,6 +103,8 @@ normal variables before adding it, e.g. `set(LUACPP_LUA_VERSION 5.4)`.
 | `LUACPP_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in luacpp's own targets as errors (CI builds with `ON`). |
 | `LUACPP_SANITIZE` | `OFF` | Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC). |
 | `LUACPP_COVERAGE` | `OFF` | Build with `--coverage` instrumentation (GCC/Clang). |
+| `LUACPP_LUA_PGO` | empty | Profile-guided optimization of Lua (GCC/Clang): `GENERATE`, run your workload, then `USE`. 5-15 % on allocation, tables and strings, more on the interpreter loop when the workload matches. See [docs/lua-pgo.md](docs/lua-pgo.md). |
+| `LUACPP_LUA_PGO_DIR` | `<build>/lua-pgo` | Where the profile is written and read. |
 | `LUACPP_ENABLE_LTO` | `OFF` | Build Lua and luacpp with link-time optimization: host calls and bound methods get 15-35 % faster. The Lua interpreter loop (`lvm.c`) is left out, LTO slowed it down. Fine for subproject builds (`add_subdirectory`, FetchContent); an installed LTO package links only with the same compiler version (MSVC) or LTO-aware tools (GCC/Clang). |
 
 ## Quickstart
@@ -138,6 +140,7 @@ A fresh `Lua::State` opens no standard libraries — scripts get no library acce
 - [Lua standard libraries](docs/lua-libraries.md) — Library bits, eager opening vs `require()`-based preloading, extending `package.path` / `package.cpath`.
 - [Loading C modules at runtime](docs/c-modules.md) — `LUACPP_ENABLE_CMODULE_LOADING`, POSIX vs Windows deployment, LuaRocks-compatible C-API contract.
 - [External strings and ownership transfer](docs/external-strings.md) — Lua 5.5's `lua_pushexternalstring` wrapper, zero-copy buffer sharing, transferring container lifetime to Lua's GC.
+- [Profile-guided optimization of Lua](docs/lua-pgo.md) — `LUACPP_LUA_PGO`: instrumented build, training run, optimized build; cross-compiling targets such as QNX.
 - [C++20 module wrapper](docs/cpp20-modules.md) — opt-in `import luacpp;` surface for consumers that already build with modules.
 
 ## Examples

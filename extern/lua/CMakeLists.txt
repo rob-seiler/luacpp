@@ -97,6 +97,66 @@ if(LUACPP_ENABLE_LTO)
 	endif()
 endif()
 
+# Profile-guided optimization (LUACPP_LUA_PGO, docs/lua-pgo.md). Lua only:
+# the interpreter, tables, strings and the collector are where it pays.
+if(LUACPP_LUA_PGO)
+	string(TOUPPER "${LUACPP_LUA_PGO}" LUA_PGO_MODE)
+	if(NOT LUA_PGO_MODE MATCHES "^(GENERATE|USE)$")
+		message(FATAL_ERROR "LUACPP_LUA_PGO: expected GENERATE or USE, got '${LUACPP_LUA_PGO}'")
+	endif()
+	if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+		message(FATAL_ERROR "LUACPP_LUA_PGO: supported with GCC and Clang only")
+	endif()
+	file(TO_CMAKE_PATH "${LUACPP_LUA_PGO_DIR}" LUA_PGO_DIR)
+	if(LUA_PGO_MODE STREQUAL "GENERATE")
+		# Every program linking Lua needs the profiling runtime.
+		target_compile_options(${PROJECT_NAME} PRIVATE "-fprofile-generate=${LUA_PGO_DIR}")
+		if(CMAKE_VERSION VERSION_LESS 3.13)
+			target_link_libraries(${PROJECT_NAME} INTERFACE "-fprofile-generate=${LUA_PGO_DIR}")
+		else()
+			target_link_options(${PROJECT_NAME} INTERFACE "-fprofile-generate=${LUA_PGO_DIR}")
+		endif()
+	elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+		# Clang reads one merged .profdata: merge whatever the runs left.
+		set(LUA_PGO_PROFDATA "${LUA_PGO_DIR}/lua.profdata")
+		file(GLOB LUA_PGO_RAW "${LUA_PGO_DIR}/*.profraw")
+		if(LUA_PGO_RAW)
+			get_filename_component(LUA_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+			string(REGEX MATCH "^[0-9]+" LUA_CLANG_MAJOR "${CMAKE_CXX_COMPILER_VERSION}")
+			find_program(LUACPP_LLVM_PROFDATA NAMES llvm-profdata llvm-profdata-${LUA_CLANG_MAJOR}
+			             HINTS "${LUA_COMPILER_DIR}")
+			if(NOT LUACPP_LLVM_PROFDATA)
+				message(FATAL_ERROR "LUACPP_LUA_PGO=USE: llvm-profdata not found (set LUACPP_LLVM_PROFDATA)")
+			endif()
+			execute_process(COMMAND "${LUACPP_LLVM_PROFDATA}" merge "-output=${LUA_PGO_PROFDATA}" ${LUA_PGO_RAW}
+			                RESULT_VARIABLE LUA_PGO_MERGE_RESULT)
+			if(NOT LUA_PGO_MERGE_RESULT EQUAL 0)
+				message(FATAL_ERROR "LUACPP_LUA_PGO=USE: llvm-profdata merge failed")
+			endif()
+		endif()
+		if(NOT EXISTS "${LUA_PGO_PROFDATA}")
+			message(FATAL_ERROR "LUACPP_LUA_PGO=USE: no profile in ${LUA_PGO_DIR}; "
+			                    "build with GENERATE and run a workload first")
+		endif()
+		message(STATUS "Lua PGO: using ${LUA_PGO_PROFDATA}")
+		target_compile_options(${PROJECT_NAME} PRIVATE "-fprofile-use=${LUA_PGO_PROFDATA}"
+		                       -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date)
+	else() # GCC
+		file(GLOB_RECURSE LUA_PGO_GCDA "${LUA_PGO_DIR}/*.gcda")
+		if(NOT LUA_PGO_GCDA)
+			message(FATAL_ERROR "LUACPP_LUA_PGO=USE: no profile in ${LUA_PGO_DIR}; "
+			                    "build with GENERATE and run a workload first")
+		endif()
+		message(STATUS "Lua PGO: using ${LUA_PGO_DIR}")
+		# -fprofile-correction: counts from threaded hosts may be inexact.
+		target_compile_options(${PROJECT_NAME} PRIVATE "-fprofile-use=${LUA_PGO_DIR}" -fprofile-correction)
+		if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 9)
+			# Files the workload never reached (lua.c helpers, unused libraries).
+			target_compile_options(${PROJECT_NAME} PRIVATE -Wno-missing-profile)
+		endif()
+	endif()
+endif()
+
 # Consumers include <lua/lua.hpp>: the headers go to include/lua in the
 # build tree.
 set(LUA_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/include")
