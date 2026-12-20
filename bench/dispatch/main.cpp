@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 using namespace Lua;
@@ -79,7 +80,10 @@ void bindAll(State& lua) {
 	lua.binding.constructor<Both>("Both");
 }
 
+const char* g_filter = nullptr; // argv[1]: run only cases whose label contains it
+
 void runCase(State& lua, const char* label, const char* setup, const char* body) {
+	if (g_filter != nullptr && std::strstr(label, g_filter) == nullptr) return;
 	const std::string script =
 		std::string(setup) + "\nfor i = 1, " + std::to_string(kIterations) +
 		" do " + body + " end";
@@ -99,7 +103,8 @@ void runCase(State& lua, const char* label, const char* setup, const char* body)
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+	if (argc > 1) g_filter = argv[1];
 	State lua(State::LibBase);
 	bindAll(lua);
 

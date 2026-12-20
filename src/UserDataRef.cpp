@@ -172,6 +172,7 @@ struct OwnerBox {
 char kOwnerBoxKey = 0;     // metatable of owner boxes
 char kSharedCacheKey = 0;  // { [typeKey] = weak { [ptr] = userdata } }
 char kClassRecordKey = 0;  // { [class metatable] = private record } (InheritanceFields.hpp)
+char kCastBlockKey = 0;    // { [class metatable] = CastBlock userdata } (InheritanceFields.hpp)
 
 int ownerBoxGc(lua_State* L) {
 	// Only as the finalizer of an owner box (see calledAsFinalizer).
@@ -225,7 +226,7 @@ void pushSharedCache(lua_State* L, const void* typeKey) {
 	lua_remove(L, -2); // outer cache
 }
 
-constexpr int kMaxPath = kMaxInheritanceDepth + 1;
+constexpr int kMaxPath = kMaxUpcastPath;
 
 struct UpcastSearch {
 	const char* target;
@@ -281,22 +282,49 @@ void collectUpcasts(lua_State* L, int record, void* ptr, UpcastSearch& search, i
 	lua_settop(L, bases - 1); // drops bases and, on early exit, the key
 }
 
-// Stores the found path in the cast cache of the class record at @p record.
-void cachePath(lua_State* L, int record, const void* targetKey, const UpcastSearch& search) {
-	if (lua_getfield(L, record, kCastCacheField) != LUA_TTABLE) {
-		lua_pop(L, 1);
-		lua_newtable(L);
-		lua_pushvalue(L, -1);
-		lua_setfield(L, record, kCastCacheField);
+} // namespace
+
+void CastBlock::store(const void* target, const UpcastFn* path, int length) noexcept {
+	Entry* entry = nullptr;
+	if (count < kEntries) {
+		entry = &entries[count++];
+	} else { // more targets than slots: replace in turn
+		entry = &entries[next];
+		next = (next + 1) % kEntries;
 	}
-	const std::size_t bytes = sizeof(UpcastFn) * static_cast<std::size_t>(search.foundLength);
-	void* block = lua_newuserdatauv(L, bytes, 0);
-	std::memcpy(block, search.foundPath, bytes);
-	lua_rawsetp(L, -2, targetKey);
-	lua_pop(L, 1);
+	entry->target = target;
+	entry->length = length;
+	std::copy(path, path + length, entry->path);
 }
 
-} // namespace
+CastBlock* castBlock(lua_State* L, int mt, bool create) {
+	mt = lua_absindex(L, mt);
+	luaL_checkstack(L, 4, "luacpp: castBlock");
+	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kCastBlockKey) != LUA_TTABLE) {
+		lua_pop(L, 1);
+		if (!create) return nullptr;
+		lua_newtable(L);
+		lua_pushvalue(L, -1);
+		lua_rawsetp(L, LUA_REGISTRYINDEX, &kCastBlockKey);
+	}
+	lua_pushvalue(L, mt);
+	if (lua_rawget(L, -2) == LUA_TUSERDATA) {
+		auto* block = static_cast<CastBlock*>(lua_touserdata(L, -1));
+		lua_pop(L, 2); // kept alive by the map
+		return block;
+	}
+	lua_pop(L, 1);
+	if (!create) {
+		lua_pop(L, 1);
+		return nullptr;
+	}
+	auto* block = new (lua_newuserdatauv(L, sizeof(CastBlock), 0)) CastBlock{};
+	lua_pushvalue(L, mt);
+	lua_pushvalue(L, -2);
+	lua_rawset(L, -4); // map[mt] = block
+	lua_pop(L, 2);
+	return block;
+}
 
 bool pushClassRecord(lua_State* L, int mt, bool create) {
 	mt = lua_absindex(L, mt);
@@ -331,41 +359,44 @@ bool pushClassRecord(lua_State* L, int mt, bool create) {
 
 void* castUserDataTo(lua_State* L, int index, const char* targetName,
                      const void* targetKey, bool raiseIfAmbiguous) {
-	if (lua_type(L, index) != LUA_TUSERDATA) return nullptr;
-	index = lua_absindex(L, index);
-	if (!lua_checkstack(L, 5) || !lua_getmetatable(L, index)) return nullptr;
-	const int mt = lua_gettop(L);
-	// The record, not the script-reachable metatable, holds the function
-	// pointers called below.
-	if (!pushClassRecord(L, mt, false) ||
-	    lua_getfield(L, mt + 1, kResolveField) != LUA_TLIGHTUSERDATA) {
-		lua_settop(L, mt - 1);
-		return nullptr; // no declared bases
+	if (index <= LUA_REGISTRYINDEX) { // the fast path takes stack indices only
+		if (!lua_checkstack(L, 1)) return nullptr;
+		lua_pushvalue(L, index);
+		void* result = castUserDataTo(L, -1, targetName, targetKey, raiseIfAmbiguous);
+		lua_pop(L, 1);
+		return result;
 	}
-	const int record = mt + 1;
-	auto resolve = reinterpret_cast<ResolveFn>(lua_touserdata(L, -1));
-	void* self = resolve(L, index, lua_touserdata(L, index));
+	// The cast block, not the script-reachable metatable, holds the function
+	// pointers called below.
+	void* udata = nullptr;
+	auto* casts = static_cast<CastBlock*>(luacpp_classdata(L, index, &kCastBlockKey, &udata));
+	if (casts == nullptr || casts->resolve == nullptr) return nullptr; // no declared bases
+	void* self = casts->resolve(L, index, udata);
 	if (self == nullptr) { // reference to a finalized owner
-		lua_settop(L, mt - 1);
 		if (raiseIfAmbiguous) raiseOwnerFinalized(L, index);
 		return nullptr;
 	}
 
 	// Cached path: apply it without walking the graph.
-	if (lua_getfield(L, record, kCastCacheField) == LUA_TTABLE &&
-	    lua_rawgetp(L, -1, targetKey) == LUA_TUSERDATA) {
-		const auto* path = static_cast<const UpcastFn*>(lua_touserdata(L, -1));
-		const std::size_t n = lua_rawlen(L, -1) / sizeof(UpcastFn);
-		for (std::size_t i = 0; i < n; ++i) self = path[i](self);
-		lua_settop(L, mt - 1);
+	if (const CastBlock::Entry* entry = casts->find(targetKey)) {
+		for (int i = 0; i < entry->length; ++i) self = entry->path[i](self);
 		return self;
 	}
-	lua_settop(L, record);
+
+	index = lua_absindex(L, index);
+	if (!lua_checkstack(L, 5) || !lua_getmetatable(L, index)) return nullptr;
+	const int mt = lua_gettop(L);
+	if (!pushClassRecord(L, mt, false)) {
+		lua_settop(L, mt - 1);
+		return nullptr;
+	}
+	const int record = mt + 1;
 
 	UpcastSearch search{targetName};
 	collectUpcasts(L, record, self, search, 0);
 	if (search.found != nullptr && !search.ambiguous) {
-		cachePath(L, record, targetKey, search);
+		// The block stays where it is: the map holds it, and Lua does not move objects.
+		casts->store(targetKey, search.foundPath, search.foundLength);
 	}
 
 	if (search.ambiguous && raiseIfAmbiguous) {
