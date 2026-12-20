@@ -9,13 +9,16 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 
 using namespace Lua;
 
 namespace {
 constexpr int kRuns = 5;
+const char* g_filter = nullptr; // argv[1]: run only cases whose label contains it
 
 void runCase(State& lua, const char* label, const char* call, double perOps) {
+	if (g_filter != nullptr && std::strstr(label, g_filter) == nullptr) return;
 	double best = 1e300;
 	for (int run = 0; run < kRuns; ++run) {
 		const auto start = std::chrono::steady_clock::now();
@@ -30,7 +33,8 @@ void runCase(State& lua, const char* label, const char* call, double perOps) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+	if (argc > 1) g_filter = argv[1];
 	State lua(State::LibBase | State::LibString | State::LibTable | State::LibMath);
 	const char* setup = R"(
 		function fib(n) if n < 2 then return n end return fib(n-1) + fib(n-2) end
