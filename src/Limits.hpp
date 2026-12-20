@@ -29,6 +29,10 @@ void applyHook(StateContext* ctx, lua_State* thread = nullptr) noexcept;
 // ud is the MemoryTracker.
 void* limitedAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize);
 
+// The allocator of VMs luacpp makes without a custom one (luaL_newstate's
+// l_alloc). limitedAlloc calls it directly instead of through the pointer.
+void* defaultAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize) noexcept;
+
 // Installs limitedAlloc around the VM's allocator (once). Owned States do
 // this at construction: Lua's own count (lua_gc) misses external strings,
 // which Lua 5.5 uses for long strings built by luaL_Buffer. Throws

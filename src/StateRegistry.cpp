@@ -90,8 +90,12 @@ void setDefaultWarnf(lua_State* L) {
 } // namespace
 
 lua_State* StateRegistry::newVM() {
-	lua_State* state = luaL_newstate();
+	// luaL_newstate with our copy of its allocator, which limitedAlloc can
+	// call directly.
+	lua_State* state = detail::newState(&defaultAlloc, nullptr);
 	if (!state) throw std::bad_alloc{};
+	lua_atpanic(state, &panicHandler);
+	setDefaultWarnf(state);
 	return state;
 }
 
