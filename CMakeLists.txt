@@ -184,7 +184,12 @@ target_compile_definitions(${PROJECT_NAME} PUBLIC LUACPP_LUA_VERSION_NUM=${LUACP
 
 # luacpp requires a complete C++17 standard library. Toolchains that keep
 # std::filesystem in a separate library (GCC 8: stdc++fs) link it themselves;
-# toolchains without one inject another Lua::File type (File.hpp).
+# toolchains without one inject another Lua::File type (File.hpp). luacpp's
+# own programs (tests, benchmarks, examples) link it here.
+set(LUACPP_OWN_PROGRAM_LIBS)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+	set(LUACPP_OWN_PROGRAM_LIBS stdc++fs)
+endif()
 
 if(MSVC)
 	target_compile_options(${PROJECT_NAME} PRIVATE /W4)
@@ -290,6 +295,7 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 		${PROJECT_NAME}
 		gtest
 		gtest_main
+		${LUACPP_OWN_PROGRAM_LIBS}
 	)
 
 	# Absolute path to the directory holding Lua test-fixture files
@@ -419,7 +425,8 @@ if(LUACPP_BUILD_BENCHMARKS)
 		file(GLOB bench_src "${CMAKE_CURRENT_SOURCE_DIR}/bench/${bench}/*.cpp")
 		if(bench_src)
 			add_executable(${PROJECT_NAME}_bench_${bench} ${bench_src})
-			target_link_libraries(${PROJECT_NAME}_bench_${bench} PRIVATE ${PROJECT_NAME} luacpp_lua)
+			target_link_libraries(${PROJECT_NAME}_bench_${bench} PRIVATE ${PROJECT_NAME} luacpp_lua
+			                      ${LUACPP_OWN_PROGRAM_LIBS})
 		endif()
 	endforeach()
 endif()
@@ -446,6 +453,7 @@ if(LUACPP_BUILD_EXAMPLES)
 					${EXENAME}
 					PRIVATE
 					${PROJECT_NAME}
+					${LUACPP_OWN_PROGRAM_LIBS}
 				)
 				file(GLOB lua_files "${EXAMPLEDIR}/${child}/*.lua")
 				foreach(lf ${lua_files})
