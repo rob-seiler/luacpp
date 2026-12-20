@@ -5,6 +5,7 @@
 #include <lua/lua.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <stdexcept>
@@ -174,6 +175,14 @@ void applyHook(StateContext* ctx, lua_State* thread) noexcept {
 	if (thread != nullptr && thread != ctx->state) install(thread);
 }
 
+void* defaultAlloc(void*, void* ptr, std::size_t, std::size_t nsize) noexcept {
+	if (nsize == 0) {
+		std::free(ptr);
+		return nullptr;
+	}
+	return std::realloc(ptr, nsize);
+}
+
 void* limitedAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize) {
 	auto* mem = static_cast<MemoryTracker*>(ud);
 	const std::size_t old = ptr != nullptr ? osize : 0; // osize is a type tag for new blocks
@@ -183,7 +192,8 @@ void* limitedAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize) {
 	    mem->used + (nsize - old) > mem->limit) {
 		return nullptr;
 	}
-	void* result = mem->baseAlloc(mem->baseAllocData, ptr, osize, nsize);
+	void* result = mem->baseAlloc == &defaultAlloc ? defaultAlloc(nullptr, ptr, osize, nsize)
+	                                               : mem->baseAlloc(mem->baseAllocData, ptr, osize, nsize);
 	if (nsize == 0 || result != nullptr) {
 		if (mem->used >= old) {
 			mem->used -= old;
