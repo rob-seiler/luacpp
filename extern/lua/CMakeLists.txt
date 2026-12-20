@@ -72,6 +72,9 @@ file(GLOB SRC_FILES "${LUA_SRC_DIR}/*.c")
 # not part of the library.
 list(FILTER SRC_FILES EXCLUDE REGEX "/luac?\\.c$")
 target_sources(${PROJECT_NAME} PRIVATE ${SRC_FILES})
+# luacpp's read-only fast paths through Lua internals (#90): built with the
+# internal headers of this Lua, which stay unchanged.
+target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fastpath/luacpp_fastpath.cpp")
 
 # Force C++ compilation of Lua sources. This makes Lua errors propagate as
 # C++ exceptions (luaconf.h: LUAI_THROW = throw when __cplusplus is defined),

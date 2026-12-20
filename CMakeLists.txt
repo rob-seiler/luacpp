@@ -176,6 +176,9 @@ target_link_libraries(
 	luacpp_lua
 )
 
+# luacpp_fastpath.h (defined in luacpp_lua), for luacpp's own sources only.
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/extern/lua/fastpath)
+
 # The headers do not include lua.h: they learn the Lua version from here.
 target_compile_definitions(${PROJECT_NAME} PUBLIC LUACPP_LUA_VERSION_NUM=${LUACPP_LUA_VERSION_NUM})
 

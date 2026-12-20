@@ -1,5 +1,6 @@
 #include <State.hpp>
 #include <lua/lua.hpp>
+#include <luacpp_fastpath.h>
 
 #include "Limits.hpp"
 #include "LuaCompat.hpp"
@@ -510,13 +511,8 @@ int State::dispatchMethod(lua_State* state) {
 }
 
 bool State::loadFunction(const detail::CString& funcName) {
-	// Basics::pushGlobal inlined (raw lookup, no __index on _G): this runs on
-	// every host call. lua_replace, not lua_remove: a copy, not a rotate.
-	lua_rawgeti(m_state, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
-	lua_pushstring(m_state, funcName.get());
-	const int type = lua_rawget(m_state, -2);
-	lua_replace(m_state, -2);
-	if (type == LUA_TFUNCTION) {
+	// Raw lookup (no __index on _G) in one call: this runs on every host call.
+	if (luacpp_rawgetglobal(m_state, funcName.get()) == LUA_TFUNCTION) {
 		return true; // function left on the stack for the caller to invoke
 	}
 	lua_pop(m_state, 1); // not a function — don't leak the pushed value
