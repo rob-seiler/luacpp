@@ -91,6 +91,27 @@ LUA_API void* luacpp_testudata(lua_State* L, int idx, const void* key, int* deci
 	return block;
 }
 
+LUA_API void* luacpp_classdata(lua_State* L, int idx, const void* mapKey, void** udata) {
+	lua_lock(L);
+	void* result = nullptr;
+	const TValue* o = stackValue(L, idx);
+	if (o != nullptr && ttisfulluserdata(o) && uvalue(o)->metatable != nullptr) {
+		TValue k;
+		TValue map;
+		setpvalue(&k, const_cast<void*>(mapKey));
+		if (lookup(L, registry(L), &k, &map) && ttistable(&map)) {
+			TValue entry;
+			sethvalue(L, &k, uvalue(o)->metatable);
+			if (lookup(L, hvalue(&map), &k, &entry) && ttisfulluserdata(&entry)) {
+				*udata = getudatamem(uvalue(o));
+				result = getudatamem(uvalue(&entry));
+			}
+		}
+	}
+	lua_unlock(L);
+	return result;
+}
+
 LUA_API int luacpp_rawgetglobal(lua_State* L, const char* name) {
 	lua_lock(L);
 	TValue globals;

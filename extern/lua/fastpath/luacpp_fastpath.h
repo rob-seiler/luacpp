@@ -18,6 +18,13 @@ extern "C" {
 /// unchanged.
 LUA_API void* luacpp_testudata(lua_State* L, int idx, const void* key, int* decided);
 
+/// The block of the full userdata at @p idx in *@p udata, and the block of
+/// the full userdata registered for its metatable in the map stored in the
+/// registry under @p mapKey ({ [metatable] = userdata }), as the result.
+/// NULL (and *@p udata unchanged) when the value is no full userdata, has no
+/// metatable or no entry, or @p idx is a pseudo-index. Stack unchanged.
+LUA_API void* luacpp_classdata(lua_State* L, int idx, const void* mapKey, void** udata);
+
 /// Pushes the global @p name, read raw (no __index on _G), and returns its
 /// type: lua_rawget on the globals table without the four API calls. Needs
 /// one free stack slot. Raises a memory error like lua_pushstring.

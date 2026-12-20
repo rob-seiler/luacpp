@@ -30,7 +30,7 @@ namespace {
 //   __newindex propertyNewindexDispatcher.
 //   __len / __pairs  Bind::length / Bind::keys, on the class's own metatable.
 // The class's private record (pushClassRecord) holds what the host reads back
-// later: the cast path (resolve, upcasts, cast cache), the reverse edges
+// later: the upcasts (resolve and the cast cache: CastBlock), the reverse edges
 // (kDerivedField) and the base order (kBaseOrderField). Scripts reach the
 // metatable through getmetatable(obj) and may change anything in it, give it
 // a metatable, or give its sub-tables one: the host therefore reads and
@@ -238,11 +238,7 @@ void switchToDispatcher(lua_State* L, int mt, int depth) {
 void clearCastCaches(lua_State* L, int mt, int depth) {
 	if (depth > kMaxInheritanceDepth) return;
 	luaL_checkstack(L, 4, "luacpp: clearCastCaches");
-	if (pushClassRecord(L, mt, false)) {
-		lua_pushnil(L);
-		rawSetField(L, -2, kCastCacheField);
-	}
-	lua_pop(L, 1); // record (or nil)
+	if (CastBlock* casts = castBlock(L, mt, false)) casts->clear();
 
 	if (pushDerived(L, mt)) {
 		const int derived = lua_gettop(L);
@@ -490,10 +486,9 @@ void addBaseToMetatable(lua_State* L,
 	ensureDispatchersInstalled(L);
 	const int derivedMt = lua_gettop(L);
 
+	castBlock(L, derivedMt, true)->resolve = resolve;
 	pushClassRecord(L, derivedMt, true);
 	const int record = lua_gettop(L);
-	lua_pushlightuserdata(L, reinterpret_cast<void*>(resolve));
-	rawSetField(L, record, kResolveField);
 
 	getOrCreateTable(L, record, kBasesField);
 	const bool alreadyDeclared = rawGetField(L, -1, baseName) != LUA_TNIL;

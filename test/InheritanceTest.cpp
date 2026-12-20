@@ -9,6 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 // Bind::base<Derived, Base>: inherited methods/properties, derived objects
 // accepted where a base is expected, transitive chains, multiple inheritance.
@@ -352,6 +353,38 @@ TEST_F(InheritanceTest, CachedCastsFollowEveryPathStep) {
 	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "a")), 24.0f);
 	EXPECT_EQ(readVar<int>(lua, "t"), 77);
 	EXPECT_EQ(readVar<int>(lua, "u"), 77);
+}
+
+template <int N>
+struct Part {
+	int v = N;
+};
+struct ManyParts : Part<0>, Part<1>, Part<2>, Part<3>, Part<4>,
+                   Part<5>, Part<6>, Part<7>, Part<8>, Part<9> {};
+
+template <int... N>
+void bindParts(State& lua, std::integer_sequence<int, N...>) {
+	(Metatable<Part<N>>::registerMetatable(lua), ...);
+	Metatable<ManyParts>::registerMetatable(lua);
+	(lua.binding.base<ManyParts, Part<N>>(), ...);
+}
+
+template <int... N>
+bool partsCastCorrectly(State& lua, ManyParts* many, std::integer_sequence<int, N...>) {
+	return ((lua.variables.read<Part<N>*>("m") == std::optional<Part<N>*>(static_cast<Part<N>*>(many))) && ...);
+}
+
+TEST_F(InheritanceTest, MoreCastTargetsThanCacheSlots) {
+	// Ten targets for one class: the cast cache (eight slots) replaces
+	// entries, and every cast still lands on the right subobject.
+	State lua(State::LibBase);
+	bindParts(lua, std::make_integer_sequence<int, 10>{});
+	lua.binding.constructor<ManyParts>("ManyParts");
+	run(lua, "m = ManyParts()");
+	ManyParts* many = *lua.variables.read<ManyParts*>("m");
+	for (int round = 0; round < 3; ++round) {
+		EXPECT_TRUE(partsCastCorrectly(lua, many, std::make_integer_sequence<int, 10>{})) << round;
+	}
 }
 
 TEST_F(InheritanceTest, VirtualDiamondIsAccepted) {
