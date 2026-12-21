@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -253,6 +254,93 @@ TEST_F(ArrayViewTest, ReturnedFromABoundMethod) {
 	run("s = rec:samples() n = #s x = s[3]");
 	EXPECT_EQ(readVar<int>(lua, "n"), 3);
 	EXPECT_DOUBLE_EQ(readVar<double>(lua, "x"), 0.3);
+}
+
+// AnyArrayView: element type from a runtime tag.
+
+TEST_F(ArrayViewTest, AnyViewReadsEveryElementType) {
+	run("function at(c, i) v = c[i] n = #c end");
+	auto at = [&](const AnyArrayView& view, int i) {
+		ASSERT_EQ(lua.executeFunction("at", view, i), Status::Ok) << lastMessage(log);
+	};
+	const std::int8_t i8[] = {1, -128};
+	at(AnyArrayView(i8, 2, ElementType::Int8), 2);
+	EXPECT_EQ(readVar<int>(lua, "v"), -128);
+	EXPECT_EQ(readVar<int>(lua, "n"), 2);
+	const std::uint8_t u8[] = {255};
+	at(AnyArrayView(u8, 1, ElementType::UInt8), 1);
+	EXPECT_EQ(readVar<int>(lua, "v"), 255);
+	const std::int16_t i16[] = {-30000};
+	at(AnyArrayView(i16, 1, ElementType::Int16), 1);
+	EXPECT_EQ(readVar<int>(lua, "v"), -30000);
+	const std::uint16_t u16[] = {65535};
+	at(AnyArrayView(u16, 1, ElementType::UInt16), 1);
+	EXPECT_EQ(readVar<int>(lua, "v"), 65535);
+	const std::int32_t i32[] = {-2000000000};
+	at(AnyArrayView(i32, 1, ElementType::Int32), 1);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "v"), -2000000000);
+	const std::uint32_t u32[] = {4000000000u};
+	at(AnyArrayView(u32, 1, ElementType::UInt32), 1);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "v"), 4000000000LL);
+	const std::int64_t i64[] = {-(1LL << 40)};
+	at(AnyArrayView(i64, 1, ElementType::Int64), 1);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "v"), -(1LL << 40));
+	const std::uint64_t u64[] = {1ULL << 40};
+	at(AnyArrayView(u64, 1, ElementType::UInt64), 1);
+	EXPECT_EQ(readVar<std::int64_t>(lua, "v"), 1LL << 40);
+	const float f[] = {0.5f};
+	at(AnyArrayView(f, 1, ElementType::Float), 1);
+	EXPECT_DOUBLE_EQ(readVar<double>(lua, "v"), 0.5);
+	const double d[] = {2.25};
+	at(AnyArrayView(d, 1, ElementType::Double), 1);
+	EXPECT_DOUBLE_EQ(readVar<double>(lua, "v"), 2.25);
+	const bool b[] = {true};
+	at(AnyArrayView(b, 1, ElementType::Bool), 1);
+	run("assert(v == true)");
+}
+
+TEST_F(ArrayViewTest, AnyViewIsReadOnly) {
+	run("function write(c) c[1] = 0 end");
+	std::vector<double> curve{1.0};
+	EXPECT_EQ(lua.executeFunction("write", AnyArrayView(ArrayView<double>(curve))), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("read-only"), std::string::npos);
+	EXPECT_EQ(lua.executeFunction("write", AnyArrayView(curve.data(), 1, ElementType::Double)),
+	          Status::RuntimeError);
+	EXPECT_DOUBLE_EQ(curve[0], 1.0);
+}
+
+TEST_F(ArrayViewTest, AnyViewFromArrayViewSharesTheLifetime) {
+	run("function keep(c) kept = c end function at() return kept[1] end");
+	const std::vector<std::int16_t> samples{7};
+	{
+		ArrayView<const std::int16_t> typed(samples);
+		AnyArrayView any = typed;
+		EXPECT_EQ(any.type(), ElementType::Int16);
+		EXPECT_EQ(any.size(), 1u);
+		EXPECT_EQ(any.data(), samples.data());
+		ASSERT_EQ(lua.executeFunction("keep", any), Status::Ok);
+		EXPECT_EQ(lua.executeFunctionReturning<int>("at"), 7);
+	}
+	EXPECT_EQ(lua.executeFunction("at"), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("ArrayView was destroyed"), std::string::npos);
+}
+
+TEST_F(ArrayViewTest, AnyViewTagsByteAndPlatformTypes) {
+	EXPECT_EQ(AnyArrayView(ArrayView<const unsigned char>(nullptr, 0)).type(), ElementType::UInt8);
+	EXPECT_EQ(AnyArrayView(ArrayView<const long long>(nullptr, 0)).type(), ElementType::Int64);
+	EXPECT_EQ(AnyArrayView(ArrayView<const bool>(nullptr, 0)).type(), ElementType::Bool);
+}
+
+TEST_F(ArrayViewTest, AnyViewRejectsAnUnknownTag) {
+	const double d[] = {1.0};
+	EXPECT_THROW(AnyArrayView(d, 1, static_cast<ElementType>(99)), std::invalid_argument);
+}
+
+TEST_F(ArrayViewTest, BoolBufferReadAsUint8GivesNumbers) {
+	run("function at(c) v = c[1] end");
+	const bool flags[] = {true};
+	ASSERT_EQ(lua.executeFunction("at", AnyArrayView(flags, 1, ElementType::UInt8)), Status::Ok);
+	EXPECT_EQ(readVar<int>(lua, "v"), 1);
 }
 
 } // namespace

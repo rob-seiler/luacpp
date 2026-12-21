@@ -306,6 +306,9 @@ end
 - `#v` is the element count; `ipairs(v)` works. `pairs` and the `table`
   library do not — the view is a userdata, not a table.
 - `T` is an arithmetic type (`double`, `float`, integers, `bool`).
+- `bool` elements are Lua booleans (`true`/`false`). For 0/1 numbers, view
+  the buffer as `uint8_t` instead:
+  `Lua::ArrayView<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(flags), n)`.
 
 **Writing.** `ArrayView<const T>` raises an error on any assignment.
 `ArrayView<T>` (from a non-const buffer) writes `v[i] = x` straight into the
@@ -329,3 +332,21 @@ buffer itself must outlive every C++ copy of the view, and the view must be
 destroyed on the thread that uses the `State`.
 
 Reading an `ArrayView` back from Lua is not supported.
+
+**Element type known only at runtime.** `Lua::AnyArrayView` is a read-only
+view that takes the element type as a tag instead of a template argument, so
+a host does not need a `std::variant` of views:
+
+<!-- snippet-prelude
+struct Channel { const void* data; std::size_t count; Lua::ElementType type; };
+Channel channel();
+-->
+```c++
+Channel ch = channel();
+lua.executeFunction("analyze", Lua::AnyArrayView(ch.data, ch.count, ch.type));
+```
+
+The tags are `ElementType::Bool`, `Int8` .. `Int64`, `UInt8` .. `UInt64`,
+`Float` and `Double`. Lua sees the same as for `ArrayView<const T>`, and the
+lifetime rule is the same. Any `ArrayView` converts to an `AnyArrayView`
+(read-only, sharing its lifetime); `type()` gives its tag.

@@ -69,6 +69,8 @@ using ::Lua::EnumCheck;
 using ::Lua::Synchronize;
 using ::Lua::Validity;
 using ::Lua::ArrayView;
+using ::Lua::AnyArrayView;
+using ::Lua::ElementType;
 
 // Used by a Metatable<T> specialization (docs/class-binding.md).
 namespace detail {

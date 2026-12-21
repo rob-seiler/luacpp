@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <new>
+#include <stdexcept>
 
 namespace Lua {
 namespace detail {
@@ -150,6 +151,31 @@ std::int64_t arrayElementInteger(lua_State* L, int valueIndex, std::int64_t min,
 		           static_cast<lua_Integer>(min), static_cast<lua_Integer>(max));
 	}
 	return value;
+}
+
+std::shared_ptr<const ArrayViewSource> makeArrayViewSource(const void* data, std::size_t size,
+                                                           ElementType type) {
+	auto source = [&](auto element) {
+		using E = decltype(element);
+		// No storeAt: the buffer is never written through the non-const pointer.
+		return std::make_shared<const ArrayViewSource>(ArrayViewSource{
+			const_cast<void*>(data), // NOLINT(cppcoreguidelines-pro-type-const-cast)
+			size, &pushArrayElement<E>, nullptr});
+	};
+	switch (type) {
+	case ElementType::Bool: return source(bool{});
+	case ElementType::Int8: return source(std::int8_t{});
+	case ElementType::UInt8: return source(std::uint8_t{});
+	case ElementType::Int16: return source(std::int16_t{});
+	case ElementType::UInt16: return source(std::uint16_t{});
+	case ElementType::Int32: return source(std::int32_t{});
+	case ElementType::UInt32: return source(std::uint32_t{});
+	case ElementType::Int64: return source(std::int64_t{});
+	case ElementType::UInt64: return source(std::uint64_t{});
+	case ElementType::Float: return source(float{});
+	case ElementType::Double: return source(double{});
+	}
+	throw std::invalid_argument("luacpp: AnyArrayView with an unknown ElementType");
 }
 
 void pushArrayView(lua_State* L, const std::shared_ptr<const ArrayViewSource>& source,

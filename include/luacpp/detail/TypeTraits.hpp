@@ -26,6 +26,7 @@ namespace Lua {
 
 class Generic;
 template <typename T> class ArrayView;
+class AnyArrayView;
 
 namespace detail {
 
@@ -72,6 +73,7 @@ inline constexpr bool is_smart_ptr_v =
 
 template <typename T> struct is_array_view : std::false_type {};
 template <typename T> struct is_array_view<ArrayView<T>> : std::true_type {};
+template <> struct is_array_view<AnyArrayView> : std::true_type {};
 template <typename T>
 inline constexpr bool is_array_view_v = is_array_view<remove_cvref_t<T>>::value;
 
