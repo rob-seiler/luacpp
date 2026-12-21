@@ -457,6 +457,16 @@ struct Lua::Metatable<myns::Grid> {
 };
 ```
 
+**GCC 8: bound classes in anonymous namespaces.** GCC 8 gives the wrappers
+luacpp instantiates for members of an anonymous-namespace class (getters,
+setters, methods: `propertyGetter<&Item::count>`) weak external linkage
+instead of internal linkage. If two .cpp files each bind their own `Item`
+with a member of the same name, the linker silently keeps one wrapper for
+both: one of them then reads the other class's layout — wrong values or a
+crash, no warning. GCC 9 and later, Clang and MSVC are not affected. With
+GCC 8, give bound classes in anonymous namespaces names unique across the
+program, or put them in a named namespace.
+
 ## Ownership and references
 
 A bound object lives in Lua either as an **owned** value or as a **reference**:
