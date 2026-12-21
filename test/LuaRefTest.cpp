@@ -343,5 +343,27 @@ TEST(LuaRefLifetime, RefHeldByAUserdataIsReleasedDuringClose) {
 	SUCCEED();
 }
 
+// A bound class taking and returning LuaRefs: any Lua value, not a userdata.
+struct Slot {
+	LuaRef value;
+	void store(LuaRef v) { value = std::move(v); }
+	LuaRef load() const { return value; }
+};
+
+TEST_F(LuaRefTest, ParameterAndResultOfABoundMethod) {
+	Metatable<Slot>::registerMetatable(lua);
+	lua.binding.method<Slot, &Slot::store>("store");
+	lua.binding.method<Slot, &Slot::load>("load");
+	Slot slot;
+	lua.variables.write("slot", std::ref(slot));
+	run("slot:store(42)");
+	EXPECT_EQ(slot.value.get<int>(), 42);
+	run("t = { 1, 2 } slot:store(t) assert(slot:load() == t)");
+	EXPECT_EQ(slot.value.type(), Type::Table);
+	run("slot:store(nil) assert(slot:load() == nil)");
+	run("slot:store() assert(slot:load() == nil)");
+	EXPECT_TRUE(slot.value.isNil());
+}
+
 } // namespace
 } // namespace Lua
