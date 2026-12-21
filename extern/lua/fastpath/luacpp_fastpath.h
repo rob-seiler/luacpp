@@ -1,4 +1,5 @@
-// Read-only fast paths through Lua internals, for luacpp's hot paths (#90).
+// Fast paths through Lua internals, for luacpp's hot paths (#90), and a
+// memory error raise.
 // Defined in luacpp_fastpath.cpp, compiled into luacpp_lua with the Lua
 // sources unchanged. Not installed: only luacpp's own sources use it.
 //
@@ -29,6 +30,11 @@ LUA_API void* luacpp_classdata(lua_State* L, int idx, const void* mapKey, void**
 /// type: lua_rawget on the globals table without the four API calls. Needs
 /// one free stack slot. Raises a memory error like lua_pushstring.
 LUA_API int luacpp_rawgetglobal(lua_State* L, const char* name);
+
+/// Raises a memory error (status LUA_ERRMEM, Lua's own "not enough memory"
+/// message), which lua_error cannot: it always raises LUA_ERRRUN. Does not
+/// return.
+LUA_API void luacpp_throwmemerror(lua_State* L);
 
 #ifdef __cplusplus
 }

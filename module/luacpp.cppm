@@ -18,6 +18,7 @@ module;
 #include <luacpp/Debug.hpp>
 #include <luacpp/ErrorHandling.hpp>
 #include <luacpp/File.hpp>
+#include <luacpp/Function.hpp>
 #include <luacpp/Generic.hpp>
 #include <luacpp/IsolatedRun.hpp>
 #include <luacpp/LuaRef.hpp>

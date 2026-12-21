@@ -1,7 +1,8 @@
-// Read-only fast paths through Lua internals (#90). Compiled into luacpp_lua
-// next to the unchanged Lua sources, so the internal headers match the Lua
-// being built. Nothing here allocates except luaS_new, grows the stack,
-// writes to a table or needs a GC barrier.
+// Fast paths through Lua internals (#90), and the one raise the API lacks.
+// Compiled into luacpp_lua next to the unchanged Lua sources, so the internal
+// headers match the Lua being built. The lookups are read-only: nothing
+// allocates except luaS_new, grows the stack, writes to a table or needs a
+// GC barrier.
 //
 // Lua 5.4 and 5.5 differ in the table lookups: 5.4 returns a pointer to the
 // value, 5.5 copies it out and returns its tag.
@@ -9,6 +10,7 @@
 #include "lua.h"
 
 #include "lapi.h"
+#include "ldo.h"
 #include "lobject.h"
 #include "lstate.h"
 #include "lstring.h"
@@ -125,4 +127,10 @@ LUA_API int luacpp_rawgetglobal(lua_State* L, const char* name) {
 	api_incr_top(L);
 	lua_unlock(L);
 	return ttype(s2v(L->top.p - 1));
+}
+
+LUA_API void luacpp_throwmemerror(lua_State* L) {
+	// As luaM_error: the protected call catching it sets the preallocated
+	// "not enough memory" message, and its status is LUA_ERRMEM.
+	luaD_throw(L, LUA_ERRMEM);
 }

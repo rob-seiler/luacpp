@@ -18,6 +18,10 @@ struct lua_State;
 
 namespace Lua {
 
+namespace detail {
+class CallbackCall; // Function.hpp
+}
+
 /**
  * @brief Strong reference to a Lua value (any type), held from C++.
  *
@@ -162,6 +166,12 @@ public:
 	[[nodiscard]] bool belongsTo(lua_State* state) const noexcept;
 
 private:
+	friend class detail::CallbackCall;
+
+	// The VM's main thread; throws std::logic_error for an empty ref or a
+	// VM that is gone.
+	lua_State* mainThread() const;
+
 	template <typename T>
 	static constexpr void assertOwnedRead() {
 		static_assert(!detail::is_borrowed_string_v<T>,

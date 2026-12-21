@@ -133,6 +133,83 @@ lua.registerMethod("moveTo", [](Lua::State& s) -> int {
 - `Lua::Options` is also a parameter type for bound functions and methods: `void configure(int axis, Lua::Options opts)` takes the argument at its position.
 - `Options` refers to the argument's stack slot: use it only during the call, like a `std::string_view` parameter. Strings read as `const char*` or `std::string_view` stay valid as long.
 
+## Lua functions as callbacks: `std::function` parameters
+
+A bound function or method can take a `std::function<R(Args...)>` parameter; the script passes a Lua function. There are two ways to use it.
+
+**Called during the call.** The script hands C++ a piece of logic, C++ calls it (once or many times) and is done with it before it returns:
+
+<!-- snippet-prelude
+#include <functional>
+#include <vector>
+struct Curve {
+    std::vector<double> samples;
+    int count(std::function<bool(double)> predicate) const {
+        int n = 0;
+        for (double y : samples) n += predicate(y) ? 1 : 0;
+        return n;
+    }
+};
+-->
+```c++
+Lua::Metatable<Curve>::registerMetatable(lua);
+lua.binding.method<Curve, &Curve::count>("count");
+```
+
+```lua
+local peaks = curve:count(function(y) return y > 12.5 end)
+```
+
+**Stored and called later.** The script registers a handler, C++ keeps the `std::function` and calls it when the event happens:
+
+<!-- snippet-prelude
+#include <functional>
+#include <string>
+#include <vector>
+struct Events {
+    std::vector<std::function<void(double)>> onLimit;
+    void onLimitExceeded(std::function<void(double)> handler) { onLimit.push_back(std::move(handler)); }
+    void raise(double value) {
+        for (auto& handler : onLimit) handler(value);   // may throw Lua::LuaException
+    }
+};
+-->
+```c++
+Lua::Metatable<Events>::registerMetatable(lua);
+lua.binding.method<Events, &Events::onLimitExceeded>("onLimitExceeded");
+```
+
+```lua
+events:onLimitExceeded(function(value) print("force too high: " .. value) end)
+```
+
+The argument must be a function; anything else raises `bad argument #1 to 'onLimitExceeded' (function expected, got number)`. Take `std::optional<std::function<...>>` to accept nil as well. `getArgument<std::function<...>>(i)` reads one in a `registerMethod` callback.
+
+**Calling.** Arguments are pushed with `Stack<Args>`; the result is read as `executeFunctionReturning` reads it: strictly (a string is no number), `void` ignores whatever the function returns, `std::optional<T>` accepts nil, a `std::tuple` reads several results. Each call runs protected under the State's limits: the instruction budget, `interrupt()` and the memory limit stop a callback as they stop any script.
+
+**Errors.** A failing call throws `Lua::LuaException`: a Lua error in the function, a stopped call (`BudgetExceeded`, `Interrupted`, `MemoryError`), or a result of the wrong type (`ResultTypeMismatch`, "callback: result 1: number expected, got nil"). It is not passed to the logger or the error handler; the code calling the `std::function` decides:
+
+- **Catch it** to handle it in C++ (log it, skip this handler, use a fallback).
+- **Let it propagate** out of a bound function: it becomes the same Lua error again in the calling script, with its own message and status (no `C++ exception:` prefix), and the outer call reports it once as usual. A budget stop stays `BudgetExceeded`, a memory error `MemoryError`. An error object that is not a string (`error({code = 1})`) arrives as its string form.
+- **Outside any script** (case 2, called from your event loop), an uncaught `LuaException` reaches your code like any C++ exception.
+
+With the traceback enabled (`diagnostics.setTracebackEnabled`), the exception carries the callback's stack (`e.error().message.traceback()`, included in `what()`).
+
+**Coroutines.** The callback always runs on the main thread of the VM, not on the coroutine that passed it, so it works in every situation:
+
+- registered from a coroutine that has finished and was collected since;
+- called while a coroutine runs (a bound function, called from a coroutine, triggers a stored handler);
+- called from the host while scripts are suspended in coroutines.
+
+A callback runs to completion: it cannot `coroutine.yield()` (that is an error, thrown as `LuaException`), because a C++ caller cannot be suspended halfway. Inside the callback, `coroutine.running()` is the main thread. A handler that has to wait, say "move to a safe position, then wait 2 s", should start a new coroutine for that work instead of waiting itself.
+
+**Lifetime.** The `std::function` keeps the Lua function (and everything it captures as upvalues) alive until the `std::function` and its copies are destroyed. Once the State is gone, calling it throws `std::logic_error`; destroying it is always safe. Two consequences:
+
+- Drop handlers you no longer need (unregister, clear the vector); otherwise their closures stay in memory as long as the State lives.
+- A cycle through C++ is not collected: a bound object that Lua owns, storing a handler whose closure refers to that same object, keeps both alive until the State is closed. Store such handlers outside the object, or clear them explicitly.
+
+Calls follow the same thread rule as the State itself: invoke the `std::function` on the thread that uses the State.
+
 ## When to use which
 
 | Method | Use when |
@@ -140,3 +217,4 @@ lua.registerMethod("moveTo", [](Lua::State& s) -> int {
 | `registerNativeFunction` | Function is stateless or only depends on global state |
 | `registerNativeFunctionWithUpvalues` | Function needs a fixed C++ object (passed by pointer) |
 | `registerMethod` | Function needs a lambda capture, member binding, or any `std::function` |
+| `std::function` parameter | A script passes a function for C++ to call now or later (callbacks, handlers) |

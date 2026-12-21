@@ -46,6 +46,7 @@ namespace Lua {
 
 namespace detail {
 void masterHook(lua_State* L, lua_Debug* ar); // src/Limits.cpp
+class CallbackCall; // Function.hpp
 }
 
 constexpr uint32_t bit(uint32_t n) { return 1 << n; }
@@ -726,6 +727,7 @@ private:
 	friend class Diagnostics; // reaches m_context and installDebugHook
 	friend class Limits;      // reaches m_context
 	friend void detail::masterHook(lua_State*, lua_Debug*); // borrowed-view ctor for the debug hook
+	friend class detail::CallbackCall; // callFunction and the error helpers, unreported
 
 	// Shared body of the VM-creating constructors.
 	void initOwned(Library libraries, const Policy& policy);
@@ -842,6 +844,9 @@ private:
 		return 0;
 	}
 
+	/// Why the value at @p slot is not of the type @p describer reads (the
+	/// message Stack<T>::get raises, "number expected, got nil"). Stack unchanged.
+	std::string readFailureReason(int slot, NativeFunction describer);
 	/// The ResultTypeMismatch error for result @p position (1-based), found
 	/// @p depth slots below the top, with the message @p describer raises.
 	/// Stack unchanged.
