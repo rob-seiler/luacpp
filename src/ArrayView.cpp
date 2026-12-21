@@ -157,8 +157,10 @@ std::shared_ptr<const ArrayViewSource> makeArrayViewSource(const void* data, std
                                                            ElementType type) {
 	auto source = [&](auto element) {
 		using E = decltype(element);
-		return std::make_shared<const ArrayViewSource>(
-			ArrayViewSource{const_cast<void*>(data), size, &pushArrayElement<E>, nullptr});
+		// No storeAt: the buffer is never written through the non-const pointer.
+		return std::make_shared<const ArrayViewSource>(ArrayViewSource{
+			const_cast<void*>(data), // NOLINT(cppcoreguidelines-pro-type-const-cast)
+			size, &pushArrayElement<E>, nullptr});
 	};
 	switch (type) {
 	case ElementType::Bool: return source(bool{});
