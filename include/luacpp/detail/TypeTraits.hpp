@@ -24,6 +24,7 @@
 
 namespace Lua {
 
+class LuaRef;
 class Generic;
 template <typename T> class ArrayView;
 class AnyArrayView;
@@ -83,6 +84,7 @@ template <typename T>
 inline constexpr bool is_bound_class_v =
 	std::is_class_v<remove_cvref_t<T>> &&
 	Basics::getTypeFor<remove_cvref_t<T>>() == Type::None &&
+	!std::is_same_v<remove_cvref_t<T>, LuaRef> &&
 	!is_optional_v<T> &&
 	!is_tuple_like_v<T> &&
 	!is_smart_ptr_v<T> &&
