@@ -17,6 +17,33 @@ enum class EnumCheck {
 };
 
 /**
+ * @brief One constructor signature among several, for overloaded
+ *        constructors: `Bind::constructor<Vec, Lua::Args<>, Lua::Args<double, double>>`.
+ */
+template <typename... A>
+struct Args {};
+
+/**
+ * @brief Picks one function of a C++ overload set by its signature, for
+ *        binding overloads (`&Vec::scale` alone is ambiguous in C++):
+ *
+ * @code
+ * Bind::method<Vec, Lua::resolve<Vec(double) const>(&Vec::scale),
+ *                   Lua::resolve<Vec(double, double) const>(&Vec::scale)>(lua, "scale");
+ * Bind::staticFunction<Lua::resolve<int(const char*)>(&parse),
+ *                      Lua::resolve<int(const char*, int)>(&parse)>(lua, "Util", "parse");
+ * @endcode
+ */
+template <typename Sig, typename C>
+constexpr auto resolve(Sig C::* member) noexcept {
+	return member;
+}
+template <typename Sig>
+constexpr Sig* resolve(Sig* function) noexcept {
+	return function;
+}
+
+/**
  * @brief Helper class for binding C++ types to Lua via metatables
  *
  * Reads naturally as a verb-noun pair:
@@ -36,6 +63,13 @@ public:
 	 * Bind::constructor<Vector2D, float, float>(lua, "Vector");
 	 * // Lua: v = Vector(3, 4)
 	 * @endcode
+	 *
+	 * Several constructors, each as Lua::Args<...>, pick the best match for
+	 * the arguments (see method):
+	 *
+	 * @code
+	 * Bind::constructor<Vector2D, Lua::Args<>, Lua::Args<float, float>>(lua, "Vector");
+	 * @endcode
 	 */
 	template <typename T, typename... Args>
 	static void constructor(State& state, const char* name);
@@ -50,6 +84,8 @@ public:
 	 * Bind::sharedConstructor<Enemy, std::string>(lua, "Enemy");
 	 * // Lua: e = Enemy("orc"); track(e)   -- void track(std::shared_ptr<Enemy>)
 	 * @endcode
+	 *
+	 * Overloads as for constructor: `sharedConstructor<Enemy, Lua::Args<>, Lua::Args<std::string>>`.
 	 */
 	template <typename T, typename... Args>
 	static void sharedConstructor(State& state, const char* name);
@@ -113,8 +149,17 @@ public:
 	 * Bind::method<Vector2D, &Vector2D::length>(lua, "length");
 	 * // Lua: v:length()
 	 * @endcode
+	 *
+	 * Several methods under one name are overloads: a call picks the one
+	 * whose parameters fit the Lua arguments best, by C++'s rule (exact
+	 * types beat conversions in every argument, or the call is ambiguous).
+	 * See docs/class-binding.md. One method keeps the direct call.
+	 *
+	 * @code
+	 * Bind::method<Vec, &Vec::scaleBy, &Vec::scaleXY>(lua, "scale");
+	 * @endcode
 	 */
-	template <typename T, auto Method>
+	template <typename T, auto... Methods>
 	static void method(State& state, const char* name);
 
 	/**
@@ -251,8 +296,10 @@ public:
 	 * Bind::staticFunction<&Vec::fromAngle>(lua, "Vec", "fromAngle");
 	 * // Lua: v = Vec.fromAngle(3.14)
 	 * @endcode
+	 *
+	 * Several functions are overloads, as for method.
 	 */
-	template <auto Fn>
+	template <auto... Fns>
 	static void staticFunction(State& state, const char* tableName, const char* funcName);
 };
 

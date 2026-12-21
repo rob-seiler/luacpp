@@ -34,7 +34,8 @@ public:
 	Binding(Binding&&) = delete;
 	Binding& operator=(Binding&&) = delete;
 
-	/// Bind a C++ constructor for T as a callable Lua function named @p name.
+	/// Bind a C++ constructor for T as a callable Lua function named @p name;
+	/// several, each as Lua::Args<...>, are overloads.
 	template <typename T, typename... Args>
 	void constructor(const char* name) {
 		Bind::constructor<T, Args...>(m_state, name);
@@ -63,11 +64,12 @@ public:
 		Bind::enumeration<E>(m_state, name, values, check);
 	}
 
-	/// Bind a C++ member function as a Lua method on T's metatable.
+	/// Bind a C++ member function as a Lua method on T's metatable; several
+	/// are overloads (see Bind::method).
 	/// Prerequisite: Metatable<T>::registerMetatable(state) must have run.
-	template <typename T, auto Method>
+	template <typename T, auto... Methods>
 	void method(const char* name) {
-		Bind::method<T, Method>(m_state, name);
+		Bind::method<T, Methods...>(m_state, name);
 	}
 
 	/// Bind a Lua property on T's metatable: a data member (`const` members
@@ -123,10 +125,11 @@ public:
 		Bind::staticField(m_state, tableName, fieldName, std::forward<V>(value));
 	}
 
-	/// Attach a free function as a static method on an existing constructor table.
-	template <auto Fn>
+	/// Attach a free function as a static method on an existing constructor
+	/// table; several are overloads (see Bind::method).
+	template <auto... Fns>
 	void staticFunction(const char* tableName, const char* funcName) {
-		Bind::staticFunction<Fn>(m_state, tableName, funcName);
+		Bind::staticFunction<Fns...>(m_state, tableName, funcName);
 	}
 
 private:

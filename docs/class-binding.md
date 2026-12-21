@@ -161,6 +161,74 @@ print(Vec.EPSILON)          -- 1e-06
 local v = Vec.fromAngle(0)  -- Vec(1, 0)
 ```
 
+## Overloads
+
+Several C++ signatures can share one Lua name: list them all in one registration. A call picks the one whose parameters fit the Lua arguments best.
+
+<!-- snippet-prelude
+#include <string>
+struct Shape { virtual ~Shape() = default; };
+struct Circle : Shape {};
+struct Vec2 {
+    double x = 0, y = 0;
+    Vec2() = default;
+    Vec2(double ax, double ay) : x(ax), y(ay) {}
+    Vec2 scale(double f) const { return {x * f, y * f}; }
+    Vec2 scale(double fx, double fy) const { return {x * fx, y * fy}; }
+    void move(int steps) { x += steps; }
+    void move(const std::string& direction) { y += direction == "up" ? 1 : -1; }
+};
+int parse(const char* text);
+int parse(const char* text, int base);
+-->
+```c++
+Lua::Metatable<Vec2>::registerMetatable(lua);
+
+// Constructors: each signature as Lua::Args<...>
+lua.binding.constructor<Vec2, Lua::Args<>, Lua::Args<double, double>>("Vec2");
+
+// Methods: Lua::resolve picks one function of a C++ overload set
+lua.binding.method<Vec2, Lua::resolve<Vec2(double) const>(&Vec2::scale),
+                         Lua::resolve<Vec2(double, double) const>(&Vec2::scale)>("scale");
+lua.binding.method<Vec2, Lua::resolve<void(int)>(&Vec2::move),
+                         Lua::resolve<void(const std::string&)>(&Vec2::move)>("move");
+
+// Static functions
+lua.binding.staticFunction<Lua::resolve<int(const char*)>(&parse),
+                           Lua::resolve<int(const char*, int)>(&parse)>("Vec2", "parse");
+```
+
+```lua
+local v = Vec2(1, 2):scale(3)        -- scale(double)
+local w = Vec2():scale(2, 0.5)       -- scale(double, double)
+v:move(2)                            -- move(int)
+v:move("up")                         -- move(const std::string&)
+```
+
+Functions with different names need no `Lua::resolve`: `method<Vec2, &Vec2::scaleBy, &Vec2::scaleXY>("scale")`. A single function keeps its direct call, without any resolution cost.
+
+**How the best match is found.** Every candidate is checked against the arguments with the rules its parameters are read with (the strict conversions above). Each argument then fits a parameter
+
+| rank | the argument is |
+|---|---|
+| exact | an integer for an integral (or enum) parameter, a float for `float` / `double`, a string, a boolean, a function, an object of exactly the parameter's class |
+| conversion | an integer-valued float for an integral parameter (`2.0` for `int`), an integer for `float` / `double`, an object of a class derived from the parameter's (`Bind::base`) |
+| loose | nil for a `std::optional` or `Lua::Options` parameter; any value for a `Lua::LuaRef` parameter |
+| missing | not given, for a trailing `std::optional` parameter |
+
+A candidate wins if it fits every argument at least as well as each other candidate, and one argument better (C++'s rule). With `f(int)` and `f(double)`, `f(1)` calls `f(int)` and `f(1.5)` calls `f(double)`; with `g(const Shape&)` and `g(const Circle&)`, a `Circle` calls the second. A candidate that needs no argument where none is given beats one with a missing optional parameter: `h(1)` calls `h(int)` rather than `h(int, std::optional<int>)`. A candidate with fewer parameters than arguments is not viable (a single registration still ignores extra arguments).
+
+**Errors.** No viable candidate, or no single best one, raises a Lua error at the call:
+
+```text
+motion:3: bad call to 'move' (boolean): no matching overload; candidates: move(integer), move(string)
+motion:4: bad call to 'cross' (integer, integer): ambiguous between cross(integer, number), cross(number, integer)
+```
+
+Integers and floats are told apart in these lists; objects appear by their metatable name, optional parameters with a `?`. An ambiguity is a design question, not a runtime accident: fix it by changing a signature, or by calling with an argument that decides (`cross(1, 2.0)`). Two candidates with the same parameter types do not compile.
+
+Checking the candidates creates no values (no string copies, no references) and runs no metamethods; the chosen overload then reads its arguments as usual.
+
 ## Enums
 
 Enums travel as Lua integers — as parameters, results, properties, `std::optional`

@@ -16,6 +16,7 @@
 #include "Function.hpp"
 #include "detail/ArgumentExtractor.hpp"
 #include "detail/CallGuard.hpp"
+#include "detail/Overload.hpp"
 #include "detail/PushResult.hpp"
 #include "Synchronize.hpp"
 #include "Validity.hpp"
@@ -438,22 +439,92 @@ int freeFunctionWrapper(lua_State* lvm) {
 	return invokeFreeFunction<Fn>(lvm, std::make_index_sequence<N>{});
 }
 
+template <typename T, typename... A>
+int constructWrapper(lua_State* lvm) {
+	return callCatching(lvm, [lvm]() -> int {
+		State L(lvm);
+		// Metatable first: an object that exists has its __gc (#73).
+		pushMetatableForNew(lvm, typeKey<T>(), Metatable<T>::metatableName());
+		createInUserdata<T, A...>(L, 2);
+		attachPushedMetatable(lvm);
+		return 1;
+	});
+}
+
+template <typename T, typename... A>
+int sharedConstructWrapper(lua_State* lvm) {
+	// Stack: [constructorTable, args...]
+	return callCatching(lvm, [lvm]() -> int {
+		std::shared_ptr<T> object = makeSharedFromStack<T, A...>(lvm, 2, std::index_sequence_for<A...>{});
+		Stack<std::shared_ptr<T>>::push(lvm, object);
+		return 1;
+	});
+}
+
+// Overload candidates (detail/Overload.hpp): parameter list and wrapper.
+template <auto Method>
+struct MethodCandidate {
+	using Params = typename MethodTraits<decltype(Method)>::ArgsTuple;
+	static int call(lua_State* lvm) { return methodWrapper<Method>(lvm); }
+};
+
+template <auto Fn>
+struct FunctionCandidate {
+	using Params = typename FreeFunctionTraits<decltype(Fn)>::ArgsTuple;
+	static int call(lua_State* lvm) { return freeFunctionWrapper<Fn>(lvm); }
+};
+
+template <typename T, bool Shared, typename Signature> struct ConstructorCandidate;
+template <typename T, bool Shared, typename... A>
+struct ConstructorCandidate<T, Shared, ::Lua::Args<A...>> {
+	using Params = std::tuple<A...>;
+	static int call(lua_State* lvm) {
+		if constexpr (Shared) {
+			return sharedConstructWrapper<T, A...>(lvm);
+		} else {
+			return constructWrapper<T, A...>(lvm);
+		}
+	}
+};
+
+template <typename T> struct is_args : std::false_type {};
+template <typename... A> struct is_args<::Lua::Args<A...>> : std::true_type {};
+
+// The C function of a constructor: the parameter types of one, or one or
+// more Lua::Args<...>.
+template <typename T, bool Shared, typename... Sigs>
+Basics::NativeFunction constructorFunction() {
+	if constexpr (sizeof...(Sigs) > 0 && (is_args<Sigs>::value && ...)) {
+		if constexpr (sizeof...(Sigs) == 1) {
+			return &ConstructorCandidate<T, Shared, Sigs...>::call;
+		} else {
+			static_assert(distinctSignatures<typename ConstructorCandidate<T, Shared, Sigs>::Params...>(),
+			              "luacpp: two constructors with the same parameter types");
+			return &overloadWrapper<2, ConstructorCandidate<T, Shared, Sigs>...>;
+		}
+	} else {
+		static_assert(!(is_args<Sigs>::value || ...),
+		              "luacpp: give either the parameter types of one constructor or "
+		              "several Lua::Args<...>, not both");
+		if constexpr (Shared) {
+			return &sharedConstructWrapper<T, Sigs...>;
+		} else {
+			return &constructWrapper<T, Sigs...>;
+		}
+	}
+}
+
+template <typename... Candidates>
+constexpr bool distinctCandidates() {
+	return distinctSignatures<typename Candidates::Params...>();
+}
+
 } // namespace detail
 
 template <typename T, typename... Args>
 void Bind::constructor(State& state, const char* name) {
 	state.createTable(name, [](Table&) { /* empty constructor table */ });
-	int (*callFunc)(lua_State*) = [](lua_State* lvm) -> int {
-		return detail::callCatching(lvm, [lvm]() -> int {
-			State L(lvm);
-			// Metatable first: an object that exists has its __gc (#73).
-			detail::pushMetatableForNew(lvm, detail::typeKey<T>(), Metatable<T>::metatableName());
-			detail::createInUserdata<T, Args...>(L, 2);
-			detail::attachPushedMetatable(lvm);
-			return 1;
-		});
-	};
-	detail::setCallMetatableOnGlobal(state.getState(), name, callFunc);
+	detail::setCallMetatableOnGlobal(state.getState(), name, detail::constructorFunction<T, false, Args...>());
 }
 
 template <typename T>
@@ -485,28 +556,23 @@ template <typename T, typename... Args>
 void Bind::sharedConstructor(State& state, const char* name) {
 	static_assert(detail::is_bound_class_v<T>, "luacpp: sharedConstructor needs a bound class");
 	state.createTable(name, [](Table&) { /* empty constructor table */ });
-	int (*callFunc)(lua_State*) = [](lua_State* lvm) -> int {
-		// Stack: [constructorTable, args...]
-		return detail::callCatching(lvm, [lvm]() -> int {
-			std::shared_ptr<T> object = detail::makeSharedFromStack<T, Args...>(
-				lvm, 2, std::index_sequence_for<Args...>{});
-			Stack<std::shared_ptr<T>>::push(lvm, object);
-			return 1;
-		});
-	};
-	detail::setCallMetatableOnGlobal(state.getState(), name, callFunc);
+	detail::setCallMetatableOnGlobal(state.getState(), name, detail::constructorFunction<T, true, Args...>());
 }
 
-template <typename T, auto Method>
+template <typename T, auto... Methods>
 void Bind::method(State& state, const char* name) {
-	using Traits = detail::MethodTraits<decltype(Method)>;
-	static_assert(std::is_same_v<typename Traits::ClassType, T>,
+	static_assert(sizeof...(Methods) > 0, "luacpp: Bind::method needs a member function");
+	static_assert((std::is_same_v<typename detail::MethodTraits<decltype(Methods)>::ClassType, T> && ...),
 	              "Method must be a member function of T");
-	detail::addMethodToMetatable(
-		state.getState(),
-		Metatable<T>::metatableName(),
-		name,
-		&detail::methodWrapper<Method>);
+	Basics::NativeFunction function = nullptr;
+	if constexpr (sizeof...(Methods) == 1) {
+		function = &detail::methodWrapper<Methods...>; // the direct call, as before
+	} else {
+		static_assert(detail::distinctCandidates<detail::MethodCandidate<Methods>...>(),
+		              "luacpp: two overloads with the same parameter types");
+		function = &detail::overloadWrapper<2, detail::MethodCandidate<Methods>...>;
+	}
+	detail::addMethodToMetatable(state.getState(), Metatable<T>::metatableName(), name, function);
 }
 
 template <typename T, auto Getter, auto Setter>
@@ -592,9 +658,18 @@ void Bind::staticField(State& state, const char* tableName, const char* fieldNam
 	detail::assignTopToTableField(state.getState(), tableName, fieldName);
 }
 
-template <auto Fn>
+template <auto... Fns>
 void Bind::staticFunction(State& state, const char* tableName, const char* funcName) {
-	Basics::pushCFunction(state.getState(), &detail::freeFunctionWrapper<Fn>);
+	static_assert(sizeof...(Fns) > 0, "luacpp: Bind::staticFunction needs a function");
+	Basics::NativeFunction function = nullptr;
+	if constexpr (sizeof...(Fns) == 1) {
+		function = &detail::freeFunctionWrapper<Fns...>;
+	} else {
+		static_assert(detail::distinctCandidates<detail::FunctionCandidate<Fns>...>(),
+		              "luacpp: two overloads with the same parameter types");
+		function = &detail::overloadWrapper<1, detail::FunctionCandidate<Fns>...>;
+	}
+	Basics::pushCFunction(state.getState(), function);
 	detail::assignTopToTableField(state.getState(), tableName, funcName);
 }
 
