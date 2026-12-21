@@ -15,6 +15,8 @@ struct lua_State;
 
 namespace Lua {
 
+class AnyArrayView;
+
 namespace detail {
 
 // State shared by all C++ copies of an ArrayView. Lua holds it weakly: when
@@ -131,8 +133,108 @@ public:
 
 private:
 	template <typename> friend class ArrayView;
+	friend class AnyArrayView;
 	friend struct Stack<ArrayView<T>>;
 	std::shared_ptr<const detail::ArrayViewSource> m_source;
+};
+
+/// Element type of an AnyArrayView, known only at runtime.
+enum class ElementType {
+	Bool,
+	Int8,
+	UInt8,
+	Int16,
+	UInt16,
+	Int32,
+	UInt32,
+	Int64,
+	UInt64,
+	Float,
+	Double
+};
+
+namespace detail {
+
+// The tag of an arithmetic T (char and long by size and signedness).
+template <typename T>
+constexpr ElementType elementTypeOf() noexcept {
+	static_assert(std::is_arithmetic_v<T> && !std::is_same_v<T, long double>,
+	              "luacpp: AnyArrayView has no element type for long double");
+	if constexpr (std::is_same_v<T, bool>) {
+		return ElementType::Bool;
+	} else if constexpr (std::is_same_v<T, float>) {
+		return ElementType::Float;
+	} else if constexpr (std::is_same_v<T, double>) {
+		return ElementType::Double;
+	} else {
+		static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
+		constexpr bool s = std::is_signed_v<T>;
+		switch (sizeof(T)) {
+		case 1: return s ? ElementType::Int8 : ElementType::UInt8;
+		case 2: return s ? ElementType::Int16 : ElementType::UInt16;
+		case 4: return s ? ElementType::Int32 : ElementType::UInt32;
+		default: return s ? ElementType::Int64 : ElementType::UInt64;
+		}
+	}
+}
+
+// The source of a read-only view over (data, size) of @p type; defined in
+// src/ArrayView.cpp. Throws std::invalid_argument for a value outside ElementType.
+std::shared_ptr<const ArrayViewSource> makeArrayViewSource(const void* data, std::size_t size,
+                                                           ElementType type);
+
+} // namespace detail
+
+/**
+ * @brief Read-only ArrayView whose element type is known only at runtime.
+ *
+ * Lua sees the same as for `ArrayView<const T>`: `v[i]`, `#v`, `ipairs(v)`,
+ * every write raises an error, and every access raises an error once the
+ * last C++ copy is gone. The tag says how the buffer is read:
+ *
+ * @code
+ * Lua::AnyArrayView channel(buffer.data(), buffer.size(), Lua::ElementType::Int16);
+ * lua.executeFunction("analyze", channel);
+ * @endcode
+ *
+ * Any ArrayView converts to one (sharing its lifetime). The buffer must
+ * outlive every C++ copy of the view.
+ */
+class AnyArrayView {
+public:
+	AnyArrayView(const void* data, std::size_t size, ElementType type)
+		: m_source(detail::makeArrayViewSource(data, size, type)), m_type(type) {}
+
+	template <typename T>
+	AnyArrayView(const ArrayView<T>& view)
+		: m_source(view.m_source), m_type(detail::elementTypeOf<std::remove_cv_t<T>>()) {}
+
+	const void* data() const noexcept { return m_source->data; }
+	std::size_t size() const noexcept { return m_source->size; }
+	ElementType type() const noexcept { return m_type; }
+
+private:
+	friend struct Stack<AnyArrayView>;
+	std::shared_ptr<const detail::ArrayViewSource> m_source;
+	ElementType m_type;
+};
+
+/// Pushes the view read-only (see AnyArrayView). Reading it back is not supported.
+template <>
+struct Stack<AnyArrayView> {
+	static void push(lua_State* state, const AnyArrayView& view) {
+		detail::pushArrayView(state, view.m_source, false);
+	}
+	template <typename U = AnyArrayView>
+	static U get(lua_State*, int) {
+		static_assert(detail::dependent_false_v<U>,
+		              "luacpp: an AnyArrayView cannot be read back from Lua");
+	}
+	template <typename U = AnyArrayView>
+	static std::optional<U> tryGet(lua_State*, int) {
+		static_assert(detail::dependent_false_v<U>,
+		              "luacpp: an AnyArrayView cannot be read back from Lua");
+	}
 };
 
 /// Pushes the view (see ArrayView). Reading a view back from Lua is not supported.
