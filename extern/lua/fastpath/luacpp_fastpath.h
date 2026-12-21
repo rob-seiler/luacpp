@@ -31,10 +31,10 @@ LUA_API void* luacpp_classdata(lua_State* L, int idx, const void* mapKey, void**
 /// one free stack slot. Raises a memory error like lua_pushstring.
 LUA_API int luacpp_rawgetglobal(lua_State* L, const char* name);
 
-/// Raises a memory error (status LUA_ERRMEM, Lua's own "not enough memory"
-/// message), which lua_error cannot: it always raises LUA_ERRRUN. Does not
-/// return.
-LUA_API void luacpp_throwmemerror(lua_State* L);
+/// Raises the value on top as lua_error does, or with @p memoryError a
+/// memory error (status LUA_ERRMEM, Lua's own "not enough memory" message),
+/// which lua_error cannot raise. Does not return.
+LUA_API int luacpp_raise(lua_State* L, int memoryError);
 
 #ifdef __cplusplus
 }

@@ -129,8 +129,11 @@ LUA_API int luacpp_rawgetglobal(lua_State* L, const char* name) {
 	return ttype(s2v(L->top.p - 1));
 }
 
-LUA_API void luacpp_throwmemerror(lua_State* L) {
-	// As luaM_error: the protected call catching it sets the preallocated
-	// "not enough memory" message, and its status is LUA_ERRMEM.
-	luaD_throw(L, LUA_ERRMEM);
+LUA_API int luacpp_raise(lua_State* L, int memoryError) {
+	if (memoryError) {
+		// As luaM_error: the protected call catching it sets the preallocated
+		// "not enough memory" message, and its status is LUA_ERRMEM.
+		luaD_throw(L, LUA_ERRMEM);
+	}
+	return lua_error(L);
 }

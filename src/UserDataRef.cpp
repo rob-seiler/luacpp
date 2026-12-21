@@ -497,9 +497,8 @@ void raiseScriptError(lua_State* L, const char* what) {
 }
 
 void raiseLuaError(lua_State* L, const std::string& message, LuaError::Status status) {
-	if (status == LuaError::Status::MemoryError) luacpp_throwmemerror(L);
-	lua_pushlstring(L, message.data(), message.size());
-	lua_error(L);
+	lua_pushlstring(L, message.data(), message.size()); // dropped for a memory error
+	luacpp_raise(L, status == LuaError::Status::MemoryError ? 1 : 0);
 	std::abort();
 }
 
