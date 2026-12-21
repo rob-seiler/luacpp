@@ -13,6 +13,7 @@
 #include "Metatable.hpp"
 #include "Table.hpp"
 #include "Basics.hpp"
+#include "Function.hpp"
 #include "detail/ArgumentExtractor.hpp"
 #include "detail/CallGuard.hpp"
 #include "detail/PushResult.hpp"

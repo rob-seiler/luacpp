@@ -132,7 +132,7 @@ A fresh `Lua::State` opens no standard libraries — scripts get no library acce
 
 ## Documentation
 
-- [Embedding C++ functions in Lua](docs/embedding-functions.md) — `registerNativeFunction`, upvalues, `registerMethod` for `std::function` callbacks and lambdas with capture, `Options` for option table arguments.
+- [Embedding C++ functions in Lua](docs/embedding-functions.md) — `registerNativeFunction`, upvalues, `registerMethod` for `std::function` callbacks and lambdas with capture, `Options` for option table arguments, Lua functions as `std::function` parameters (callbacks).
 - [Reading and writing values](docs/values-and-tables.md) — `variables.read` / `variables.write`, homogeneous and generic table reads, nested tables via `variables.withTableDo`, zero-copy `ArrayView` (and `AnyArrayView` for element types known at runtime) for large buffers.
 - [Binding C++ classes to Lua](docs/class-binding.md) — `Metatable<T>` auto-detection of operators, `binding.constructor` / `binding.method` / `binding.property`, static fields, enums, inheritance via `binding.base`, ownership semantics, cross-compiler-stable metatable names.
 - [Error handling and tracebacks](docs/error-handling.md) — `LuaError`, logger/handler slots, `LuaMessage` parsing, opt-in stack tracebacks via `setTracebackEnabled` with per-frame access.

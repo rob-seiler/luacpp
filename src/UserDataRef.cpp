@@ -1,4 +1,5 @@
 #include <detail/UserDataRef.hpp>
+#include <detail/CallGuard.hpp>
 #include "InheritanceFields.hpp"
 
 #include <lua/lua.hpp>
@@ -493,6 +494,12 @@ void raiseCppException(lua_State* L, const char* what) {
 
 void raiseScriptError(lua_State* L, const char* what) {
 	raiseWithPosition(L, "", what != nullptr ? what : "");
+}
+
+void raiseLuaError(lua_State* L, const std::string& message, LuaError::Status status) {
+	lua_pushlstring(L, message.data(), message.size()); // dropped for a memory error
+	luacpp_raise(L, status == LuaError::Status::MemoryError ? 1 : 0);
+	std::abort();
 }
 
 void raiseNotOwning(lua_State* L) {

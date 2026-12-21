@@ -128,6 +128,12 @@ void LuaRef::push(lua_State* state) const {
 	lua_rawgeti(state, LUA_REGISTRYINDEX, m_ref); // nil for LUA_REFNIL
 }
 
+lua_State* LuaRef::mainThread() const {
+	if (m_main == nullptr) throw std::logic_error("luacpp: LuaRef is empty");
+	if (m_alive.expired()) throwVmGone();
+	return m_main;
+}
+
 lua_State* LuaRef::pushValue() const {
 	if (m_alive.expired()) throwVmGone();
 	reserve(m_main, 3); // value, and for field access a key and the result

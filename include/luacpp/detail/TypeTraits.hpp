@@ -73,6 +73,11 @@ inline constexpr bool is_smart_ptr_v =
 	is_shared_ptr_v<T> || is_unique_ptr_v<T> || is_weak_ptr_v<T> ||
 	is_reference_wrapper_v<T>;
 
+template <typename T> struct is_std_function : std::false_type {};
+template <typename F> struct is_std_function<std::function<F>> : std::true_type {};
+template <typename T>
+inline constexpr bool is_std_function_v = is_std_function<remove_cvref_t<T>>::value;
+
 template <typename T> struct is_array_view : std::false_type {};
 template <typename T> struct is_array_view<ArrayView<T>> : std::true_type {};
 template <> struct is_array_view<AnyArrayView> : std::true_type {};
@@ -89,6 +94,7 @@ inline constexpr bool is_bound_class_v =
 	!is_tuple_like_v<T> &&
 	!is_smart_ptr_v<T> &&
 	!is_array_view_v<T> &&
+	!is_std_function_v<T> &&
 	!std::is_same_v<remove_cvref_t<T>, Options> &&
 	!std::is_same_v<remove_cvref_t<T>, Generic>;
 
