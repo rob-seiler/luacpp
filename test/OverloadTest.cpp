@@ -23,6 +23,13 @@ std::string lastMessage(MemoryLogger& log) {
 	return log.entries().empty() ? std::string{} : log.entries().back().message.raw();
 }
 
+} // namespace
+
+// The test types live in a named namespace: GCC 8 gives a template
+// instantiated with a member pointer of an anonymous-namespace class weak
+// external linkage, so same-named types of other test files would collide.
+namespace overload_test {
+
 struct Shape {
 	virtual ~Shape() = default;
 	std::string kind() const { return "shape"; }
@@ -69,6 +76,17 @@ struct Vec {
 
 int parse(const char* s) { return std::stoi(s); }
 int parse(const char* s, int base) { return std::stoi(s, nullptr, base); }
+
+struct One {
+	int n = 0;
+	void set(int v) { n = v; }
+};
+
+} // namespace overload_test
+
+namespace {
+
+using namespace overload_test;
 
 struct OverloadTest : ::testing::Test {
 	State lua{State::LibBase | State::LibString | State::LibTable | State::LibCoroutine | State::LibMath};

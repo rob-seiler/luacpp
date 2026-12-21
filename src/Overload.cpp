@@ -1,6 +1,7 @@
 #include <detail/Overload.hpp>
 #include <lua/lua.hpp>
 
+#include <cstddef>
 #include <cstdlib>
 #include <string>
 
@@ -8,6 +9,10 @@ namespace Lua {
 namespace detail {
 
 namespace {
+
+const Match* row(const Match* ranks, int candidate, int width) noexcept {
+	return ranks + static_cast<std::ptrdiff_t>(candidate) * width;
+}
 
 // a is at least as good as b for every argument and better for one.
 bool dominates(const Match* a, const Match* b, int width) noexcept {
@@ -54,7 +59,7 @@ int pickOverload(const Match* ranks, const bool* viable, int count, int width, b
 		++anyViable;
 		bool beatsAll = true;
 		for (int d = 0; d < count && beatsAll; ++d) {
-			if (d != c && viable[d] && !dominates(ranks + c * width, ranks + d * width, width)) beatsAll = false;
+			if (d != c && viable[d] && !dominates(row(ranks, c, width), row(ranks, d, width), width)) beatsAll = false;
 		}
 		if (beatsAll) return c;
 	}
@@ -63,7 +68,7 @@ int pickOverload(const Match* ranks, const bool* viable, int count, int width, b
 	for (int c = 0; c < count; ++c) {
 		tied[c] = viable[c];
 		for (int d = 0; d < count && tied[c]; ++d) {
-			if (d != c && viable[d] && dominates(ranks + d * width, ranks + c * width, width)) tied[c] = false;
+			if (d != c && viable[d] && dominates(row(ranks, d, width), row(ranks, c, width), width)) tied[c] = false;
 		}
 	}
 	return -2;
