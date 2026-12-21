@@ -105,6 +105,34 @@ lua.registerMethod("moveTo", [](Lua::State& s) -> int {
 
 Any other `std::exception` is raised as `C++ exception: <what>` (it usually reports a host problem, not a script mistake), and an exception of another type as `C++ exception: unknown`.
 
+## Option tables: `Lua::Options`
+
+Named, optional arguments are often passed as a table: `moveTo(x, y, { velocity = 10, mode = "joint" })`. `Lua::Options` reads such an argument with defaults and the same error style as plain arguments:
+
+<!-- snippet-prelude
+#include <optional>
+#include <string>
+void moveTo(double x, double y, double velocity, const std::string& mode, std::optional<int> id);
+-->
+```c++
+#include <luacpp/Options.hpp>
+
+lua.registerMethod("moveTo", [](Lua::State& s) -> int {
+    Lua::Options opts(s.getState(), 3);
+    moveTo(s.getArgument<double>(1), s.getArgument<double>(2),
+           opts.get("velocity", 1.0),                 // default if missing
+           opts.get<std::string>("mode"),             // required
+           opts.get<std::optional<int>>("id"));       // may be missing
+    return 0;
+});
+```
+
+- The argument is a table, or nil / missing for no options: every option then takes its default. Anything else raises `bad argument #3 to 'moveTo' (table expected, got number)`.
+- A wrong or missing required option raises `motion:4: bad option 'velocity' to 'moveTo' (number expected, got string)`, with the script's position; a script can catch it with `pcall`.
+- Values convert as arguments do: `2.5` is no `int`, a string no number. A default is used only for a missing option, never for one of the wrong type. Fields are read raw (no metamethods).
+- `Lua::Options` is also a parameter type for bound functions and methods: `void configure(int axis, Lua::Options opts)` takes the argument at its position.
+- `Options` refers to the argument's stack slot: use it only during the call, like a `std::string_view` parameter. Strings read as `const char*` or `std::string_view` stay valid as long.
+
 ## When to use which
 
 | Method | Use when |

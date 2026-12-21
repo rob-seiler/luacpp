@@ -51,6 +51,7 @@ FRAGMENT_INCLUDES = """#include <luacpp/State.hpp>
 #include <luacpp/Bind.hpp>
 #include <luacpp/Metatable.hpp>
 #include <luacpp/ArrayView.hpp>
+#include <luacpp/Options.hpp>
 #include <luacpp/Synchronize.hpp>
 #include <luacpp/Registry.hpp>
 #include <luacpp/PoolAllocator.hpp>

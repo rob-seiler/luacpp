@@ -12,6 +12,7 @@
 module;
 
 #include <luacpp/ArrayView.hpp>
+#include <luacpp/Options.hpp>
 #include <luacpp/Basics.hpp>
 #include <luacpp/Bind.hpp>
 #include <luacpp/Debug.hpp>
@@ -71,6 +72,7 @@ using ::Lua::Validity;
 using ::Lua::ArrayView;
 using ::Lua::AnyArrayView;
 using ::Lua::ElementType;
+using ::Lua::Options;
 
 // Used by a Metatable<T> specialization (docs/class-binding.md).
 namespace detail {

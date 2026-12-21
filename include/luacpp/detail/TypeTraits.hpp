@@ -27,6 +27,7 @@ namespace Lua {
 class Generic;
 template <typename T> class ArrayView;
 class AnyArrayView;
+class Options;
 
 namespace detail {
 
@@ -86,6 +87,7 @@ inline constexpr bool is_bound_class_v =
 	!is_tuple_like_v<T> &&
 	!is_smart_ptr_v<T> &&
 	!is_array_view_v<T> &&
+	!std::is_same_v<remove_cvref_t<T>, Options> &&
 	!std::is_same_v<remove_cvref_t<T>, Generic>;
 
 /// Number of Lua values a C++ result occupies on the stack.
