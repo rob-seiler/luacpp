@@ -210,6 +210,27 @@ A callback runs to completion: it cannot `coroutine.yield()` (that is an error, 
 
 Calls follow the same thread rule as the State itself: invoke the `std::function` on the thread that uses the State.
 
+## Several signatures under one name
+
+The callbacks above read their arguments by hand, so one function can already accept different argument types. For typed C++ functions, `binding.staticFunction`, `binding.method` and `binding.constructor` take several signatures under one Lua name; each call picks the best match by C++'s overload rules, or raises an error listing the candidates:
+
+<!-- snippet-prelude
+int parse(const char* text);
+int parse(const char* text, int base);
+-->
+```c++
+lua.createTable("Util", [](Lua::Table&) {});
+lua.binding.staticFunction<Lua::resolve<int(const char*)>(&parse),
+                           Lua::resolve<int(const char*, int)>(&parse)>("Util", "parse");
+```
+
+```lua
+Util.parse("42")        -- parse(const char*)
+Util.parse("ff", 16)    -- parse(const char*, int)
+```
+
+See [Overloads](class-binding.md#overloads) for the ranking and the error messages.
+
 ## When to use which
 
 | Method | Use when |
@@ -218,3 +239,4 @@ Calls follow the same thread rule as the State itself: invoke the `std::function
 | `registerNativeFunctionWithUpvalues` | Function needs a fixed C++ object (passed by pointer) |
 | `registerMethod` | Function needs a lambda capture, member binding, or any `std::function` |
 | `std::function` parameter | A script passes a function for C++ to call now or later (callbacks, handlers) |
+| Overloads (`staticFunction<&f, &g>`) | One Lua name for several typed C++ signatures |
