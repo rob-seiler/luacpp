@@ -312,9 +312,10 @@ void State::openLibrary(Library library) {
 
 void State::preloadLibrary(Library library) {
 	// A preloaded base library would be opened by require("_G") without the
-	// policy (dofile, loadfile, binary load back), so a restrictive policy
-	// leaves it out.
-	if (m_context->restrictedBaseLibrary || !m_context->binaryChunks) library &= ~LibBase;
+	// policy (dofile, loadfile, binary load, setmetatable with __gc back), so
+	// a restrictive policy leaves it out.
+	if (m_context->restrictedBaseLibrary || !m_context->binaryChunks || m_context->refuseFinalizers)
+		library &= ~LibBase;
 	// Likewise a library with excluded functions: require would open it whole.
 	library &= ~detail::librariesWithExclusions(m_context);
 	detail::openSelectedLibs(m_state, 0, static_cast<int>(library));

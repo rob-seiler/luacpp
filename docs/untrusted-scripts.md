@@ -149,7 +149,7 @@ Lua::State lua(Lua::State::LibBase | Lua::State::LibString, policy);
 
 The policy is fixed for the life of the state and also applies to
 libraries opened later with `openLibrary`. `preloadLibrary` leaves the base
-library out under either restriction, since `require("_G")` would open it
+library out under any of these restrictions, since `require("_G")` would open it
 without the policy.
 
 - **`binaryChunks = false`**: precompiled chunks are rejected with a

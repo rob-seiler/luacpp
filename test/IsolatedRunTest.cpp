@@ -271,6 +271,18 @@ TEST(IsolatedRunTest, RefusedFinalizerPolicyCoversTheWholeState) {
 	)"), Status::Ok);
 }
 
+TEST(IsolatedRunTest, RefusedFinalizerPolicyKeepsTheBaseLibraryOutOfPreload) {
+	State::Policy policy;
+	policy.refuseFinalizers = true;
+	State lua(State::LibBase | State::LibPackage | State::LibString, policy);
+	lua.preloadLibrary(State::LibBase); // require("_G") would bring the original back
+	EXPECT_EQ(lua.loadAndExecuteScript(R"(
+		package.loaded._G = nil         -- so require reopens the base library
+		pcall(require, "_G")
+		assert(not pcall(setmetatable, {}, { __gc = function() end }))
+	)"), Status::Ok);
+}
+
 TEST(IsolatedRunTest, NotAChunkThrows) {
 	State lua(State::LibBase);
 	const std::optional<LuaRef> print = lua.variables.read<LuaRef>("print");
