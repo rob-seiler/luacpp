@@ -36,6 +36,16 @@ struct Frame {
 	Anchor& getOrigin() { return origin; }
 };
 
+// A const char* member: readable through readOnlyProperty, written only
+// through a setter that copies (a writable one does not compile, see
+// test/compile_fail).
+struct PropLabel {
+	const char* text = "fixed";
+	std::string stored;
+	const std::string& getStored() const { return stored; }
+	void setStored(const char* s) { stored = s; }
+};
+
 struct Base { int level = 1; };
 struct Derived : Base {
 	int fixedLevel() const { return 99; }
@@ -114,6 +124,32 @@ TEST_F(PropertyTest, UnknownPropertyMessageIsUnchanged) {
 	bindAccount(lua);
 	run(lua, "a = Account()");
 	EXPECT_NE(runError(lua, "a.nope = 1").find("attempt to set unknown property 'nope'"),
+	          std::string::npos);
+}
+
+TEST_F(PropertyTest, CharPointerMemberReadOnlyOrThroughCopyingSetter) {
+	State lua(State::LibBase);
+	Metatable<PropLabel>::registerMetatable(lua);
+	lua.binding.constructor<PropLabel>("PropLabel");
+	lua.binding.readOnlyProperty<PropLabel, &PropLabel::text>("text");
+	lua.binding.property<PropLabel, &PropLabel::getStored, &PropLabel::setStored>("stored");
+	run(lua, R"(
+		l = PropLabel()
+		t = l.text
+		l.stored = "tmp" .. tostring(42)
+		collectgarbage()
+		s = l.stored
+	)");
+	EXPECT_EQ(readVar<std::string>(lua, "t"), "fixed");
+	EXPECT_EQ(readVar<std::string>(lua, "s"), "tmp42");
+	EXPECT_NE(runError(lua, "l.text = 'x'").find("property 'text' is read-only"), std::string::npos);
+}
+
+TEST_F(PropertyTest, UnknownNonStringKeyIsNamedByType) {
+	State lua(State::LibBase);
+	bindAccount(lua);
+	run(lua, "a = Account()");
+	EXPECT_NE(runError(lua, "a[{}] = 1").find("attempt to set unknown property 'table'"),
 	          std::string::npos);
 }
 

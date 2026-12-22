@@ -250,6 +250,8 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# with a main() of its own: linked in, it replaces gtest_main and the
 	# test binary runs no test at all.
 	list(FILTER TEST_SRC_FILES EXCLUDE REGEX "/test/cmake_consumer/")
+	# test/compile_fail holds sources that must not compile (see below).
+	list(FILTER TEST_SRC_FILES EXCLUDE REGEX "/test/compile_fail/")
 	target_sources(${PROJECT_NAME}_test PRIVATE ${TEST_SRC_FILES})
 	luacpp_strict_warnings(${PROJECT_NAME}_test)
 
@@ -323,6 +325,33 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	endif()
 
 	add_test(NAME ${PROJECT_NAME}_test COMMAND ${PROJECT_NAME}_test)
+
+	# Compile-fail checks: each variant is a target outside the default build;
+	# its test builds it and passes when the build fails with the expected
+	# static_assert. The std::string control must build.
+	set(LUACPP_COMPILE_FAIL_VARIANTS
+		"const_char_ptr|const char*|keep a pointer into a Lua string"
+		"char_ptr|char*|keep a pointer into a Lua string"
+		"string_view|std::string_view|keep a pointer into a Lua string"
+		"string_control|std::string|")
+	foreach(variant ${LUACPP_COMPILE_FAIL_VARIANTS})
+		string(REPLACE "|" ";" parts "${variant}")
+		list(GET parts 0 cf_name)
+		list(GET parts 1 cf_type)
+		list(GET parts 2 cf_expect)
+		set(cf_target ${PROJECT_NAME}_compile_fail_${cf_name})
+		add_library(${cf_target} OBJECT EXCLUDE_FROM_ALL
+			${PROJECT_SOURCE_DIR}/test/compile_fail/WritableStringMember.cpp)
+		target_link_libraries(${cf_target} PRIVATE ${PROJECT_NAME})
+		target_compile_definitions(${cf_target} PRIVATE "LUACPP_MEMBER_TYPE=${cf_type}")
+		add_test(NAME ${cf_target}
+			COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${cf_target} --config $<CONFIG>)
+		# One build at a time in the shared build tree.
+		set_tests_properties(${cf_target} PROPERTIES RESOURCE_LOCK luacpp_build_tree)
+		if(cf_expect)
+			set_tests_properties(${cf_target} PROPERTIES PASS_REGULAR_EXPRESSION "${cf_expect}")
+		endif()
+	endforeach()
 
 	# C-linkage smoke check: a pure-C TU that includes lua.h and links
 	# against the lua target. Builds only if Lua's public API exports

@@ -101,6 +101,7 @@ float totalArea(const Shape& a, std::optional<Shape*> b) {
 	return a.area() + (b ? (*b)->area() : 0.0f);
 }
 float areaOf(Shape* s) { return s->area(); }
+float areaOfConst(const Shape* s) { return s->area(); }
 int   readTag(const Tagged& t) { return t.tag; }
 float circleDiameter(const Circle& c) { return c.diameter(); }
 
@@ -133,6 +134,7 @@ protected:
 		lua.binding.method<Circle, &Circle::diameter>("diameter");
 		lua.binding.staticFunction<&totalArea>("Circle", "totalArea");
 		lua.binding.staticFunction<&areaOf>("Circle", "areaOf");
+		lua.binding.staticFunction<&areaOfConst>("Circle", "areaOfConst");
 		lua.binding.staticFunction<&circleDiameter>("Circle", "diameterOf");
 
 		lua.binding.constructor<Ring, float, float>("Ring");
@@ -172,6 +174,17 @@ TEST_F(InheritanceTest, InheritedMethodsAndPropertiesDispatchVirtually) {
 	EXPECT_EQ(readVar<std::string>(lua, "d"), "disc:12");
 	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "r")), 2.0f);
 	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "again")), 12.0f);
+}
+
+TEST_F(InheritanceTest, DerivedAcceptedAsPointerToConstBase) {
+	State lua(State::LibBase);
+	bindAll(lua);
+	run(lua, R"(
+		viaCircle = Circle.areaOfConst(Circle(1))
+		viaRing = Circle.areaOfConst(Ring(2, 1))
+	)");
+	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "viaCircle")), 3.0f);
+	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "viaRing")), 9.0f);
 }
 
 TEST_F(InheritanceTest, TransitiveChain) {

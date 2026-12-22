@@ -269,6 +269,13 @@ void bindProperty(State& state, const char* name) {
 		// ownership away from Lua): bound read-only, the read is a reference.
 		if constexpr (!ForceReadOnly && !std::is_const_v<FieldType> &&
 		              !is_unique_ptr_v<FieldType>) {
+			// Assigned from Lua, these would point into a Lua string that the
+			// collector frees: the member would dangle.
+			static_assert(!std::is_same_v<FieldType, const char*> && !std::is_same_v<FieldType, char*> &&
+			                  !std::is_same_v<FieldType, std::string_view>,
+			              "luacpp: a writable const char* / std::string_view member would keep a "
+			              "pointer into a Lua string; use std::string, readOnlyProperty, or a "
+			              "setter member function that copies");
 			setter = &propertySetter<Getter>;
 		}
 	} else {
@@ -443,6 +450,9 @@ template <typename T, typename... A>
 int constructWrapper(lua_State* lvm) {
 	return callCatching(lvm, [lvm]() -> int {
 		State L(lvm);
+		// Exactly one slot per parameter: a missing argument reads as nil,
+		// not as the metatable pushed below.
+		setArgumentSlots(lvm, 1 + static_cast<int>(sizeof...(A)));
 		// Metatable first: an object that exists has its __gc (#73).
 		pushMetatableForNew(lvm, typeKey<T>(), Metatable<T>::metatableName());
 		createInUserdata<T, A...>(L, 2);

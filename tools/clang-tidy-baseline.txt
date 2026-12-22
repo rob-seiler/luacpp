@@ -4,7 +4,6 @@
 # here once its findings are fixed. Count = findings at the time of adding.
 
 bugprone-move-forwarding-reference                             # 1
-bugprone-multi-level-implicit-pointer-conversion               # 1
 bugprone-suspicious-stringview-data-usage                      # 1
 bugprone-unchecked-optional-access                             # 1
 cert-err33-c                                                   # 6
