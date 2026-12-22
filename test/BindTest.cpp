@@ -4,10 +4,12 @@
 #include <luacpp/Table.hpp>
 #include <luacpp/Metatable.hpp>
 #include <luacpp/Bind.hpp>
+#include <luacpp/LuaRef.hpp>
 
 #include "TestSupport.hpp"
 
 #include <cmath>
+#include <optional>
 
 namespace Lua {
 
@@ -465,6 +467,40 @@ TEST(BindConstructorTest, ErrorHandling_WrongArgCount) {
     ASSERT_NE(p2, nullptr);
     EXPECT_FLOAT_EQ(p2->x, 1.0f);
     EXPECT_FLOAT_EQ(p2->y, 2.0f);
+}
+
+// A missing trailing argument reads as nil, not as the metatable the
+// constructor pushes before reading its arguments.
+struct OptionalCtorArg {
+    int a;
+    int b;
+    OptionalCtorArg(int x, std::optional<int> y) : a(x), b(y.value_or(-1)) {}
+};
+
+struct RefCtorArg {
+    bool wasNil;
+    explicit RefCtorArg(LuaRef r) : wasNil(r.isNil()) {}
+};
+
+TEST(BindConstructorTest, MissingArgumentsReadAsNil) {
+    State lua(State::LibBase);
+    Metatable<OptionalCtorArg>::registerMetatable(lua);
+    Metatable<RefCtorArg>::registerMetatable(lua);
+    lua.binding.constructor<OptionalCtorArg, int, std::optional<int>>("OptionalCtorArg");
+    lua.binding.constructor<RefCtorArg, LuaRef>("RefCtorArg");
+
+    ASSERT_EQ(lua.loadAndExecuteScript(
+        "o = OptionalCtorArg(1); p = OptionalCtorArg(1, 2); r = RefCtorArg()"),
+        LuaError::Status::Ok);
+    auto* o = readVar<OptionalCtorArg*>(lua, "o");
+    auto* p = readVar<OptionalCtorArg*>(lua, "p");
+    auto* r = readVar<RefCtorArg*>(lua, "r");
+    ASSERT_NE(o, nullptr);
+    ASSERT_NE(p, nullptr);
+    ASSERT_NE(r, nullptr);
+    EXPECT_EQ(o->b, -1);
+    EXPECT_EQ(p->b, 2);
+    EXPECT_TRUE(r->wasNil);
 }
 
 TEST(BindConstructorTest, ErrorHandling_WrongUserdataType) {

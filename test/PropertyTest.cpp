@@ -117,6 +117,14 @@ TEST_F(PropertyTest, UnknownPropertyMessageIsUnchanged) {
 	          std::string::npos);
 }
 
+TEST_F(PropertyTest, UnknownNonStringKeyIsNamedByType) {
+	State lua(State::LibBase);
+	bindAccount(lua);
+	run(lua, "a = Account()");
+	EXPECT_NE(runError(lua, "a[{}] = 1").find("attempt to set unknown property 'table'"),
+	          std::string::npos);
+}
+
 TEST_F(PropertyTest, ComputedGetterReturningAReferenceAliases) {
 	State lua(State::LibBase);
 	Metatable<Anchor>::registerMetatable(lua);

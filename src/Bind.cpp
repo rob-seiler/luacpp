@@ -167,8 +167,10 @@ int propertyNewindexDispatcher(lua_State* L) {
 		lua_call(L, 3, 0);
 		return 0;
 	}
+	// The key as is: luaL_optstring would raise "string expected" for a
+	// non-string key and convert a number key in place.
 	return luaL_error(L, "attempt to set unknown property '%s'",
-	                  luaL_optstring(L, 2, "?"));
+	                  lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : luaL_typename(L, 2));
 }
 
 // __setters entry of a read-only property. Upvalue: the property name.

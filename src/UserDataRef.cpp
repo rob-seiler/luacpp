@@ -100,6 +100,12 @@ void pushMetatableForNew(lua_State* state, const void* key, const char* name) {
 	}
 }
 
+void setArgumentSlots(lua_State* state, int count) {
+	const int missing = count - lua_gettop(state);
+	if (missing > 0) luaL_checkstack(state, missing + 1, nullptr);
+	lua_settop(state, count);
+}
+
 void attachPushedMetatable(lua_State* state) noexcept {
 	lua_rotate(state, -2, 1); // [userdata, metatable]
 	lua_setmetatable(state, -2);
@@ -411,6 +417,15 @@ void* castUserDataTo(lua_State* L, int index, const char* targetName,
 	return search.ambiguous ? nullptr : search.found;
 }
 
+int castDistance(lua_State* L, int index, const char* targetName, const void* targetKey) {
+	if (castUserDataTo(L, index, targetName, targetKey, false) == nullptr) return 0;
+	// A successful conversion left its path in the cast block.
+	void* udata = nullptr;
+	const auto* casts = static_cast<const CastBlock*>(luacpp_classdata(L, index, &kCastBlockKey, &udata));
+	const CastBlock::Entry* entry = casts != nullptr ? casts->find(targetKey) : nullptr;
+	return entry != nullptr ? entry->length : 1;
+}
+
 void pushSharedReference(lua_State* L, void* object, std::shared_ptr<void> owner,
                          std::size_t blockSize, const void* key, const char* metatableName) {
 	luaL_checkstack(L, 6, "luacpp: pushSharedReference");
@@ -599,13 +614,15 @@ int lockGuardIsLocked(lua_State* L) {
 void pushLockGuardMetatable(lua_State* L) {
 	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kLockGuardKey) == LUA_TTABLE) return;
 	lua_pop(L, 1);
-	lua_createtable(L, 0, 5);
+	lua_createtable(L, 0, 6);
 	lua_pushcfunction(L, lockGuardRelease);
 	lua_setfield(L, -2, "__close");
 	lua_pushcfunction(L, lockGuardGc);
 	lua_setfield(L, -2, "__gc");
 	lua_pushliteral(L, "luacpp.lockguard");
 	lua_setfield(L, -2, "__name");
+	lua_pushboolean(L, 0);
+	lua_setfield(L, -2, "__metatable"); // not reachable/replaceable from Lua
 	lua_createtable(L, 0, 2);
 	lua_pushcfunction(L, lockGuardRelease);
 	lua_setfield(L, -2, "unlock");

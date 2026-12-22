@@ -94,7 +94,7 @@ struct Stack {
 			const char* str = detail::checkString(state, index, &len);
 			return std::string(str, len);
 		} else if constexpr (std::is_pointer_v<T>) {
-			using PointeeType = std::remove_pointer_t<T>;
+			using PointeeType = std::remove_cv_t<std::remove_pointer_t<T>>;
 			// For class types, use type-safe checkUserData
 			if constexpr (std::is_class_v<PointeeType>) {
 				static_assert(detail::metatable_visible<PointeeType>::value,
@@ -155,7 +155,7 @@ struct Stack {
 			}
 			return static_cast<T>(static_cast<std::underlying_type_t<T>>(value));
 		} else if constexpr (std::is_pointer_v<T>) {
-			using PointeeType = std::remove_pointer_t<T>;
+			using PointeeType = std::remove_cv_t<std::remove_pointer_t<T>>;
 			if constexpr (std::is_class_v<PointeeType>) {
 				static_assert(detail::metatable_visible<PointeeType>::value,
 					"Stack<T*>::tryGet for a class type reads a bound object and requires "

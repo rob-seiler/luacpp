@@ -171,6 +171,13 @@ TEST_F(SynchronizeTest, ExplicitUnlockAndHeldLock) {
 	EXPECT_TRUE(lockableFromOtherThread(c->m));
 }
 
+TEST_F(SynchronizeTest, GuardMetatableIsHidden) {
+	State lua(State::LibBase);
+	bind(lua);
+	run(lua, "c = Counter(); g = c:locked(); mt = getmetatable(g); g:unlock()");
+	EXPECT_FALSE(readVar<bool>(lua, "mt"));
+}
+
 TEST_F(SynchronizeTest, GuardFunctionsRejectOtherValues) {
 	State lua(State::LibBase);
 	bind(lua);

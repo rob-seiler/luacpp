@@ -72,6 +72,9 @@ bool assignMetatable(lua_State* state, const void* key, const char* name);
 // Defined in src/UserDataRef.cpp.
 void pushMetatableForNew(lua_State* state, const void* key, const char* name);
 
+// Sets the stack top to @p count: missing slots become nil, extra ones go.
+void setArgumentSlots(lua_State* state, int count);
+
 // Second half: [metatable, userdata] -> [userdata with that metatable].
 // Cannot fail. Defined in src/UserDataRef.cpp.
 void attachPushedMetatable(lua_State* state) noexcept;
@@ -158,6 +161,11 @@ void* upcastErased(void* derived) noexcept {
 // Defined in src/UserDataRef.cpp.
 void* castUserDataTo(lua_State* state, int index, const char* targetName,
                      const void* targetKey, bool raiseIfAmbiguous);
+
+// Number of base steps from the value at @p index to the class registered
+// under @p targetName (1 for a direct base); 0 if castUserDataTo finds no
+// unambiguous conversion. Defined in src/UserDataRef.cpp.
+int castDistance(lua_State* state, int index, const char* targetName, const void* targetKey);
 
 /// Non-raising typed access: exact type or a registered derived type.
 template <typename T>

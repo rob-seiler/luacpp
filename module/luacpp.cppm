@@ -74,6 +74,8 @@ using ::Lua::ArrayView;
 using ::Lua::AnyArrayView;
 using ::Lua::ElementType;
 using ::Lua::Options;
+using ::Lua::Args;
+using ::Lua::resolve;
 
 // Used by a Metatable<T> specialization (docs/class-binding.md).
 namespace detail {

@@ -36,6 +36,7 @@ struct Shape {
 };
 struct Circle : Shape {};
 struct Square : Shape {};
+struct Ring : Circle {};
 
 struct Probe {
 	std::string last;
@@ -97,11 +98,14 @@ struct OverloadTest : ::testing::Test {
 		Metatable<Shape>::registerMetatable(lua);
 		Metatable<Circle>::registerMetatable(lua);
 		Metatable<Square>::registerMetatable(lua);
+		Metatable<Ring>::registerMetatable(lua);
 		lua.binding.base<Circle, Shape>();
 		lua.binding.base<Square, Shape>();
+		lua.binding.base<Ring, Circle>();
 		lua.binding.constructor<Shape>("Shape");
 		lua.binding.constructor<Circle>("Circle");
 		lua.binding.constructor<Square>("Square");
+		lua.binding.constructor<Ring>("Ring");
 
 		Metatable<Probe>::registerMetatable(lua);
 		lua.binding.method<Probe, resolve<void(int)>(&Probe::num), resolve<void(double)>(&Probe::num)>("num");
@@ -148,6 +152,11 @@ TEST_F(OverloadTest, ExactClassBeatsBaseClass) {
 	EXPECT_EQ(call("p:shape(Circle())"), "Circle");
 	EXPECT_EQ(call("p:shape(Shape())"), "Shape");
 	EXPECT_EQ(call("p:shape(Square())"), "Shape"); // only via its base
+}
+
+TEST_F(OverloadTest, NearerBaseClassWins) {
+	// Ring -> Circle is one step, Ring -> Shape two: C++ picks Circle.
+	EXPECT_EQ(call("p:shape(Ring())"), "Circle");
 }
 
 TEST_F(OverloadTest, ArityAndOptionals) {

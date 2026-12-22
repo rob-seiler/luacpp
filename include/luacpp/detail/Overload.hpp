@@ -15,6 +15,7 @@
 #include "../Metatable.hpp"
 #include "../Stack.hpp"
 #include "../Type.hpp"
+#include "CallGuard.hpp"
 #include "TypeTraits.hpp"
 #include "UserDataRef.hpp"
 
@@ -22,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,13 +43,21 @@ namespace detail {
 
 /// How well a Lua argument fits a parameter; higher is better.
 enum class Match : std::uint8_t {
-	None,       ///< not viable
-	Missing,    ///< no argument for an optional parameter
-	Loose,      ///< nil for std::optional / Options, any value for LuaRef
-	Conversion, ///< lossless conversion: 2.0 to int, 2 to double, derived to base class
-	Exact,      ///< exact Lua type: integer to integral, float to floating, exact class
-	Absent,     ///< the candidate has no parameter here and no argument was given
+	None       = 0,   ///< not viable
+	Missing    = 1,   ///< no argument for an optional parameter
+	Loose      = 2,   ///< nil for std::optional / Options, any value for LuaRef
+	Conversion = 100, ///< lossless conversion: 2.0 to int, 2 to double, derived to direct base
+	Exact      = 200, ///< exact Lua type: integer to integral, float to floating, exact class
+	Absent     = 201, ///< the candidate has no parameter here and no argument was given
 };
+
+/// Derived to a base @p distance steps up: a nearer base ranks higher, as
+/// C++ prefers Derived* -> Base* over Derived* -> BaseOfBase*.
+constexpr Match baseConversion(int distance) noexcept {
+	constexpr int kFloor = static_cast<int>(Match::Loose) + 1;
+	const int rank = static_cast<int>(Match::Conversion) - (distance - 1);
+	return static_cast<Match>(rank < kFloor ? kFloor : rank);
+}
 
 /// Number of Lua arguments from stack index @p first on (src/Overload.cpp).
 int overloadArgCount(lua_State* state, int first) noexcept;
@@ -74,8 +84,8 @@ template <typename T>
 Match classMatch(lua_State* state, int index) {
 	const char* name = Metatable<T>::metatableName();
 	if (testUserDataKeyed(state, index, typeKey<T>(), name) != nullptr) return Match::Exact;
-	if (castUserDataTo(state, index, name, typeKey<T>(), false) != nullptr) return Match::Conversion;
-	return Match::None;
+	const int distance = castDistance(state, index, name, typeKey<T>());
+	return distance > 0 ? baseConversion(distance) : Match::None;
 }
 
 /// How the Lua value at @p index (of type @p type; None past the arguments)
@@ -224,13 +234,16 @@ int overloadWrapper(lua_State* state) {
 		constexpr Basics::NativeFunction calls[] = {&Candidates::call...};
 		return calls[winner](state);
 	}
-	constexpr SignatureFn signatures[] = {&signatureOf<typename Candidates::Params>...};
-	if (winner == -1) {
-		bool all[count];
-		std::fill(all, all + count, true);
-		raiseOverloadError(state, First, nargs, signatures, all, count, false);
-	}
-	raiseOverloadError(state, First, nargs, signatures, tied, count, true);
+	// The message allocates: a std::bad_alloc becomes a Lua error.
+	return callCatching(state, [&]() -> int {
+		constexpr SignatureFn signatures[] = {&signatureOf<typename Candidates::Params>...};
+		if (winner == -1) {
+			bool all[sizeof...(Candidates)];
+			std::fill(std::begin(all), std::end(all), true);
+			raiseOverloadError(state, First, nargs, signatures, all, count, false);
+		}
+		raiseOverloadError(state, First, nargs, signatures, tied, count, true);
+	});
 }
 
 } // namespace detail

@@ -94,6 +94,15 @@ unknown key raises `attempt to set unknown property`. A getter returning a
 class reference aliases like a class-typed field (see
 [Ownership and references](#ownership-and-references)).
 
+A writable `const char*` or `std::string_view` member does not compile: a
+value assigned from Lua would point into a Lua string, which the garbage
+collector frees. Use `std::string`, `readOnlyProperty`, or a setter that
+copies. A writable `T*` or `std::reference_wrapper<T>` member of a bound class
+does compile, and a script can assign any object of that class to it: the
+member then points into that object's userdata, which Lua frees once no
+script value refers to it. Bind such a member read-only unless the host keeps
+every object a script could assign alive.
+
 ### Bitwise operators
 
 `&`, `|`, `^`, `~` (unary), `<<` and `>>` are registered as `__band`, `__bor`,
@@ -216,7 +225,7 @@ Functions with different names need no `Lua::resolve`: `method<Vec2, &Vec2::scal
 | loose | nil for a `std::optional` or `Lua::Options` parameter; any value for a `Lua::LuaRef` parameter |
 | missing | not given, for a trailing `std::optional` parameter |
 
-A candidate wins if it fits every argument at least as well as each other candidate, and one argument better (C++'s rule). With `f(int)` and `f(double)`, `f(1)` calls `f(int)` and `f(1.5)` calls `f(double)`; with `g(const Shape&)` and `g(const Circle&)`, a `Circle` calls the second. A candidate that needs no argument where none is given beats one with a missing optional parameter: `h(1)` calls `h(int)` rather than `h(int, std::optional<int>)`. A candidate with fewer parameters than arguments is not viable (a single registration still ignores extra arguments).
+A candidate wins if it fits every argument at least as well as each other candidate, and one argument better (C++'s rule). With `f(int)` and `f(double)`, `f(1)` calls `f(int)` and `f(1.5)` calls `f(double)`; with `g(const Shape&)` and `g(const Circle&)`, a `Circle` calls the second. Among base classes the nearer one wins: for `Ring : Circle`, a `Ring` also calls `g(const Circle&)`. A candidate that needs no argument where none is given beats one with a missing optional parameter: `h(1)` calls `h(int)` rather than `h(int, std::optional<int>)`. A candidate with fewer parameters than arguments is not viable (a single registration still ignores extra arguments).
 
 **Errors.** No viable candidate, or no single best one, raises a Lua error at the call:
 
@@ -675,7 +684,9 @@ object alive while it exists.
   unlocked by the garbage collector, which may happen much later — and
   possibly on another thread, which is undefined behaviour for most mutexes.
   The same applies to a guard held across `coroutine.yield()` in a coroutine
-  that is never resumed: close it with `coroutine.close`.
+  that is never resumed: close it with `coroutine.close`. Resuming such a
+  coroutine from another OS thread unlocks there as well: do not yield with an
+  open guard if the host may resume on a different thread.
 - Locking follows the class a member is **bound on**: a method bound on `Base`
   uses `Synchronize<Base>`, so a derived class should share its base's mutex.
 - Only `self` is locked. Other objects passed as arguments are not: for
