@@ -28,7 +28,7 @@ int main() {
 }
 ```
 
-**Exceptions.** Give the function as a template argument, as above, whenever it is known at compile time: a C++ exception it throws (`getArgument` throws for a wrong argument type) then becomes a Lua error with the exception's message, like in bound functions. The runtime form `registerNativeFunction("sleep", luaSleep)` registers the function as is; an exception escaping it bypasses Lua's error handling, loses its message (the call fails with "C++ exception escaped a native function") and, inside a coroutine, ends the coroutine with an arbitrary error value. Use the runtime form only for functions that do not throw, or whose pointer is known only at run time.
+**Exceptions.** Give the function as a template argument, as above, whenever it is known at compile time: a C++ exception it throws (`getArgument` throws for a wrong argument type) then becomes a Lua error with the exception's message, like in bound functions. The runtime form `registerNativeFunction("sleep", luaSleep)` registers the function as is; an exception escaping it bypasses Lua's error handling, loses its message (the call fails with "C++ exception escaped a native function") and, inside a coroutine, makes `coroutine.resume` return `false` with an arbitrary error value and leaves the coroutine unusable. Use the runtime form only for functions that do not throw, or whose pointer is known only at run time.
 
 ## Carrying state through upvalues: `registerNativeFunctionWithUpvalues`
 
