@@ -232,6 +232,22 @@ void trackMemory(StateContext* ctx) {
 	lua_setallocf(L, &limitedAlloc, mem);
 }
 
+// setmetatable refusing finalizers: upvalue 1 the original. Lua marks an
+// object for finalization only if __gc is present when the metatable is
+// set, so checking here is enough.
+int setmetatableWithoutGc(lua_State* L) {
+	if (lua_istable(L, 2)) {
+		lua_pushliteral(L, "__gc");
+		const bool hasGc = lua_rawget(L, 2) != LUA_TNIL;
+		lua_pop(L, 1);
+		if (hasGc) return luaL_error(L, "setmetatable: finalizers (__gc) are not allowed here");
+	}
+	lua_pushvalue(L, lua_upvalueindex(1));
+	lua_insert(L, 1);
+	lua_call(L, lua_gettop(L) - 1, LUA_MULTRET);
+	return lua_gettop(L);
+}
+
 void applyBasePolicy(lua_State* L, const StateContext* ctx) {
 	if (ctx->restrictedBaseLibrary) {
 		lua_pushnil(L);
@@ -246,6 +262,14 @@ void applyBasePolicy(lua_State* L, const StateContext* ctx) {
 		wrapLoader(L, "loadfile", 2); // loadfile(filename, mode, env)
 		lua_pushcfunction(L, textOnlyDofile);
 		Basics::setGlobal(L, "dofile");
+	}
+	if (ctx->refuseFinalizers) {
+		if (Basics::pushGlobal(L, "setmetatable") == Type::Function) {
+			lua_pushcclosure(L, setmetatableWithoutGc, 1);
+			Basics::setGlobal(L, "setmetatable");
+		} else {
+			lua_pop(L, 1);
+		}
 	}
 }
 

@@ -27,6 +27,13 @@ struct StatePolicy {
 	/// with load restricted to text chunks.
 	bool restrictedBaseLibrary = false;
 
+	/// The base library's setmetatable refuses a metatable with __gc. Lua
+	/// runs finalizers with hooks disabled, so no instruction budget or
+	/// interrupt stops one that loops: refuse them when scripts must not be
+	/// able to hang the thread that collects or closes the State. Metatables
+	/// set from C++ (bound classes) are not affected.
+	bool refuseFinalizers = false;
+
 	/// Library functions removed whenever their library is opened:
 	/// "math.random", "os.execute", or a base-library name without prefix
 	/// ("collectgarbage"). Opening a library that lacks a listed function,

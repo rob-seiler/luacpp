@@ -101,6 +101,7 @@ State::State(Library libraries, Allocator allocator, void* allocatorData, const 
 void State::initOwned(Library libraries, const Policy& policy) {
 	m_context->binaryChunks = policy.binaryChunks;
 	m_context->restrictedBaseLibrary = policy.restrictedBaseLibrary;
+	m_context->refuseFinalizers = policy.refuseFinalizers;
 	m_context->excludedFunctions = policy.excludedFunctions;
 	// Manual release on body-throw: ~State doesn't run when a ctor body
 	// throws and m_context has no RAII handle.
@@ -497,7 +498,7 @@ int State::dispatchMethod(lua_State* state) {
 	const int32_t index = static_cast<int32_t>(lua_tointeger(state, lua_upvalueindex(1)));
 	const auto* ctx = static_cast<const detail::StateContext*>(lua_touserdata(state, lua_upvalueindex(3)));
 	if (ctx->methodsDetached)
-		return luaL_error(state, "luacpp: method called after the State that registered it was destroyed");
+		return luaL_error(state, "this function is no longer available (its host has released it)");
 	State* luaState = static_cast<State*>(lua_touserdata(state, lua_upvalueindex(2)));
 	// registerMethod callbacks are bound C++ like any other: a std::exception
 	// becomes a Lua error (detail/CallGuard.hpp).

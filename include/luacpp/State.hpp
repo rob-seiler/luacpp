@@ -355,7 +355,8 @@ public:
 	 * Reports a Load-category error via the configured handler and returns
 	 * nullopt on failure.
 	 *
-	 * To run the chunk in its own globals, see LuaRef::setEnvironment.
+	 * To run the chunk repeatedly with runs kept apart, see IsolatedRun;
+	 * LuaRef::setEnvironment only replaces its globals.
 	 */
 	[[nodiscard]] std::optional<LuaRef> load(const char* code, const char* chunkName = nullptr,
 	                                         const char* mode = nullptr);

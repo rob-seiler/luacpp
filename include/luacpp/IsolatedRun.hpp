@@ -18,11 +18,13 @@ struct IsolationOptions {
 	/// run's environment.
 	std::vector<std::string> hiddenGlobals{"package", "debug", "require", "dofile"};
 
-	/// The global setmetatable refuses a metatable with __gc. Finalizers run
-	/// without instruction budget and interrupt: refuse them for scripts
-	/// that must not be able to hang the host. Covers that name only, not
-	/// the original reached otherwise (a host table holding it, debug).
-	bool refuseFinalizers = false;
+	/// The global setmetatable refuses a metatable with __gc. Lua runs
+	/// finalizers with hooks disabled, so no instruction budget or interrupt
+	/// stops one that loops. On by default; turn it off for trusted scripts
+	/// that need finalizers. Covers that name only, not the original reached
+	/// otherwise (a host table holding it, debug); StatePolicy::
+	/// refuseFinalizers covers the whole State.
+	bool refuseFinalizers = true;
 };
 
 /**

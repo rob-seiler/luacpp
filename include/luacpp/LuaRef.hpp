@@ -145,9 +145,10 @@ public:
 	 * @brief Run the referenced main chunk (State::load) with @p env as its
 	 *        globals (_ENV) from now on; nil for none.
 	 *
-	 * Sets the chunk's _ENV upvalue. Functions the chunk defined in earlier
-	 * runs share that upvalue and see @p env too; give every run a fresh
-	 * table to keep runs apart. Throws std::logic_error if the value is not
+	 * Sets the chunk's _ENV upvalue. This does not keep runs apart:
+	 * functions the chunk defined in earlier runs share that upvalue and see
+	 * @p env too, and tables put into @p env (libraries) are the real ones.
+	 * Use IsolatedRun to run a chunk repeatedly with runs kept apart. Throws std::logic_error if the value is not
 	 * a Lua function whose first upvalue is _ENV (a C function, a function
 	 * not using globals, a binary chunk stripped of names) or @p env belongs
 	 * to another VM.

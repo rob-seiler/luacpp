@@ -35,7 +35,7 @@ const ArrayViewBox& checkView(lua_State* L, int index) {
 	if (!ok) luaL_typeerror(L, index, "luacpp.arrayview");
 	const ArrayViewBox& view = *static_cast<ArrayViewBox*>(box);
 	if (view.source == nullptr || view.alive.expired()) {
-		luaL_error(L, "array view used after its C++ ArrayView was destroyed");
+		luaL_error(L, "the data of this array view is no longer available");
 	}
 	// The C++ copies live on the VM's thread: none can go away while this runs.
 	return view;

@@ -161,19 +161,19 @@ TEST(IsolatedRunTest, FinalizersOfARunRunBeforeTheNext) {
 	lua.registerNativeFunction("finalized", finalized);
 	finalizedCount = 0;
 	const LuaRef chunk = compile(lua, "setmetatable({}, { __gc = function() finalized() end })");
+	IsolationOptions options;
+	options.refuseFinalizers = false; // trusted script: finalizers allowed
 	{
-		IsolatedRun run(lua);
+		IsolatedRun run(lua, options);
 		EXPECT_EQ(run.execute(chunk), Status::Ok);
 		EXPECT_EQ(finalizedCount, 0);
 	}
 	EXPECT_EQ(finalizedCount, 1);
 }
 
-TEST(IsolatedRunTest, RefuseFinalizers) {
+TEST(IsolatedRunTest, RefusesFinalizersByDefault) {
 	State lua(State::LibBase | State::LibString);
-	IsolationOptions options;
-	options.refuseFinalizers = true;
-	IsolatedRun run(lua, options);
+	IsolatedRun run(lua);
 	EXPECT_EQ(run.execute(compile(lua, R"(
 		local ok, msg = pcall(setmetatable, {}, { __gc = function() end })
 		assert(not ok and msg:find("__gc", 1, true), msg)
@@ -213,6 +213,62 @@ TEST(IsolatedRunTest, ChunkGetsItsEnvironmentBack) {
 	EXPECT_EQ(lua.executeFunction(chunk), Status::Ok);
 	EXPECT_EQ(lua.variables.read<int>("z"), std::optional<int>(1));
 	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// From the host's side: one chunk, run again and again, tries every way to
+// carry state into the next run. Each run must see what the first one saw.
+TEST(IsolatedRunTest, NoWayToCarryStateIntoTheNextRun) {
+	State lua(State::LibBase | State::LibString | State::LibMath | State::LibTable);
+	const LuaRef chunk = compile(lua, R"(
+		local seen = {}
+		local function note(v) seen[#seen + 1] = tostring(v) end
+		note(counter); counter = (counter or 0) + 1                  -- global
+		note(_G.viaG); _G.viaG = true                                -- _G
+		note(load("return viaLoad")()); load("viaLoad = true")()     -- load
+		note(math.leak); pcall(function() math.leak = true end)      -- library table
+		note(rawget(math, "raw")); rawset(math, "raw", true)          -- rawset
+		note(("x").leak); rawset(string, "leak", true)                -- string methods
+		local mt = getmetatable("")                                   -- string metatable
+		note(mt); if type(mt) == "table" then mt.__index = {} end
+		note((pcall(setmetatable, {}, { __gc = function() end })))    -- finalizer
+		return table.concat(seen, ",")
+	)");
+	std::optional<std::string> first;
+	for (int i = 0; i < 3; ++i) {
+		IsolatedRun run(lua);
+		const std::optional<std::string> seen = run.executeReturning<std::string>(chunk);
+		ASSERT_TRUE(seen.has_value()) << "run " << i;
+		if (!first) first = seen;
+		EXPECT_EQ(*seen, *first) << "run " << i;
+	}
+	EXPECT_EQ(*first, "nil,nil,nil,nil,nil,nil,false,false");
+	// Nothing reached the state's own globals or libraries either.
+	EXPECT_EQ(lua.loadAndExecuteScript(R"(
+		assert(counter == nil and viaG == nil and viaLoad == nil)
+		assert(math.leak == nil and math.raw == nil and string.leak == nil)
+	)"), Status::Ok);
+}
+
+TEST(IsolatedRunTest, StringMetatableIsHiddenEvenIfAScriptGuardedIt) {
+	State lua(State::LibBase | State::LibString);
+	// Before any run, a script gives the string metatable a metatable that
+	// swallows every write: hiding it must not go through __newindex.
+	ASSERT_EQ(lua.loadAndExecuteScript(
+		"setmetatable(getmetatable(''), { __newindex = function() end })"), Status::Ok);
+	IsolatedRun run(lua);
+	EXPECT_EQ(run.executeReturning<bool>(compile(lua, "return getmetatable('')")),
+	          std::optional<bool>(false));
+}
+
+TEST(IsolatedRunTest, RefusedFinalizerPolicyCoversTheWholeState) {
+	State::Policy policy;
+	policy.refuseFinalizers = true;
+	State lua(State::LibBase | State::LibString, policy);
+	EXPECT_EQ(lua.loadAndExecuteScript(R"(
+		local ok, msg = pcall(setmetatable, {}, { __gc = function() end })
+		assert(not ok and msg:find("__gc", 1, true), msg)
+		assert(getmetatable(setmetatable({}, { __index = {} }))) -- others still work
+	)"), Status::Ok);
 }
 
 TEST(IsolatedRunTest, NotAChunkThrows) {
