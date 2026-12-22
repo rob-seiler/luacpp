@@ -94,7 +94,7 @@ TEST_F(ArrayViewTest, InvalidAfterTheCall) {
 		ASSERT_EQ(lua.executeFunction("keep", ArrayView<const double>(curve)), Status::Ok);
 	} // the buffer is gone; Lua still holds the view
 	EXPECT_EQ(lua.executeFunction("len"), Status::RuntimeError);
-	EXPECT_NE(lastMessage(log).find("ArrayView was destroyed"), std::string::npos);
+	EXPECT_NE(lastMessage(log).find("array view is no longer available"), std::string::npos);
 	EXPECT_EQ(lua.executeFunction("at"), Status::RuntimeError);
 	EXPECT_EQ(lua.loadAndExecuteScript("for _ in ipairs(kept) do end"), Status::RuntimeError);
 }
@@ -322,7 +322,7 @@ TEST_F(ArrayViewTest, AnyViewFromArrayViewSharesTheLifetime) {
 		EXPECT_EQ(lua.executeFunctionReturning<int>("at"), 7);
 	}
 	EXPECT_EQ(lua.executeFunction("at"), Status::RuntimeError);
-	EXPECT_NE(lastMessage(log).find("ArrayView was destroyed"), std::string::npos);
+	EXPECT_NE(lastMessage(log).find("array view is no longer available"), std::string::npos);
 }
 
 TEST_F(ArrayViewTest, AnyViewTagsByteAndPlatformTypes) {

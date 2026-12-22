@@ -46,13 +46,13 @@ budget). If that is stopped or fails too, the message becomes
 
 Limitation: Lua runs finalizers (`__gc` metamethods) with hooks disabled,
 so neither the budget nor `interrupt()` can stop a script finalizer that
-loops forever. Finalizers run during garbage collection inside a call, and
-at the latest when the state is closed (`~State`), outside any call. A
-script that can call `setmetatable` can install one; to rule this out,
-do not give untrusted scripts `setmetatable` (`excludedFunctions`, see
-[Policies](#policies)), run them in an `IsolatedRun` with
-`refuseFinalizers` — or accept that an endless finalizer hangs the thread
-that collects or closes the state.
+loops forever, wherever the collection runs (inside a call, in
+`collectGarbage()`, or when the state is closed). A script that can call
+`setmetatable` can install one; to rule this out, set
+`StatePolicy::refuseFinalizers` (see [Policies](#policies)), run the
+script in an `IsolatedRun` (which refuses them by default), or remove
+`setmetatable` (`excludedFunctions`) — or accept that an endless
+finalizer hangs the thread that collects or closes the state.
 
 ### Instruction budget
 
@@ -141,6 +141,7 @@ slows down every instruction. A user count hook keeps its interval.
 Lua::State::Policy policy;
 policy.binaryChunks = false;          // text chunks only
 policy.restrictedBaseLibrary = true;  // no dofile/loadfile
+policy.refuseFinalizers = true;       // setmetatable rejects __gc
 policy.excludedFunctions = {"math.random", "math.randomseed"};
 
 Lua::State lua(Lua::State::LibBase | Lua::State::LibString, policy);
@@ -148,7 +149,7 @@ Lua::State lua(Lua::State::LibBase | Lua::State::LibString, policy);
 
 The policy is fixed for the life of the state and also applies to
 libraries opened later with `openLibrary`. `preloadLibrary` leaves the base
-library out under either restriction, since `require("_G")` would open it
+library out under any of these restrictions, since `require("_G")` would open it
 without the policy.
 
 - **`binaryChunks = false`**: precompiled chunks are rejected with a
@@ -160,6 +161,12 @@ without the policy.
 - **`restrictedBaseLibrary = true`**: `dofile` and `loadfile` (file access)
   are removed, `load` accepts text chunks only. `print`, `pcall`, `pairs`,
   `setmetatable`, ... stay.
+- **`refuseFinalizers = true`**: the base library's `setmetatable` raises
+  for a metatable with `__gc`, so a script cannot install a finalizer that
+  no budget or interrupt could stop. Metatables set from C++ (bound
+  classes) are not affected. It covers the base library's
+  function only: `debug.setmetatable` installs any metatable, so do not
+  open `debug` for such scripts.
 - **`excludedFunctions`**: single library functions removed whenever their
   library is opened — `"math.random"`, `"os.execute"`, or a base function
   without prefix (`"collectgarbage"`). Use it when a script needs a library
@@ -217,7 +224,8 @@ A reasonable starting point:
   into everything), `LibIO`/`LibOS` (files, processes, exit) or
   `LibPackage` (native modules, files). `LibString`, `LibTable`, `LibMath`,
   `LibUTF8` and `LibCoroutine` are fine.
-- **Policy:** `binaryChunks = false`, `restrictedBaseLibrary = true`.
+- **Policy:** `binaryChunks = false`, `restrictedBaseLibrary = true`,
+  `refuseFinalizers = true`.
 - **Limits:** an instruction budget and a memory limit for every call, and
   `interrupt()` wired to the host's stop button or watchdog. Call
   `setInterruptible(true)` (or set an instruction budget) on every state
@@ -308,9 +316,10 @@ finalizers of this run run there, before the next run. The collector is
 then running or stopped as before the run, whatever the script did.
 Finalizers run without budget and interrupt (see
 [Execution limits](#execution-limits));
-`IsolationOptions::refuseFinalizers` makes the global `setmetatable` refuse
-a metatable with `__gc`. It covers that name only: do not hand the original
-to scripts otherwise (in a table of yours, or through `debug`).
+`IsolationOptions::refuseFinalizers` (on by default) makes the run's
+`setmetatable` refuse a metatable with `__gc`; turn it off for trusted
+scripts that need finalizers. It covers that name only: do not hand the
+original to scripts otherwise (in a table of yours, or through `debug`).
 
 Not isolated: userdata and the C++ objects behind them (the host decides
 what a run may change), values the host keeps from a run as `LuaRef`, and

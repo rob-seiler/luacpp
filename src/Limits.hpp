@@ -99,8 +99,12 @@ private:
 	bool m_finished = false;
 };
 
-// Applies restrictedBaseLibrary / binaryChunks to the opened base library.
+// Applies restrictedBaseLibrary / binaryChunks / refuseFinalizers to the
+// opened base library.
 void applyBasePolicy(lua_State* L, const StateContext* ctx);
+
+// setmetatable refusing a metatable with __gc; upvalue 1 the original.
+int setmetatableWithoutGc(lua_State* L);
 
 // Library bits (State::Library) of the libraries StatePolicy::
 // excludedFunctions names; throws std::invalid_argument for an unknown

@@ -1,4 +1,5 @@
 #include <IsolatedRun.hpp>
+#include "Limits.hpp"
 #include <lua/lua.hpp>
 
 #include <algorithm>
@@ -129,22 +130,6 @@ int loaderInRun(lua_State* L) {
 	return lua_gettop(L);
 }
 
-// setmetatable refusing finalizers: upvalue 1 the original. Lua marks an
-// object for finalization only if __gc is present when the metatable is
-// set, so checking here is enough.
-int setmetatableWithoutGc(lua_State* L) {
-	if (lua_istable(L, 2)) {
-		lua_pushliteral(L, "__gc");
-		const bool hasGc = lua_rawget(L, 2) != LUA_TNIL;
-		lua_pop(L, 1);
-		if (hasGc) return luaL_error(L, "setmetatable: finalizers (__gc) are not allowed here");
-	}
-	lua_pushvalue(L, lua_upvalueindex(1));
-	lua_insert(L, 1);
-	lua_call(L, lua_gettop(L) - 1, LUA_MULTRET);
-	return lua_gettop(L);
-}
-
 void wrapLoader(lua_State* L, int env, const char* name, int envArg) {
 	lua_getfield(L, env, name);
 	if (!lua_isfunction(L, -1)) {
@@ -161,16 +146,20 @@ void wrapLoader(lua_State* L, int env, const char* name, int envArg) {
 // would hand out a table (and through __index a library's real method
 // table) that outlives every run.
 void hideSharedMetatables(lua_State* L) {
+	// Raw: a script that reached a metatable earlier may have given it a
+	// metatable whose __newindex would refuse or swallow the field.
 	lua_pushliteral(L, "");
 	if (lua_getmetatable(L, -1)) {
+		lua_pushliteral(L, "__metatable");
 		lua_pushboolean(L, 0);
-		lua_setfield(L, -2, "__metatable");
+		lua_rawset(L, -3);
 		lua_pop(L, 1);
 	}
 	lua_pop(L, 1);
 	if (luaL_getmetatable(L, LUA_FILEHANDLE) == LUA_TTABLE) {
+		lua_pushliteral(L, "__metatable");
 		lua_pushboolean(L, 0);
-		lua_setfield(L, -2, "__metatable");
+		lua_rawset(L, -3);
 	}
 	lua_pop(L, 1);
 }
@@ -231,7 +220,7 @@ IsolatedRun::IsolatedRun(State& state, const IsolationOptions& options)
 		if (options.refuseFinalizers) {
 			lua_getfield(L, env, "setmetatable");
 			if (lua_isfunction(L, -1)) {
-				lua_pushcclosure(L, setmetatableWithoutGc, 1);
+				lua_pushcclosure(L, detail::setmetatableWithoutGc, 1);
 				lua_setfield(L, env, "setmetatable");
 			} else {
 				lua_pop(L, 1);

@@ -78,6 +78,7 @@ struct StateContext {
 	// StatePolicy (fixed at construction).
 	bool              binaryChunks = true;
 	bool              restrictedBaseLibrary = false;
+	bool              refuseFinalizers = false;
 	std::vector<std::string> excludedFunctions;
 	std::uint32_t     exclusionsApplied = 0; // library bits already checked
 

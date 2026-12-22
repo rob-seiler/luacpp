@@ -114,8 +114,16 @@ if (chunk) lua.executeFunction(*chunk);             // compiled once, run often
 `load` takes Lua's chunk name (`"=evaluation"` reads as `evaluation:3:` in
 errors) and mode (`"t"`, `"b"`, `"bt"`, narrowed to text by
 `StatePolicy::binaryChunks`); `loadScript(key, code, chunkName)` takes the
-same name. To run one compiled chunk in fresh globals every time, give it a
-new environment before each run:
+same name.
+
+To run a compiled chunk again and again without one run seeing what an
+earlier one left behind, use an
+[`IsolatedRun`](untrusted-scripts.md#isolated-runs): it builds fresh
+globals for every run, protects the libraries and keeps closures of an
+earlier run on their own globals.
+
+`setEnvironment` only replaces the chunk's globals (`_ENV`), for instance to
+give it a table of its own instead of the state's globals:
 
 <!-- snippet-prelude
 #include <luacpp/LuaRef.hpp>
@@ -127,8 +135,9 @@ evaluation->setEnvironment(env);                    // the chunk's _ENV
 lua.executeFunction(*evaluation);                   // writes env.result, not a global
 ```
 
-Functions the chunk defined in an earlier run share its `_ENV` and see the
-new environment too.
+This does not keep runs apart: functions the chunk defined in an earlier
+run share its `_ENV` and see the new environment too, and `env.math` is the
+real library table, which a script can change for every later run.
 
 `executeFunction` and `executeFunctionReturning` take a ref wherever they
 take a name, with the same error reporting and limits. Refs are also
@@ -323,8 +332,8 @@ C++ thread reads the buffer while a script writes it, synchronize as in plain
 C++ — `Synchronize<T>` covers bound classes, not views.
 
 **Lifetime.** The view is valid while any C++ copy of the `ArrayView` exists.
-After that, every access from Lua raises an error ("array view used after its
-C++ ArrayView was destroyed") instead of touching freed memory — even if a
+After that, every access from Lua raises an error ("the data of this array
+view is no longer available") instead of touching freed memory — even if a
 script stored the view in a global. Passed as a temporary, as above, the view
 lives exactly as long as the call. A named `ArrayView`, or one kept as a
 member and returned by a bound method, stays valid as long as it lives. The
