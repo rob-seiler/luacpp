@@ -56,6 +56,56 @@ TEST(HostSafetyTest, ThrowingNativeFunctionIsARuntimeError) {
 	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok); // the State stays usable
 }
 
+int throwingNative(lua_State*) { throw std::runtime_error("native detail"); }
+int upvalueNative(lua_State* L) {
+	lua_pushvalue(L, lua_upvalueindex(1));
+	return 1;
+}
+
+// The compile-time overload catches: the exception becomes a Lua error with
+// its message, also under a script pcall and inside a coroutine.
+TEST(HostSafetyTest, CatchingNativeFunctionKeepsTheMessage) {
+	State lua(State::LibBase | State::LibCoroutine);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.registerNativeFunction<&throwingNative>("boom");
+	lua_pushinteger(lua.getState(), 7);
+	lua.registerNativeFunction<&upvalueNative>("up", 1);
+	EXPECT_EQ(lua.loadAndExecuteScript("boom()"), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("native detail"), std::string::npos) << lastMessage(log);
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		ok1, err1 = pcall(boom)
+		ok2, err2 = coroutine.resume(coroutine.create(boom))
+		still = coroutine.resume(coroutine.create(function() return up() end))
+		u = up()
+	)"), Status::Ok);
+	EXPECT_EQ(lua.variables.read<bool>("ok1"), std::optional<bool>(false));
+	EXPECT_NE(lua.variables.read<std::string>("err1").value_or("").find("native detail"), std::string::npos);
+	EXPECT_EQ(lua.variables.read<bool>("ok2"), std::optional<bool>(false));
+	EXPECT_NE(lua.variables.read<std::string>("err2").value_or("").find("native detail"), std::string::npos);
+	EXPECT_EQ(lua.variables.read<bool>("still"), std::optional<bool>(true));
+	EXPECT_EQ(lua.variables.read<int>("u"), std::optional<int>(7));
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// The runtime overload in a coroutine: resume reports failure with an
+// arbitrary error object (the exception's message is lost), the coroutine
+// is dead, and the State stays usable.
+TEST(HostSafetyTest, RawNativeFunctionThrowingInACoroutine) {
+	State lua(State::LibBase | State::LibCoroutine);
+	lua.diagnostics.setLogger(nullptr);
+	lua.registerNativeFunction("raw", &throwingNative);
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		co = coroutine.create(raw)
+		ok = coroutine.resume(co)
+		st = coroutine.status(co)
+	)"), Status::Ok);
+	EXPECT_EQ(lua.variables.read<bool>("ok"), std::optional<bool>(false));
+	EXPECT_EQ(lua.variables.read<std::string>("st"), std::optional<std::string>("dead"));
+	EXPECT_EQ(lua.loadAndExecuteScript("coroutine.wrap(raw)()"), Status::RuntimeError);
+	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
 // A registerMethod callback that registers further methods while it runs:
 // the running callback must not be moved under its own feet.
 TEST(HostSafetyTest, RegisterMethodFromInsideACallback) {
