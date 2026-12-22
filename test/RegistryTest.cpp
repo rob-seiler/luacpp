@@ -5,7 +5,9 @@
 #include <lua/lua.hpp>
 
 #include <map>
+#include <optional>
 #include <stdexcept>
+#include <string>
 
 
 namespace Lua {
@@ -54,6 +56,15 @@ TEST_F(RegistryTest, nullStringScriptKeyIsInvalid) {
 	const char* key = nullptr;
 	EXPECT_EQ(m_registry.loadScript(key, "x = 1"), LuaError::Status::InvalidKey);
 	EXPECT_EQ(m_registry.loadScript(Generic(key), "x = 1"), LuaError::Status::InvalidKey);
+	EXPECT_EQ(lua_gettop(m_state), 0);
+}
+
+// A key that pushes nil (an empty optional) would make the unprotected
+// rawset raise; it is refused, and the loaded chunk does not stay behind.
+TEST_F(RegistryTest, scriptKeyPushingNilIsInvalid) {
+	EXPECT_EQ(m_registry.loadScript(std::optional<std::string>{}, "x = 1"), LuaError::Status::InvalidKey);
+	EXPECT_EQ(lua_gettop(m_state), 0);
+	EXPECT_EQ(m_registry.loadScript(std::optional<std::string>{"k"}, "x = 1"), LuaError::Status::Ok);
 	EXPECT_EQ(lua_gettop(m_state), 0);
 }
 

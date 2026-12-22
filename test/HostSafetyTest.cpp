@@ -42,6 +42,49 @@ TEST(HostSafetyTest, StringReadOfANumberIsAMismatch) {
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
+// A C++ exception escaping a raw native function has no Lua status (-1, or
+// 255 in 5.5): it must still be reported as a runtime error, stack balanced.
+TEST(HostSafetyTest, ThrowingNativeFunctionIsARuntimeError) {
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.registerNativeFunction("boom", +[](lua_State*) -> int { throw std::runtime_error("lost"); });
+	EXPECT_EQ(lua.loadAndExecuteScript("boom()"), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("C++ exception escaped a native function"), std::string::npos)
+	    << lastMessage(log);
+	EXPECT_EQ(lua.executeFunction("boom"), Status::RuntimeError);
+	EXPECT_EQ(lua.getStackSize(), 0);
+	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok); // the State stays usable
+}
+
+// A registerMethod callback that registers further methods while it runs:
+// the running callback must not be moved under its own feet.
+TEST(HostSafetyTest, RegisterMethodFromInsideACallback) {
+	State lua(State::LibBase);
+	// A small, nothrow-movable capture lives inside the std::function itself,
+	// so moving the function (container growth) moves the capture too.
+	const int tag = 64;
+	lua.registerMethod("grow", [&lua, tag](State& s) -> int {
+		for (int i = 0; i < 100; ++i) {
+			lua.registerMethod(("m" + std::to_string(i)).c_str(), [](State& t) { return t.setReturnValue(1); });
+		}
+		return s.setReturnValue(tag); // reads its own capture after growing
+	});
+	ASSERT_EQ(lua.loadAndExecuteScript("n = grow() + m99()"), Status::Ok);
+	EXPECT_EQ(lua.variables.read<int>("n"), std::optional<int>(65));
+}
+
+// State::loadScript with a key the registry refuses reports InvalidKey
+// (no error object on the stack to pop).
+TEST(HostSafetyTest, LoadScriptWithInvalidKeyIsReported) {
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	const char* nullKey = nullptr;
+	EXPECT_EQ(lua.loadScript(nullKey, "x = 1"), Status::InvalidKey);
+	EXPECT_NE(lastMessage(log).find("invalid registry key"), std::string::npos) << lastMessage(log);
+	EXPECT_EQ(lua.loadScript(std::optional<std::string>{}, "x = 1"), Status::InvalidKey);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
 // The error object is stringified after the pcall returned.
 TEST(HostSafetyTest, ErrorObjectWithFailingToString) {
 	State lua(State::LibBase);
