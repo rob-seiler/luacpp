@@ -140,7 +140,10 @@ public:
 	 * last co-wrapper) closes the VM. **Do not lua_close `state` yourself.**
 	 * A foreign coroutine (sub-thread) only borrows its VM: the last wrapper
 	 * detaches luacpp's hook, warning function and allocator wrapper and
-	 * leaves the VM open. Construction throws (registry-insert OOM): the main
+	 * leaves the VM open. LuaRefs made through such a State become unusable
+	 * when its last wrapper goes (they throw std::logic_error, and their
+	 * registry slots stay until the VM closes): keep the wrapper alive as
+	 * long as its refs. registerMethod is refused on a borrowed VM. Construction throws (registry-insert OOM): the main
 	 * thread is closed before propagating; sub-threads are left untouched.
 	 */
 	State(lua_State* state);
@@ -264,7 +267,9 @@ public:
 	 * \throws std::logic_error if called on a borrowed State (one constructed
 	 *         from an existing lua_State*). The closure captures `this` and the
 	 *         callback list is instance-local, so only the State that owns the
-	 *         lua_State may register methods.
+	 *         lua_State may register methods. Also if this State only borrows
+	 *         its VM (wraps a coroutine of a VM luacpp did not create): the VM
+	 *         would keep the function after the State and its callback died.
 	 *
 	 * If this State is destroyed while another wrapper keeps the VM running,
 	 * calling the function from Lua raises a Lua error instead.
