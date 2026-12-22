@@ -201,6 +201,15 @@ LuaError::Status State::reportStatus(LuaError::Category category, LuaError::Stat
 	return status;
 }
 
+LuaError::Status State::reportLoadStatus(LuaError::Status status) {
+	if (status == LuaError::Status::InvalidKey) {
+		reportError(LuaError{LuaError::Category::Load, status,
+		                     "loadScript: invalid registry key (nil, NaN or an unsupported type)"});
+		return status;
+	}
+	return reportStatus(LuaError::Category::Load, status);
+}
+
 void State::requireOwnedState(const char* api) const {
 	if (m_isMain) return;
 	throw std::logic_error(
@@ -642,6 +651,14 @@ int State::callFunction(int numArgs, int numResults) {
 		rc = lua_pcall(m_state, numArgs, numResults, base);
 		lua_remove(m_state, base); // results shift down; an error object stays on top
 		status = call.finish(rc);
+	}
+	if ((rc < LUA_OK || rc > LUA_ERRERR) && status == rc) {
+		// A C++ exception escaped a raw native function (registerNativeFunction):
+		// Lua's catch(...) has no status for it (-1, or 255 in 5.5) and leaves
+		// whatever was on top as the error object. Report it as a runtime error.
+		lua_pop(m_state, 1);
+		lua_pushliteral(m_state, "C++ exception escaped a native function");
+		status = LUA_ERRRUN;
 	}
 	if (rc == LUA_OK && status != LUA_OK) {
 		// Stopped, but a script pcall caught the abort and the call returned:

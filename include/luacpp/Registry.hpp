@@ -32,10 +32,7 @@ public:
 	LuaError::Status loadScript(T key, const char* src, const char* chunkName = nullptr) {
 		if (isInvalidKey(key)) return LuaError::Status::InvalidKey;
 		LuaError::Status res = loadString(m_state, src, chunkName);
-		if (res == LuaError::Status::Ok) {
-			Stack<T>::push(m_state, key);
-			storeScript(m_state);
-		}
+		if (res == LuaError::Status::Ok) res = storeLoaded(key);
 		return res;
 	}
 
@@ -43,10 +40,7 @@ public:
 	LuaError::Status loadScriptFromFile(T key, const File& path) {
 		if (isInvalidKey(key)) return LuaError::Status::InvalidKey;
 		LuaError::Status res = loadFile(m_state, path);
-		if (res == LuaError::Status::Ok) {
-			Stack<T>::push(m_state, key);
-			storeScript(m_state);
-		}
+		if (res == LuaError::Status::Ok) res = storeLoaded(key);
 		return res;
 	}
 
@@ -83,8 +77,22 @@ private:
 		else if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, char*>) return key == nullptr;
 		else return false;
 	}
-	// [chunk, key] -> []: scripts[key] = chunk.
-	static void storeScript(lua_State* state);
+	// [chunk] -> []: scripts[key] = chunk, or InvalidKey (chunk dropped) for
+	// a key that pushes nil or NaN (an empty optional or LuaRef). A throwing
+	// push drops the chunk too.
+	template <typename T>
+	LuaError::Status storeLoaded(const T& key) {
+		try {
+			Stack<T>::push(m_state, key);
+		} catch (...) {
+			Basics::popStack(m_state, 1);
+			throw;
+		}
+		return storeScript(m_state) ? LuaError::Status::Ok : LuaError::Status::InvalidKey;
+	}
+	// [chunk, key] -> []: scripts[key] = chunk; false (both dropped) for a
+	// nil or NaN key, which rawset would raise on.
+	static bool storeScript(lua_State* state);
 	// [key] -> [scripts[key]], returning its type.
 	static Type fetchScript(lua_State* state);
 

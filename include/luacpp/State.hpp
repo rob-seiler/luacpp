@@ -14,6 +14,7 @@
 #include "ErrorHandling.hpp"
 #include "WarningHandling.hpp"
 #include "detail/Bind.hpp"
+#include "detail/CallGuard.hpp"
 #include "detail/CString.hpp"
 #include "detail/Config.hpp"
 #include "detail/StateRegistry.hpp"
@@ -27,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <deque>
 #include <vector>
 #include <functional>
 #include <memory>
@@ -224,8 +226,27 @@ public:
 
 	/**
 	 * @brief Register a native function to be callable from Lua
+	 *
+	 * @p func must not throw: a C++ exception escaping it bypasses Lua's
+	 * error handling, loses its message (the call fails as RuntimeError
+	 * "C++ exception escaped a native function") and can leave a coroutine
+	 * it ran in unusable. For a function known at compile time, prefer
+	 * registerNativeFunction<&f>(name), which catches.
 	*/
 	void registerNativeFunction(const char* name, NativeFunction func, int numUpValues = 0);
+
+	/**
+	 * @brief Register @p Func, known at compile time, so that a C++ exception
+	 *        it throws becomes a Lua error with the exception's message
+	 *        (as for bound functions and registerMethod).
+	 *
+	 * Upvalues work as for the runtime overload: lua_upvalueindex(1) is the
+	 * first of @p numUpValues pushed before the call.
+	 */
+	template <NativeFunction Func>
+	void registerNativeFunction(const char* name, int numUpValues = 0) {
+		registerNativeFunction(name, &catchingNative<Func>, numUpValues);
+	}
 
 	/**
 	 * @brief Register a native function with upvalues. The upvalues are pushed
@@ -269,7 +290,7 @@ public:
 	*/
 	template <typename T>
 	LuaError::Status loadScript(T key, const char* code, const char* chunkName = nullptr) {
-		return reportStatus(LuaError::Category::Load, m_registry.loadScript<T>(key, code, chunkName));
+		return reportLoadStatus(m_registry.loadScript<T>(key, code, chunkName));
 	}
 
 	template <typename T>
@@ -292,7 +313,7 @@ public:
 	 */
 	template <typename T>
 	LuaError::Status loadScript(T key, const File& path) {
-		return reportStatus(LuaError::Category::Load, m_registry.loadScriptFromFile<T>(key, path));
+		return reportLoadStatus(m_registry.loadScriptFromFile<T>(key, path));
 	}
 
 	/**
@@ -763,6 +784,14 @@ private:
 	// so callers that already hold a Status don't round-trip through int.
 	LuaError::Status reportStatus(LuaError::Category category, int rawStatus);
 	LuaError::Status reportStatus(LuaError::Category category, LuaError::Status status);
+	template <NativeFunction Func>
+	static int catchingNative(lua_State* state) {
+		return detail::callCatching(state, [state]() -> int { return Func(state); });
+	}
+
+	// loadScript's result: a Load error from the stack, or InvalidKey
+	// (nothing on the stack) reported with its own message.
+	LuaError::Status reportLoadStatus(LuaError::Status status);
 
 	// reportStatus for the status of callFunction, with the Ok path inline:
 	// a host call that succeeds does not leave the header.
@@ -918,7 +947,9 @@ private:
 	bool                m_isMain = false;
 	StateContext*       m_context;
 	Registry            m_registry;
-	std::vector<Method> m_callbacks;
+	// A deque: a callback may register further methods while it runs, and
+	// push_back must not move the one being called.
+	std::deque<Method>  m_callbacks;
 
 public:
 	// Facade sub-objects. Declared last so their initializers see the already-

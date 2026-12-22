@@ -4,6 +4,7 @@
 #include "Limits.hpp" // detail::chunkMode
 
 #include <cerrno>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <fstream>
@@ -198,12 +199,18 @@ LuaError::Status Registry::loadFile(lua_State* state, const File& path) {
 		                 detail::chunkMode(state)));
 }
 
-void Registry::storeScript(lua_State* L) {
+bool Registry::storeScript(lua_State* L) {
+	if (lua_isnil(L, -1) ||
+	    (lua_type(L, -1) == LUA_TNUMBER && !lua_isinteger(L, -1) && std::isnan(lua_tonumber(L, -1)))) {
+		lua_pop(L, 2);
+		return false;
+	}
 	pushScripts(L);     // [chunk, key, scripts]
 	lua_insert(L, -3);  // [scripts, chunk, key]
 	lua_insert(L, -2);  // [scripts, key, chunk]
 	lua_rawset(L, -3);
 	lua_pop(L, 1);
+	return true;
 }
 
 Type Registry::fetchScript(lua_State* L) {

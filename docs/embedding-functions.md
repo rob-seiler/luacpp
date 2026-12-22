@@ -22,11 +22,13 @@ int main() {
     const char* src = "sleep(2)";
 
     Lua::State lua;
-    lua.registerNativeFunction("sleep", luaSleep);
+    lua.registerNativeFunction<&luaSleep>("sleep");
     lua.loadAndExecuteScript(src);
     return 0;
 }
 ```
+
+**Exceptions.** Give the function as a template argument, as above, whenever it is known at compile time: a C++ exception it throws (`getArgument` throws for a wrong argument type) then becomes a Lua error with the exception's message, like in bound functions. The runtime form `registerNativeFunction("sleep", luaSleep)` registers the function as is; an exception escaping it bypasses Lua's error handling, loses its message (the call fails with "C++ exception escaped a native function") and, inside a coroutine, makes `coroutine.resume` return `false` with an arbitrary error value and leaves the coroutine unusable. Use the runtime form only for functions that do not throw, or whose pointer is known only at run time.
 
 ## Carrying state through upvalues: `registerNativeFunctionWithUpvalues`
 

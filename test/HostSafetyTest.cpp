@@ -42,6 +42,98 @@ TEST(HostSafetyTest, StringReadOfANumberIsAMismatch) {
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
+// A C++ exception escaping a raw native function has no Lua status (-1, or
+// 255 in 5.5): it must still be reported as a runtime error, stack balanced.
+TEST(HostSafetyTest, ThrowingNativeFunctionIsARuntimeError) {
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.registerNativeFunction("boom", +[](lua_State*) -> int { throw std::runtime_error("lost"); });
+	EXPECT_EQ(lua.loadAndExecuteScript("boom()"), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("C++ exception escaped a native function"), std::string::npos)
+	    << lastMessage(log);
+	EXPECT_EQ(lua.executeFunction("boom"), Status::RuntimeError);
+	EXPECT_EQ(lua.getStackSize(), 0);
+	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok); // the State stays usable
+}
+
+int throwingNative(lua_State*) { throw std::runtime_error("native detail"); }
+int upvalueNative(lua_State* L) {
+	lua_pushvalue(L, lua_upvalueindex(1));
+	return 1;
+}
+
+// The compile-time overload catches: the exception becomes a Lua error with
+// its message, also under a script pcall and inside a coroutine.
+TEST(HostSafetyTest, CatchingNativeFunctionKeepsTheMessage) {
+	State lua(State::LibBase | State::LibCoroutine);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	lua.registerNativeFunction<&throwingNative>("boom");
+	lua_pushinteger(lua.getState(), 7);
+	lua.registerNativeFunction<&upvalueNative>("up", 1);
+	EXPECT_EQ(lua.loadAndExecuteScript("boom()"), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("native detail"), std::string::npos) << lastMessage(log);
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		ok1, err1 = pcall(boom)
+		ok2, err2 = coroutine.resume(coroutine.create(boom))
+		still = coroutine.resume(coroutine.create(function() return up() end))
+		u = up()
+	)"), Status::Ok);
+	EXPECT_EQ(lua.variables.read<bool>("ok1"), std::optional<bool>(false));
+	EXPECT_NE(lua.variables.read<std::string>("err1").value_or("").find("native detail"), std::string::npos);
+	EXPECT_EQ(lua.variables.read<bool>("ok2"), std::optional<bool>(false));
+	EXPECT_NE(lua.variables.read<std::string>("err2").value_or("").find("native detail"), std::string::npos);
+	EXPECT_EQ(lua.variables.read<bool>("still"), std::optional<bool>(true));
+	EXPECT_EQ(lua.variables.read<int>("u"), std::optional<int>(7));
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// The runtime overload in a coroutine: resume reports failure with an
+// arbitrary error object (the exception's message is lost) and the State
+// stays usable. The coroutine is left unusable: "dead" in Lua 5.5; 5.4 does
+// not recognise the status as an error and leaves it "normal".
+TEST(HostSafetyTest, RawNativeFunctionThrowingInACoroutine) {
+	State lua(State::LibBase | State::LibCoroutine);
+	lua.diagnostics.setLogger(nullptr);
+	lua.registerNativeFunction("raw", &throwingNative);
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		co = coroutine.create(raw)
+		ok = coroutine.resume(co)
+	)"), Status::Ok);
+	EXPECT_EQ(lua.variables.read<bool>("ok"), std::optional<bool>(false));
+	EXPECT_EQ(lua.loadAndExecuteScript("coroutine.wrap(raw)()"), Status::RuntimeError);
+	EXPECT_EQ(lua.loadAndExecuteScript("x = 1"), Status::Ok);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
+// A registerMethod callback that registers further methods while it runs:
+// the running callback must not be moved under its own feet.
+TEST(HostSafetyTest, RegisterMethodFromInsideACallback) {
+	State lua(State::LibBase);
+	// A small, nothrow-movable capture lives inside the std::function itself,
+	// so moving the function (container growth) moves the capture too.
+	const int tag = 64;
+	lua.registerMethod("grow", [&lua, tag](State& s) -> int {
+		for (int i = 0; i < 100; ++i) {
+			lua.registerMethod(("m" + std::to_string(i)).c_str(), [](State& t) { return t.setReturnValue(1); });
+		}
+		return s.setReturnValue(tag); // reads its own capture after growing
+	});
+	ASSERT_EQ(lua.loadAndExecuteScript("n = grow() + m99()"), Status::Ok);
+	EXPECT_EQ(lua.variables.read<int>("n"), std::optional<int>(65));
+}
+
+// State::loadScript with a key the registry refuses reports InvalidKey
+// (no error object on the stack to pop).
+TEST(HostSafetyTest, LoadScriptWithInvalidKeyIsReported) {
+	State lua(State::LibBase);
+	auto& log = lua.diagnostics.installLogger<MemoryLogger>();
+	const char* nullKey = nullptr;
+	EXPECT_EQ(lua.loadScript(nullKey, "x = 1"), Status::InvalidKey);
+	EXPECT_NE(lastMessage(log).find("invalid registry key"), std::string::npos) << lastMessage(log);
+	EXPECT_EQ(lua.loadScript(std::optional<std::string>{}, "x = 1"), Status::InvalidKey);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
 // The error object is stringified after the pcall returned.
 TEST(HostSafetyTest, ErrorObjectWithFailingToString) {
 	State lua(State::LibBase);
