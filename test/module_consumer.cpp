@@ -87,6 +87,7 @@ int testOverloads() {
     Lua::State lua;
     Lua::Metatable<ModVec>::registerMetatable(lua);
     lua.binding.constructor<ModVec, Lua::Args<>, Lua::Args<double>>("ModVec");
+    lua.createTable("Util", [](Lua::Table&) {});
     lua.binding.staticFunction<Lua::resolve<int(int)>(&pick),
                                Lua::resolve<int(const char*)>(&pick)>("Util", "pick");
     lua.loadAndExecuteScript("v = ModVec(2.5); a = Util.pick(1); b = Util.pick('x')");
