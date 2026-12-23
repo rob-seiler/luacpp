@@ -1,4 +1,5 @@
 #include <FieldProxy.hpp>
+#include <LuaRef.hpp>
 #include <lua/lua.hpp>
 #include <luacpp_fastpath.h>
 
@@ -32,6 +33,10 @@ Type rawFieldStep(lua_State* state, const char* key) {
 
 Type rawIndexStep(lua_State* state, long long key) {
 	return static_cast<Type>(luacpp_rawindex(state, static_cast<lua_Integer>(key)));
+}
+
+void RefRoot::push(lua_State* state) const {
+	ref->push(state);
 }
 
 void appendPathKey(std::string& path, const char* key) {

@@ -2,6 +2,7 @@
 #define LUACPP_LUAREF_HPP
 
 #include "Basics.hpp"
+#include "FieldProxy.hpp"
 #include "Stack.hpp"
 #include "StackGuard.hpp"
 #include "Table.hpp"
@@ -20,13 +21,7 @@ namespace Lua {
 
 namespace detail {
 class CallbackCall; // Function.hpp
-struct LuaRefAccess; // FieldProxy.hpp
-struct RefRoot;
-struct OwnedRefRoot;
 }
-
-template <typename Root, typename... Keys>
-class FieldProxy; // FieldProxy.hpp
 
 /**
  * @brief Strong reference to a Lua value (any type), held from C++.
@@ -243,8 +238,39 @@ struct Stack<LuaRef> {
 	}
 };
 
-} // namespace Lua
+// FieldProxy members that need the complete LuaRef.
 
-#include "FieldProxy.hpp" // LuaRef::operator[]
+namespace detail {
+struct OwnedRefRoot {
+	LuaRef ref;
+	lua_State* state() const { return LuaRefAccess::stateOf(ref); }
+	void push(lua_State* state) const { ref.push(state); }
+	static constexpr const char* name() noexcept { return "(ref)"; }
+};
+} // namespace detail
+
+template <typename Root, typename... Keys>
+LuaRef FieldProxy<Root, Keys...>::ref() && {
+	lua_State* state = m_root.state();
+	if (state == nullptr) throw TypeMismatchException(Type::Table, Type::Nil, describe(0).c_str());
+	const StackGuard guard(state, 0);
+	std::size_t broken = 0;
+	const Type type = walk<sizeof...(Keys)>(state, broken);
+	if (broken != kWhole) throw TypeMismatchException(Type::Table, type, describe(broken).c_str());
+	return LuaRef::fromStack(state, -1);
+}
+
+template <typename Key>
+FieldProxy<detail::RefRoot, Key> LuaRef::operator[](Key key) const& {
+	return FieldProxy<detail::RefRoot, Key>(detail::RefRoot{this}, std::tuple<Key>(std::move(key)));
+}
+
+template <typename Key>
+FieldProxy<detail::OwnedRefRoot, Key> LuaRef::operator[](Key key) && {
+	return FieldProxy<detail::OwnedRefRoot, Key>(detail::OwnedRefRoot{std::move(*this)},
+	                                             std::tuple<Key>(std::move(key)));
+}
+
+} // namespace Lua
 
 #endif // LUACPP_LUAREF_HPP

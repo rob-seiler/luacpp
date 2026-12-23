@@ -1,9 +1,8 @@
 #ifndef LUACPP_FIELDPROXY_HPP
 #define LUACPP_FIELDPROXY_HPP
 
-// LuaRef.hpp includes this header at its end (LuaRef::operator[]); the
-// proxy needs the complete LuaRef, so either include order works.
-#include "LuaRef.hpp"
+// Included by LuaRef.hpp, which defines the members that need the complete
+// LuaRef (ref(), LuaRef::operator[], the root owning a ref).
 
 #include "Basics.hpp"
 #include "Stack.hpp"
@@ -76,18 +75,11 @@ struct LuaRefAccess {
 struct RefRoot {
 	const LuaRef* ref;
 	lua_State* state() const { return LuaRefAccess::stateOf(*ref); }
-	void push(lua_State* state) const;
+	void push(lua_State* state) const; // src/FieldProxy.cpp
 	static constexpr const char* name() noexcept { return "(ref)"; }
 };
 
-struct OwnedRefRoot {
-	LuaRef ref;
-	lua_State* state() const { return LuaRefAccess::stateOf(ref); }
-	void push(lua_State* state) const { ref.push(state); }
-	static constexpr const char* name() noexcept { return "(ref)"; }
-};
-
-inline void RefRoot::push(lua_State* state) const { ref->push(state); }
+struct OwnedRefRoot; // LuaRef.hpp
 
 } // namespace detail
 
@@ -138,7 +130,7 @@ public:
 		assertOwnedRead<T>();
 		lua_State* state = m_root.state();
 		if (state == nullptr) throw TypeMismatchException(Type::Table, Type::Nil, describe(0).c_str());
-		StackGuard guard(state, 0);
+		const StackGuard guard(state, 0);
 		std::size_t broken = 0;
 		const Type type = walk<sizeof...(Keys)>(state, broken);
 		if (broken != kWhole) throw TypeMismatchException(Type::Table, type, describe(broken).c_str());
@@ -153,7 +145,7 @@ public:
 		assertOwnedRead<T>();
 		lua_State* state = m_root.state();
 		if (state == nullptr) return std::nullopt;
-		StackGuard guard(state, 0);
+		const StackGuard guard(state, 0);
 		std::size_t broken = 0;
 		walk<sizeof...(Keys)>(state, broken);
 		if (broken != kWhole) return std::nullopt;
@@ -165,7 +157,7 @@ public:
 	void set(Value value) && {
 		lua_State* state = m_root.state();
 		if (state == nullptr) throw TypeMismatchException(Type::Table, Type::Nil, describe(0).c_str());
-		StackGuard guard(state, 0);
+		const StackGuard guard(state, 0);
 		std::size_t broken = 0;
 		const Type type = walk<sizeof...(Keys) - 1>(state, broken);
 		if (broken != kWhole || type != Type::Table) {
@@ -176,9 +168,10 @@ public:
 	}
 
 	/// set(value).
+	// Returns nothing: the proxy is spent once written through.
 	template <typename Value,
 	          typename = std::enable_if_t<!std::is_base_of_v<FieldProxy, std::decay_t<Value>>>>
-	void operator=(Value value) && {
+	void operator=(Value value) && { // NOLINT(cppcoreguidelines-c-copy-assignment-signature,misc-unconventional-assign-operator)
 		std::move(*this).set(std::move(value));
 	}
 
@@ -268,28 +261,6 @@ private:
 	Root m_root;
 	std::tuple<Keys...> m_keys;
 };
-
-template <typename Root, typename... Keys>
-LuaRef FieldProxy<Root, Keys...>::ref() && {
-	lua_State* state = m_root.state();
-	if (state == nullptr) throw TypeMismatchException(Type::Table, Type::Nil, describe(0).c_str());
-	StackGuard guard(state, 0);
-	std::size_t broken = 0;
-	const Type type = walk<sizeof...(Keys)>(state, broken);
-	if (broken != kWhole) throw TypeMismatchException(Type::Table, type, describe(broken).c_str());
-	return LuaRef::fromStack(state, -1);
-}
-
-template <typename Key>
-FieldProxy<detail::RefRoot, Key> LuaRef::operator[](Key key) const& {
-	return FieldProxy<detail::RefRoot, Key>(detail::RefRoot{this}, std::tuple<Key>(std::move(key)));
-}
-
-template <typename Key>
-FieldProxy<detail::OwnedRefRoot, Key> LuaRef::operator[](Key key) && {
-	return FieldProxy<detail::OwnedRefRoot, Key>(detail::OwnedRefRoot{std::move(*this)},
-	                                             std::tuple<Key>(std::move(key)));
-}
 
 } // namespace Lua
 
