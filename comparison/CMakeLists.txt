@@ -1,9 +1,10 @@
 # luacpp vs sol2 vs LuaBridge3 vs LuaBridge: LuaBridge3's benchmark suite
-# (unmodified) plus benchmark_luacpp.cpp, all against the same Lua: luacpp's
-# luacpp_lua (5.4, compiled as C++).
+# (its LuaBridge3 file aligned, see below) plus benchmark_luacpp.cpp, all
+# against the same Lua: luacpp's luacpp_lua (5.4, compiled as C++).
 #
 #   cmake -S comparison -B build-compare -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-compare
+#   add -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON for LTO of everything
 cmake_minimum_required(VERSION 3.16)
 project(luacpp_comparison CXX)
 
@@ -73,9 +74,36 @@ foreach(variant default safe)
 endforeach()
 target_compile_definitions(bench_sol2_safe PRIVATE SOL_ALL_SAFETIES_ON=1)
 
+# LuaBridge3's userdata_variable_access* scenarios only read (`return b.var`),
+# the other three libraries read, write and read again: LuaBridge3 binds a
+# data member read-only with addProperty. A copy of its file binds var..var49
+# read-write and runs the same scripts as the others.
+file(READ "${LB3_BENCH}/benchmark_luabridge3.cpp" LB3_SOURCE)
+string(REGEX REPLACE "\\.addProperty\\(\"(var[0-9]*)\", &(Basic|BasicLarge)::"
+       ".addPropertyReadWrite(\"\\1\", &\\2::" LB3_SOURCE "${LB3_SOURCE}")
+foreach(script
+		"access_var() return b.var end|access_var() b.var = b.var + 1.0 return b.var end"
+		"access_var_large() return b.var0 end|access_var_large() b.var0 = b.var0 + 1 return b.var0 end"
+		"access_var_last() return b.var49 end|access_var_last() b.var49 = b.var49 + 1 return b.var49 end")
+	string(REPLACE "|" ";" pair "${script}")
+	list(GET pair 0 from)
+	list(GET pair 1 to)
+	string(FIND "${LB3_SOURCE}" "${from}" found)
+	if(found EQUAL -1)
+		message(FATAL_ERROR "LuaBridge3 benchmark: '${from}' not found")
+	endif()
+	string(REPLACE "${from}" "${to}" LB3_SOURCE "${LB3_SOURCE}")
+endforeach()
+string(FIND "${LB3_SOURCE}" ".addPropertyReadWrite(\"var49\", &BasicLarge::var49)" found)
+if(found EQUAL -1)
+	message(FATAL_ERROR "LuaBridge3 benchmark: properties not made read-write")
+endif()
+set(LB3_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/benchmark_luabridge3.cpp")
+file(WRITE "${LB3_PATCHED}" "${LB3_SOURCE}")
+
 # LuaBridge3 as shipped (stack checks on), and with strict conversions.
 foreach(variant default strict)
-	add_comparison(bench_luabridge3_${variant} "${LB3_BENCH}/benchmark_luabridge3.cpp")
+	add_comparison(bench_luabridge3_${variant} "${LB3_PATCHED}")
 	target_include_directories(bench_luabridge3_${variant} PRIVATE "${luabridge3_SOURCE_DIR}/Source")
 endforeach()
 target_compile_definitions(bench_luabridge3_strict PRIVATE LUABRIDGE_STRICT_STACK_CONVERSIONS=1)

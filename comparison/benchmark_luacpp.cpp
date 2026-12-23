@@ -158,7 +158,7 @@ void table_get_measure(benchmark::State& state) {
 
 	double x = 0;
 	for ([[maybe_unused]] auto _ : state) {
-		x += *t.field<double>("value");
+		x += t["value"].get<double>();
 	}
 	benchmark::DoNotOptimize(x);
 }
@@ -171,7 +171,7 @@ void table_set_measure(benchmark::State& state) {
 	double v = 0;
 	for ([[maybe_unused]] auto _ : state) {
 		v += kMagicValue;
-		t.setField("value", v);
+		t["value"] = v;
 	}
 	benchmark::DoNotOptimize(v);
 }
@@ -182,7 +182,7 @@ void table_chained_get_measure(benchmark::State& state) {
 
 	double x = 0;
 	for ([[maybe_unused]] auto _ : state) {
-		x += *lua.variables.ref("ulahibe").field("warble").field<double>("value");
+		x += lua.variables["ulahibe"]["warble"]["value"].get<double>();
 	}
 	benchmark::DoNotOptimize(x);
 }
@@ -194,7 +194,7 @@ void table_chained_set_measure(benchmark::State& state) {
 	double v = 0;
 	for ([[maybe_unused]] auto _ : state) {
 		v += kMagicValue;
-		lua.variables.ref("ulahibe").field("warble").setField("value", v);
+		lua.variables["ulahibe"]["warble"]["value"] = v;
 	}
 	benchmark::DoNotOptimize(v);
 }
@@ -303,12 +303,10 @@ void derived_base_measure(benchmark::State& state) {
 	callEachIteration(state, lua, "call_base");
 }
 
-// sol::optional<double> v = lua["warble"]["value"] reads nil for a missing
-// table; a LuaRef field of a non-table throws, so the type is checked.
+// sol::optional<double> v = lua["warble"]["value"]: tryGet is nullopt for a
+// missing table as for a value of another type.
 std::optional<double> optionalValue(Lua::State& lua) {
-	const Lua::LuaRef warble = lua.variables.ref("warble");
-	if (warble.type() != Lua::Type::Table) return std::nullopt;
-	return warble.field<double>("value");
+	return lua.variables["warble"]["value"].tryGet<double>();
 }
 
 void optional_success_measure(benchmark::State& state) {
