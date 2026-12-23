@@ -68,6 +68,12 @@ public:
 	static Type pushGlobal(lua_State* state, const char* name);
 	/// Pop the stack top into the global named @p name. Raw, as pushGlobal.
 	static void setGlobal(lua_State* state, const char* name);
+	/// Push the globals table and the key @p name: [] -> [G, name]. With
+	/// setGlobalAndPop after pushing the value, a raw global write without
+	/// moving the value (setGlobal).
+	static void pushGlobalsAndKey(lua_State* state, const char* name);
+	/// [G, key, value] -> [], raw.
+	static void setGlobalAndPop(lua_State* state);
 
 	static int  getStackTop(lua_State* state);
 	static void setStackTop(lua_State* state, int newTop);

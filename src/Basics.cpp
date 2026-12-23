@@ -50,6 +50,16 @@ void Basics::setGlobal(lua_State* state, const char* name) {
 	lua_pop(state, 1);
 }
 
+void Basics::pushGlobalsAndKey(lua_State* state, const char* name) {
+	lua_rawgeti(state, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+	lua_pushstring(state, name);
+}
+
+void Basics::setGlobalAndPop(lua_State* state) {
+	lua_rawset(state, -3);
+	lua_pop(state, 1);
+}
+
 int  Basics::getStackTop(lua_State* state)              { return lua_gettop(state); }
 void Basics::setStackTop(lua_State* state, int newTop)  { lua_settop(state, newTop); }
 

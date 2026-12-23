@@ -35,6 +35,26 @@ Type rawIndexStep(lua_State* state, long long key) {
 	return static_cast<Type>(luacpp_rawindex(state, static_cast<lua_Integer>(key)));
 }
 
+bool globalFieldStep(lua_State* state, const char* key, Type& type) {
+	type = static_cast<Type>(luacpp_rawgetglobal(state, key));
+	return true;
+}
+
+bool refFieldStep(lua_State* state, const LuaRef& ref, const char* key, Type& type) {
+	const int t = luacpp_rawgetreffield(state, LuaRefAccess::registryIndex(ref), key);
+	if (t == LUA_TNONE) return false;
+	type = static_cast<Type>(t);
+	return true;
+}
+
+void rawSetStep(lua_State* state) {
+	lua_rawset(state, -3);
+}
+
+void rawSetIndexStep(lua_State* state, long long key) {
+	lua_rawseti(state, -2, static_cast<lua_Integer>(key));
+}
+
 void RefRoot::push(lua_State* state) const {
 	ref->push(state);
 }

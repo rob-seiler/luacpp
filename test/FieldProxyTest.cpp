@@ -3,7 +3,9 @@
 #include <luacpp/State.hpp>
 #include <luacpp/LuaRef.hpp>
 
+#include <cmath>
 #include <limits>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -140,6 +142,39 @@ TEST_F(FieldProxyTest, StartsFromALuaRef) {
 	EXPECT_EQ(LuaRef()["x"].tryGet<int>(), std::nullopt);
 	EXPECT_THROW((void)LuaRef()["x"].get<int>(), TypeMismatchException);
 	EXPECT_EQ(top(), 0);
+}
+
+TEST_F(FieldProxyTest, WritesFromARefWithEveryKeyKind) {
+	run("t = { list = {} }");
+	LuaRef t = lua.variables.ref("t");
+	t["name"] = "x";                       // string key: direct raw set
+	t["list"][1] = 10;                     // integer key: lua_rawseti
+	t["list"][std::string("a\0b", 3)] = 2; // NUL byte: general path
+	t[2.5] = true;                         // other key type: general path
+	run("assert(t.name == 'x' and t.list[1] == 10 and t.list['a\\0b'] == 2 and t[2.5] == true)");
+	EXPECT_EQ(t["list"][1].get<int>(), 10);
+	EXPECT_EQ(top(), 0);
+}
+
+TEST_F(FieldProxyTest, RefToNilTakesTheGeneralPath) {
+	const LuaRef missing = lua.variables.ref("missing"); // a ref to nil
+	EXPECT_EQ(missing["x"].tryGet<int>(), std::nullopt);
+	EXPECT_THROW((void)missing["x"].get<int>(), TypeMismatchException);
+	EXPECT_THROW(missing["x"] = 1, TypeMismatchException);
+	EXPECT_EQ(top(), 0);
+}
+
+// A value push that throws leaves nothing behind (write pushes the globals
+// table and the key first).
+TEST_F(FieldProxyTest, ThrowingWritesKeepTheStackBalanced) {
+	run("t = {}");
+	const std::map<Generic, Generic> nanKey{{Generic(std::nan("")), Generic(1)}};
+	EXPECT_THROW(lua.variables.write("g", Generic(nanKey)), std::invalid_argument);
+	EXPECT_EQ(top(), 0);
+	EXPECT_THROW(lua.variables["t"]["x"] = Generic(nanKey), std::invalid_argument);
+	EXPECT_THROW(lua.variables["t"][1] = Generic(nanKey), std::invalid_argument);
+	EXPECT_EQ(top(), 0);
+	run("assert(g == nil and t.x == nil and t[1] == nil)");
 }
 
 TEST_F(FieldProxyTest, RefOfAGoneVmThrowsOnResolve) {

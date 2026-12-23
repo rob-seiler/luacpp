@@ -39,6 +39,36 @@ Type rawGetStep(lua_State* state);
 // integer key in one call; return the value's type.
 Type rawFieldStep(lua_State* state, const char* key);
 Type rawIndexStep(lua_State* state, long long key);
+// The root and its field @p key in one call: pushes the field and stores its
+// type in @p type; returns false (nothing pushed) where that cannot be done
+// (a ref that holds no table), the caller then takes the step by step path.
+bool globalFieldStep(lua_State* state, const char* key, Type& type);
+bool refFieldStep(lua_State* state, const LuaRef& ref, const char* key, Type& type);
+// [..., table, key, value] -> [..., table], raw (lua_rawset).
+void rawSetStep(lua_State* state);
+// [..., table, value] -> [..., table], raw, for an integer key (lua_rawseti).
+void rawSetIndexStep(lua_State* state, long long key);
+
+// A string key as a C string for the one-call steps, or null: other key types
+// and std::string keys holding a NUL byte take the general path.
+template <typename K>
+const char* plainStringKey(const K& key) {
+	if constexpr (std::is_same_v<K, const char*> || std::is_same_v<K, char*>) {
+		return key;
+	} else if constexpr (std::is_same_v<K, std::string>) {
+		return key.find('\0') == std::string::npos ? key.c_str() : nullptr;
+	} else {
+		return nullptr;
+	}
+}
+
+// An integer key for lua_rawgeti / lua_rawseti (fits a Lua integer).
+template <typename K>
+constexpr bool isIndexKey() {
+	return std::is_integral_v<K> && !std::is_same_v<K, bool> &&
+	       (sizeof(K) < sizeof(long long) || std::is_signed_v<K>);
+}
+
 // Appends @p key to a path text for error messages ("a.b[3]").
 void appendPathKey(std::string& path, const char* key);
 void appendPathKey(std::string& path, long long key);
@@ -63,6 +93,9 @@ struct GlobalsRoot {
 	lua_State* L;
 	lua_State* state() const noexcept { return L; }
 	void push(lua_State* state) const { pushGlobalsTable(state); }
+	bool pushField(lua_State* state, const char* key, Type& type) const {
+		return globalFieldStep(state, key, type);
+	}
 	static constexpr const char* name() noexcept { return ""; }
 };
 
@@ -70,12 +103,17 @@ struct LuaRefAccess {
 	// The ref's main thread, null for an empty ref; throws std::logic_error
 	// if its VM is gone. Defined in src/LuaRef.cpp.
 	static lua_State* stateOf(const LuaRef& ref);
+	// The registry reference the ref holds (LUA_REFNIL for nil or empty).
+	static int registryIndex(const LuaRef& ref) noexcept;
 };
 
 struct RefRoot {
 	const LuaRef* ref;
 	lua_State* state() const { return LuaRefAccess::stateOf(*ref); }
 	void push(lua_State* state) const; // src/FieldProxy.cpp
+	bool pushField(lua_State* state, const char* key, Type& type) const {
+		return refFieldStep(state, *ref, key, type);
+	}
 	static constexpr const char* name() noexcept { return "(ref)"; }
 };
 
@@ -164,7 +202,18 @@ public:
 			throw TypeMismatchException(Type::Table, type,
 			                            describe(broken != kWhole ? broken : sizeof...(Keys) - 1).c_str());
 		}
-		Table(state, -1).setElement(std::get<sizeof...(Keys) - 1>(m_keys), std::move(value));
+		using Key = std::tuple_element_t<sizeof...(Keys) - 1, std::tuple<Keys...>>;
+		const Key& key = std::get<sizeof...(Keys) - 1>(m_keys);
+		if (const char* name = detail::plainStringKey(key)) {
+			Basics::pushString(state, name);
+			Stack<Value>::push(state, std::move(value));
+			detail::rawSetStep(state);
+		} else if constexpr (detail::isIndexKey<Key>()) {
+			Stack<Value>::push(state, std::move(value));
+			detail::rawSetIndexStep(state, static_cast<long long>(key));
+		} else {
+			Table(state, -1).setElement(key, std::move(value));
+		}
 	}
 
 	/// set(value).
@@ -204,16 +253,26 @@ private:
 	template <std::size_t Count>
 	Type walk(lua_State* state, std::size_t& broken) const {
 		detail::reservePathStack(state);
-		m_root.push(state);
-		Type type = Basics::getType(state, -1);
 		broken = kWhole;
-		walkKeys(state, type, broken, std::make_index_sequence<Count>{});
+		Type type = Type::Nil;
+		if constexpr (Count > 0) {
+			// Root and first key in one call where it can.
+			if (const char* first = detail::plainStringKey(std::get<0>(m_keys))) {
+				if (m_root.pushField(state, first, type)) {
+					walkKeys<1>(state, type, broken, std::make_index_sequence<Count - 1>{});
+					return type;
+				}
+			}
+		}
+		m_root.push(state);
+		type = Basics::getType(state, -1);
+		walkKeys<0>(state, type, broken, std::make_index_sequence<Count>{});
 		return type;
 	}
 
-	template <std::size_t... I>
+	template <std::size_t Offset, std::size_t... I>
 	void walkKeys(lua_State* state, Type& type, std::size_t& broken, std::index_sequence<I...>) const {
-		(void)((step<I>(state, type, broken)) && ...);
+		(void)((step<Offset + I>(state, type, broken)) && ...);
 	}
 
 	template <std::size_t I>
