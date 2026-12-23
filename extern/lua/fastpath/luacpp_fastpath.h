@@ -31,6 +31,13 @@ LUA_API void* luacpp_classdata(lua_State* L, int idx, const void* mapKey, void**
 /// one free stack slot. Raises a memory error like lua_pushstring.
 LUA_API int luacpp_rawgetglobal(lua_State* L, const char* name);
 
+/// Pushes field @p name, read raw, of the table the registry holds under
+/// @p ref (a luaL_ref reference) and returns its type: the field lookup of a
+/// LuaRef in one call. Returns LUA_TNONE, nothing pushed, when the registry
+/// holds no table under @p ref. Needs one free stack slot. Raises a memory
+/// error like lua_pushstring.
+LUA_API int luacpp_rawgetreffield(lua_State* L, int ref, const char* name);
+
 /// Raises the value on top as lua_error does, or with @p memoryError a
 /// memory error (status LUA_ERRMEM, Lua's own "not enough memory" message),
 /// which lua_error cannot raise. Does not return.

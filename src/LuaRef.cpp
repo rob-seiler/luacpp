@@ -2,6 +2,7 @@
 #include <lua/lua.hpp>
 
 #include <detail/StateRegistry.hpp>
+#include <luacpp_fastpath.h>
 
 #include <cstring>
 #include <stdexcept>
@@ -48,9 +49,7 @@ LuaRef LuaRef::fromStack(lua_State* state, int index) {
 	LuaRef ref;
 	ref.m_alive = livenessToken(ctx);
 	ref.m_registry = lua_topointer(state, LUA_REGISTRYINDEX);
-	lua_rawgeti(state, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
-	ref.m_main = lua_tothread(state, -1);
-	lua_pop(state, 1);
+	ref.m_main = ctx.state; // the main thread
 	lua_pushvalue(state, index); // nil for an index past the top
 	ref.m_ref = luaL_ref(state, LUA_REGISTRYINDEX); // pops; LUA_REFNIL for nil
 	return ref;
@@ -149,6 +148,32 @@ lua_State* LuaRef::pushTable() const {
 		lua_pop(state, 1);
 		throw TypeMismatchException(Type::Table, static_cast<Type>(type), "LuaRef");
 	}
+	return state;
+}
+
+LuaRef LuaRef::refTop() const {
+	reserve(m_main, 2);
+	LuaRef ref;
+	ref.m_main = m_main;
+	ref.m_registry = m_registry;
+	ref.m_alive = m_alive;
+	lua_pushvalue(m_main, -1);
+	ref.m_ref = luaL_ref(m_main, LUA_REGISTRYINDEX); // pops; LUA_REFNIL for nil
+	return ref;
+}
+
+lua_State* LuaRef::pushStringField(const char* key) const {
+	if (m_main != nullptr && key != nullptr) {
+		if (m_alive.expired()) throwVmGone();
+		reserve(m_main, 3); // the field, and for field() its ref (see pushValue)
+		if (luacpp_rawgetreffield(m_main, m_ref, key) != LUA_TNONE) return m_main;
+	}
+	// Not a table (or no key): the API path, which reports it.
+	lua_State* state = pushTable();
+	StackGuard guard(state);
+	Stack<const char*>::push(state, key);
+	rawGetAndRemoveTable(state);
+	guard.release();
 	return state;
 }
 

@@ -129,6 +129,22 @@ LUA_API int luacpp_rawgetglobal(lua_State* L, const char* name) {
 	return ttype(s2v(L->top.p - 1));
 }
 
+LUA_API int luacpp_rawgetreffield(lua_State* L, int ref, const char* name) {
+	lua_lock(L);
+	int type = LUA_TNONE;
+	TValue table;
+	if (lookupInt(L, registry(L), ref, &table) && ttistable(&table)) {
+		// The table stays referenced by the registry while luaS_new allocates.
+		TString* key = luaS_new(L, name);
+		TValue* top = s2v(L->top.p);
+		if (!lookupStr(L, hvalue(&table), key, top)) setnilvalue(top);
+		api_incr_top(L);
+		type = ttype(s2v(L->top.p - 1));
+	}
+	lua_unlock(L);
+	return type;
+}
+
 LUA_API int luacpp_raise(lua_State* L, int memoryError) {
 	if (memoryError) {
 		// As luaM_error: the protected call catching it sets the preallocated

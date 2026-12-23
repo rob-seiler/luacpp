@@ -95,7 +95,7 @@ public:
 		lua_State* state = pushField(std::move(key));
 		StackGuard guard(state); // pops the field on every exit
 		if constexpr (std::is_void_v<T>) {
-			return fromStack(state, -1);
+			return refTop();
 		} else {
 			assertOwnedRead<T>();
 			return Stack<T>::tryGet(state, -1);
@@ -188,15 +188,24 @@ private:
 
 	template <typename Key>
 	lua_State* pushField(Key key) const {
-		lua_State* state = pushTable();
-		StackGuard guard(state); // drops the table if the key push throws
-		Stack<Key>::push(state, std::move(key));
-		rawGetAndRemoveTable(state);
-		guard.release();
-		return state;
+		if constexpr (std::is_same_v<Key, const char*> || std::is_same_v<Key, char*>) {
+			return pushStringField(key);
+		} else {
+			lua_State* state = pushTable();
+			StackGuard guard(state); // drops the table if the key push throws
+			Stack<Key>::push(state, std::move(key));
+			rawGetAndRemoveTable(state);
+			guard.release();
+			return state;
+		}
 	}
+	// pushField for a string key, in one lookup where possible.
+	lua_State* pushStringField(const char* key) const;
 	// table, key on top -> value on top (table removed).
 	static void rawGetAndRemoveTable(lua_State* state);
+	// A ref to the value on top of m_main (stack unchanged), of this ref's VM:
+	// fromStack without looking the VM up again.
+	LuaRef refTop() const;
 
 	void release() noexcept;
 
