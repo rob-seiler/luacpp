@@ -2,6 +2,7 @@
 #define LUACPP_LUAREF_HPP
 
 #include "Basics.hpp"
+#include "FieldProxy.hpp"
 #include "Stack.hpp"
 #include "StackGuard.hpp"
 #include "Table.hpp"
@@ -166,8 +167,20 @@ public:
 	/// Whether @p state belongs to this ref's VM (false for an empty ref).
 	[[nodiscard]] bool belongsTo(lua_State* state) const noexcept;
 
+	/**
+	 * @brief A path into the referenced table: `cfg["window"]["width"].get<int>()`.
+	 *        Resolved only by get / tryGet / set / ref; see FieldProxy.
+	 *
+	 * Started from a temporary LuaRef, the proxy takes the ref over.
+	 */
+	template <typename Key>
+	[[nodiscard]] FieldProxy<detail::RefRoot, Key> operator[](Key key) const&;
+	template <typename Key>
+	[[nodiscard]] FieldProxy<detail::OwnedRefRoot, Key> operator[](Key key) &&;
+
 private:
 	friend class detail::CallbackCall;
+	friend struct detail::LuaRefAccess;
 
 	// The VM's main thread; throws std::logic_error for an empty ref or a
 	// VM that is gone.
@@ -224,6 +237,39 @@ struct Stack<LuaRef> {
 		return LuaRef::fromStack(state, index);
 	}
 };
+
+// FieldProxy members that need the complete LuaRef.
+
+namespace detail {
+struct OwnedRefRoot {
+	LuaRef ref;
+	lua_State* state() const { return LuaRefAccess::stateOf(ref); }
+	void push(lua_State* state) const { ref.push(state); }
+	static constexpr const char* name() noexcept { return "(ref)"; }
+};
+} // namespace detail
+
+template <typename Root, typename... Keys>
+LuaRef FieldProxy<Root, Keys...>::ref() && {
+	lua_State* state = m_root.state();
+	if (state == nullptr) throw TypeMismatchException(Type::Table, Type::Nil, describe(0).c_str());
+	const StackGuard guard(state, 0);
+	std::size_t broken = 0;
+	const Type type = walk<sizeof...(Keys)>(state, broken);
+	if (broken != kWhole) throw TypeMismatchException(Type::Table, type, describe(broken).c_str());
+	return LuaRef::fromStack(state, -1);
+}
+
+template <typename Key>
+FieldProxy<detail::RefRoot, Key> LuaRef::operator[](Key key) const& {
+	return FieldProxy<detail::RefRoot, Key>(detail::RefRoot{this}, std::tuple<Key>(std::move(key)));
+}
+
+template <typename Key>
+FieldProxy<detail::OwnedRefRoot, Key> LuaRef::operator[](Key key) && {
+	return FieldProxy<detail::OwnedRefRoot, Key>(detail::OwnedRefRoot{std::move(*this)},
+	                                             std::tuple<Key>(std::move(key)));
+}
 
 } // namespace Lua
 

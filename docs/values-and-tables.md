@@ -244,6 +244,39 @@ for (const auto& [key, value] : map) {
 }
 ```
 
+### Paths into nested tables: `variables[...]`
+
+`variables["name"]` starts a path at a global; every further `[key]` goes
+one table deeper. Building the path reads nothing and cannot fail: the path is
+resolved only by `get`, `tryGet`, `set` (or `=`) and `ref`, in one walk on
+the Lua stack without registry references:
+
+```c++
+lua.loadAndExecuteScript("config = { window = { width = 800 }, plugins = { 'a', 'b' } }");
+
+int width = lua.variables["config"]["window"]["width"].get<int>();   // throws if missing
+std::optional<std::string> first = lua.variables["config"]["plugins"][1].tryGet<std::string>();
+std::optional<int> depth = lua.variables["config"]["nested"]["x"].tryGet<int>(); // nullopt
+
+lua.variables["config"]["window"]["height"] = 600;                  // or .set(600)
+Lua::LuaRef window = lua.variables["config"]["window"].ref();        // keep the table
+```
+
+| | the path is broken (a step is not a table) | the value has another type |
+|---|---|---|
+| `get<T>()` | `TypeMismatchException` ("config.window: …") | `TypeMismatchException` |
+| `tryGet<T>()` | `std::nullopt` | `std::nullopt` |
+| `set(v)` / `= v` | `TypeMismatchException`; nothing is created on the way | — |
+| `ref()` | `TypeMismatchException`; a missing last key gives a nil ref | — |
+
+A `LuaRef` starts a path the same way: `cfg["window"]["width"].get<int>()`.
+Keys may be strings and integers (and any other key type), mixed. Access is
+raw, as everywhere on the host side.
+
+A path lives for one expression: its keys may point into temporaries, so it
+cannot be stored (`auto p = lua.variables["a"]; p.get<int>()` does not
+compile). Keep a value with `ref()` instead.
+
 ### Nested tables: `variables.withTableDo`
 
 For tables with mixed value types or nested structures, `variables.withTableDo` hands you a `Table` object scoped to a callback. The table is automatically popped off the stack when the callback returns.

@@ -145,6 +145,27 @@ LUA_API int luacpp_rawgetreffield(lua_State* L, int ref, const char* name) {
 	return type;
 }
 
+LUA_API int luacpp_rawfield(lua_State* L, const char* name) {
+	lua_lock(L);
+	TValue* top = s2v(L->top.p - 1);
+	// The table stays on the stack while luaS_new allocates; the field
+	// overwrites it only after the lookup.
+	TString* key = luaS_new(L, name);
+	if (!lookupStr(L, hvalue(top), key, top)) setnilvalue(top);
+	const int type = ttype(top);
+	lua_unlock(L);
+	return type;
+}
+
+LUA_API int luacpp_rawindex(lua_State* L, lua_Integer n) {
+	lua_lock(L);
+	TValue* top = s2v(L->top.p - 1);
+	if (!lookupInt(L, hvalue(top), n, top)) setnilvalue(top);
+	const int type = ttype(top);
+	lua_unlock(L);
+	return type;
+}
+
 LUA_API int luacpp_raise(lua_State* L, int memoryError) {
 	if (memoryError) {
 		// As luaM_error: the protected call catching it sets the preallocated

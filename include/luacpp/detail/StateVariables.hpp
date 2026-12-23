@@ -81,6 +81,18 @@ public:
 		return LuaRef::fromStack(m_state, -1);
 	}
 
+	/**
+	 * @brief A path from the global @p key into nested tables:
+	 *        `lua.variables["config"]["window"]["width"].get<int>()`, or
+	 *        `= 800` to write. Resolved only by get / tryGet / set / ref, raw,
+	 *        without registry references on the way; see FieldProxy.
+	 */
+	template <typename Key>
+	[[nodiscard]] FieldProxy<detail::GlobalsRoot, Key> operator[](Key key) const {
+		return FieldProxy<detail::GlobalsRoot, Key>(detail::GlobalsRoot{m_state},
+		                                            std::tuple<Key>(std::move(key)));
+	}
+
 	/// Write @p value into the global named @p name.
 	template <typename T>
 	void write(const char* name, T value) {
