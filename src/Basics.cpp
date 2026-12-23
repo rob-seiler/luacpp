@@ -1,5 +1,6 @@
 #include <Basics.hpp>
 #include <lua/lua.hpp>
+#include <luacpp_fastpath.h>
 
 namespace Lua {
 
@@ -37,19 +38,14 @@ void Basics::popStack(lua_State* state, int numValues) {
 // Raw on the globals table: a script may give _G a metatable, and its
 // __index / __newindex would run (and could raise) outside any pcall.
 Type Basics::pushGlobal(lua_State* state, const char* name) {
-	lua_rawgeti(state, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
-	lua_pushstring(state, name);
-	const auto type = static_cast<Type>(lua_rawget(state, -2));
-	lua_remove(state, -2);
-	return type;
+	return static_cast<Type>(luacpp_rawgetglobal(state, name));
 }
 
 void Basics::setGlobal(lua_State* state, const char* name) {
 	// [value] -> []
 	lua_rawgeti(state, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS); // [value, G]
-	lua_insert(state, -2);                                   // [G, value]
-	lua_pushstring(state, name);                             // [G, value, key]
-	lua_insert(state, -2);                                   // [G, key, value]
+	lua_pushstring(state, name);                             // [value, G, key]
+	lua_rotate(state, -3, -1);                               // [G, key, value]
 	lua_rawset(state, -3);
 	lua_pop(state, 1);
 }
@@ -110,4 +106,4 @@ int Basics::error(lua_State* state, const char* message) {
 	return luaL_error(state, "%s", message);
 }
 
-} //namespace Lua
+} //namespace Lua
