@@ -245,6 +245,9 @@ struct OwnedRefRoot {
 	LuaRef ref;
 	lua_State* state() const { return LuaRefAccess::stateOf(ref); }
 	void push(lua_State* state) const { ref.push(state); }
+	bool pushField(lua_State* state, const char* key, Type& type) const {
+		return refFieldStep(state, ref, key, type);
+	}
 	static constexpr const char* name() noexcept { return "(ref)"; }
 };
 } // namespace detail

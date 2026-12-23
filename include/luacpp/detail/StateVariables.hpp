@@ -96,8 +96,14 @@ public:
 	/// Write @p value into the global named @p name.
 	template <typename T>
 	void write(const char* name, T value) {
-		Stack<T>::push(m_state, std::move(value));
-		Basics::setGlobal(m_state, name);
+		Basics::pushGlobalsAndKey(m_state, name);
+		try {
+			Stack<T>::push(m_state, std::move(value));
+		} catch (...) {
+			Basics::popStack(m_state, 2); // the globals table and the key
+			throw;
+		}
+		Basics::setGlobalAndPop(m_state);
 	}
 
 	/// Read a global table as a Generic→Generic map (empty if not a table).

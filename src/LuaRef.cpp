@@ -157,6 +157,10 @@ lua_State* detail::LuaRefAccess::stateOf(const LuaRef& ref) {
 	return ref.m_main;
 }
 
+int detail::LuaRefAccess::registryIndex(const LuaRef& ref) noexcept {
+	return ref.m_ref;
+}
+
 LuaRef LuaRef::refTop() const {
 	reserve(m_main, 2);
 	LuaRef ref;
