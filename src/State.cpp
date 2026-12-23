@@ -368,6 +368,14 @@ void State::registerNativeFunction(const char* name, NativeFunction func, int nu
 void State::registerMethod(const char* name, Method method) {
 	// Owner-only: dispatchMethod captures `this`, m_callbacks is per-State.
 	requireOwnedState("registerMethod");
+	if (!m_context->ownsVM) {
+		// A borrowed VM outlives this State and its context: the function
+		// would stay in the VM with nothing behind it.
+		throw std::logic_error(
+			"registerMethod: this State only borrows its VM (it wraps a coroutine of a VM "
+			"luacpp did not create); the callback would die with the State while the VM "
+			"keeps the function. Use registerNativeFunction instead.");
+	}
 	m_callbacks.push_back(std::move(method));
 	// Upvalue 3, the context, lives as long as the VM can run the closure and
 	// tells dispatchMethod whether upvalue 2 is still alive.

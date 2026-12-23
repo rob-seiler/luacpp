@@ -194,7 +194,10 @@ Rules:
   `std::logic_error`. Coroutines of the same VM are fine.
 - A ref may outlive its `State`: every access then throws `std::logic_error`,
   destroying it does nothing. The order in which a host tears things down
-  does not matter.
+  does not matter. With a VM luacpp only borrows (a `State` around a
+  coroutine of a VM it did not create), this happens when the last wrapper
+  goes, while the VM runs on; the ref's registry slot then stays until the VM
+  closes. Keep such a wrapper alive as long as its refs.
 - A C++ object that holds a ref to a Lua value which in turn keeps the object
   alive (a cycle through a userdata) is never collected before the VM
   closes.
