@@ -38,6 +38,14 @@ LUA_API int luacpp_rawgetglobal(lua_State* L, const char* name);
 /// error like lua_pushstring.
 LUA_API int luacpp_rawgetreffield(lua_State* L, int ref, const char* name);
 
+/// Replaces the table on top of the stack by its field @p name, read raw, and
+/// returns the field's type: one step of a path, without a push. The value on
+/// top must be a table. Raises a memory error like lua_pushstring.
+LUA_API int luacpp_rawfield(lua_State* L, const char* name);
+
+/// luacpp_rawfield for the integer key @p n.
+LUA_API int luacpp_rawindex(lua_State* L, lua_Integer n);
+
 /// Raises the value on top as lua_error does, or with @p memoryError a
 /// memory error (status LUA_ERRMEM, Lua's own "not enough memory" message),
 /// which lua_error cannot raise. Does not return.

@@ -20,7 +20,13 @@ namespace Lua {
 
 namespace detail {
 class CallbackCall; // Function.hpp
+struct LuaRefAccess; // FieldProxy.hpp
+struct RefRoot;
+struct OwnedRefRoot;
 }
+
+template <typename Root, typename... Keys>
+class FieldProxy; // FieldProxy.hpp
 
 /**
  * @brief Strong reference to a Lua value (any type), held from C++.
@@ -166,8 +172,20 @@ public:
 	/// Whether @p state belongs to this ref's VM (false for an empty ref).
 	[[nodiscard]] bool belongsTo(lua_State* state) const noexcept;
 
+	/**
+	 * @brief A path into the referenced table: `cfg["window"]["width"].get<int>()`.
+	 *        Resolved only by get / tryGet / set / ref; see FieldProxy.
+	 *
+	 * Started from a temporary LuaRef, the proxy takes the ref over.
+	 */
+	template <typename Key>
+	[[nodiscard]] FieldProxy<detail::RefRoot, Key> operator[](Key key) const&;
+	template <typename Key>
+	[[nodiscard]] FieldProxy<detail::OwnedRefRoot, Key> operator[](Key key) &&;
+
 private:
 	friend class detail::CallbackCall;
+	friend struct detail::LuaRefAccess;
 
 	// The VM's main thread; throws std::logic_error for an empty ref or a
 	// VM that is gone.
@@ -226,5 +244,7 @@ struct Stack<LuaRef> {
 };
 
 } // namespace Lua
+
+#include "FieldProxy.hpp" // LuaRef::operator[]
 
 #endif // LUACPP_LUAREF_HPP

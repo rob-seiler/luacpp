@@ -21,6 +21,7 @@ module;
 #include <luacpp/Function.hpp>
 #include <luacpp/Generic.hpp>
 #include <luacpp/IsolatedRun.hpp>
+#include <luacpp/FieldProxy.hpp>
 #include <luacpp/LuaRef.hpp>
 #include <luacpp/Metatable.hpp>
 #include <luacpp/PoolAllocator.hpp>
@@ -47,6 +48,7 @@ using ::Lua::Table;
 using ::Lua::Registry;
 using ::Lua::File;
 using ::Lua::LuaRef;
+using ::Lua::FieldProxy;
 using ::Lua::IsolatedRun;
 using ::Lua::IsolationOptions;
 

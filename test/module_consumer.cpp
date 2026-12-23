@@ -99,6 +99,15 @@ int testOverloads() {
 
 }  // namespace
 
+int testFieldProxy() {
+    Lua::State lua;
+    lua.loadAndExecuteScript("config = { window = { width = 800 } }");
+    lua.variables["config"]["window"]["height"] = 600;
+    auto w = lua.variables["config"]["window"]["width"].tryGet<int>();
+    auto h = lua.variables["config"]["window"]["height"].tryGet<int>();
+    return (w && *w == 800 && h && *h == 600) ? 0 : 1;
+}
+
 int main() {
     if (testReadWriteVariable() != 0) return 10;
     if (testNativeFunctionRoundtrip() != 0) return 20;
@@ -107,5 +116,6 @@ int main() {
     if (testSpanArgsArray() != 0) return 50;
     if (testFacadeTypeNamable() != 0) return 60;
     if (testOverloads() != 0) return 70;
+    if (testFieldProxy() != 0) return 80;
     return 0;
 }
