@@ -15,6 +15,9 @@ import os
 import re
 import sys
 
+RUNNING = re.compile(r"^Running clang-tidy for (\d+) files")
+PROGRESS = re.compile(r"^\[\s*\d+/\s*\d+\]")
+CRASH = re.compile(r"^(Stack dump:|PLEASE submit a bug report)")
 FINDING = re.compile(r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<kind>warning|error|fatal error): "
                      r"(?P<msg>.*?)(?: \[(?P<checks>[\w.,-]+)\])?$")
 
@@ -50,8 +53,16 @@ def main():
 
     baseline = read_baseline(args.baseline)
     findings = {}  # (file, line, col, check) -> message; headers repeat per TU
+    expected, processed, crashed = None, 0, False
     with open(args.log, encoding="utf-8", errors="replace") as f:
         for raw in f:
+            m = RUNNING.match(raw)
+            if m:
+                expected = int(m[1])
+            elif PROGRESS.match(raw):
+                processed += 1
+            elif CRASH.match(raw):
+                crashed = True
             m = FINDING.match(raw.rstrip())
             if not m:
                 continue
@@ -69,7 +80,19 @@ def main():
     new = sorted(key for key in findings if key[3] not in baseline)
     fixed = sorted(baseline - set(per_check))
 
+    # run-clang-tidy exits non-zero on any finding, so CI ignores its status:
+    # a run that analyzed nothing, stopped early or crashed fails here.
+    incomplete = None
+    if not expected:
+        incomplete = "the log does not show clang-tidy analyzing any file"
+    elif processed != expected:
+        incomplete = f"clang-tidy processed {processed} of {expected} files"
+    elif crashed:
+        incomplete = "clang-tidy crashed (stack dump in the log)"
+
     out = ["# clang-tidy report", ""]
+    if incomplete:
+        out += [f"**Run incomplete:** {incomplete}. See clang-tidy.log.", ""]
     out.append(f"{len(findings)} findings in {len(per_check)} checks; "
                f"{len(new)} outside the baseline.")
     out.append("")
@@ -96,7 +119,9 @@ def main():
     with open(args.report, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out))
     print(f"{len(findings)} findings, {len(new)} outside the baseline -> {args.report}")
-    return 1 if new else 0
+    if incomplete:
+        print(f"error: {incomplete}", file=sys.stderr)
+    return 1 if new or incomplete else 0
 
 
 if __name__ == "__main__":

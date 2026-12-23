@@ -80,6 +80,21 @@ function(luaembed_require_lto)
 	endif()
 endfunction()
 
+# The single source of luaembed's version is include/luaembed/detail/ProjectVersion.hpp
+# (also read by Lua::LuaEmbedVersion); project() and the package version file
+# take it from there.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/luaembed/detail/ProjectVersion.hpp
+	LUAEMBED_VERSION_LINES REGEX "^#define LUAEMBED_VERSION_(MAJOR|MINOR|PATCH) [0-9]+$")
+foreach(part MAJOR MINOR PATCH)
+	string(REGEX REPLACE ".*#define LUAEMBED_VERSION_${part} ([0-9]+).*" "\\1"
+		LUAEMBED_VERSION_${part} "${LUAEMBED_VERSION_LINES}")
+endforeach()
+# Before the flag handling below: project() enables the languages, so MSVC is
+# known there and CMAKE_<LANG>_FLAGS already hold the toolchain's and the
+# user's flags (CXXFLAGS, toolchain files) when the sanitizer and coverage
+# flags are appended.
+project(luaembed VERSION ${LUAEMBED_VERSION_MAJOR}.${LUAEMBED_VERSION_MINOR}.${LUAEMBED_VERSION_PATCH})
+
 if(LUAEMBED_SANITIZE)
 	if(MSVC)
 		string(APPEND CMAKE_C_FLAGS " /fsanitize=address")
@@ -136,16 +151,6 @@ endif()
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/extern/lua) # CURRENT: luaembed may be a subproject
 
-# The single source of luaembed's version is include/luaembed/detail/ProjectVersion.hpp
-# (also read by Lua::LuaEmbedVersion); project() and the package version file
-# take it from there.
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/luaembed/detail/ProjectVersion.hpp
-	LUAEMBED_VERSION_LINES REGEX "^#define LUAEMBED_VERSION_(MAJOR|MINOR|PATCH) [0-9]+$")
-foreach(part MAJOR MINOR PATCH)
-	string(REGEX REPLACE ".*#define LUAEMBED_VERSION_${part} ([0-9]+).*" "\\1"
-		LUAEMBED_VERSION_${part} "${LUAEMBED_VERSION_LINES}")
-endforeach()
-project(luaembed VERSION ${LUAEMBED_VERSION_MAJOR}.${LUAEMBED_VERSION_MINOR}.${LUAEMBED_VERSION_PATCH})
 if(LUAEMBED_ENABLE_LTO)
 	luaembed_require_lto()
 	# Directory scope: luaembed and the tests, examples and benchmarks below

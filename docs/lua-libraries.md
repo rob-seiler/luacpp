@@ -44,7 +44,7 @@ lua.openLibrary(Lua::State::LibMath | Lua::State::LibString);
 For libraries you do not need straight away, `preloadLibrary` registers them in `package.preload` so scripts can pull them in on demand via `require()`. Until a `require` call runs, the library's globals are absent — useful for keeping the script-visible environment minimal at startup.
 
 ```c++
-Lua::State lua(Lua::State::LibPackage);
+Lua::State lua(Lua::State::LibBase | Lua::State::LibPackage);
 lua.preloadLibrary(Lua::State::LibMath);
 
 lua.loadAndExecuteScript(R"(

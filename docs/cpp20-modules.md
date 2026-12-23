@@ -49,7 +49,7 @@ Everything in the `Lua::` namespace that consumers would normally reach through 
 
 ## Validation
 
-When `LUAEMBED_BUILD_MODULE=ON` is set and the GoogleTest submodule is available, CMake also builds and registers `Module.ConsumerSmokeTest` — a tiny executable that reaches the library exclusively through `import luaembed;` (no header includes) and exercises variable round-trip, native-function registration, string passing and the version constant. CTest runs it automatically alongside the gtest suite. CI runs the same configuration on MSVC + windows-latest as a dedicated `build_module` job so the module surface is validated end-to-end on every push.
+When `LUAEMBED_BUILD_MODULE=ON` is set, CMake also builds and registers `Module.ConsumerSmokeTest` — a tiny executable that reaches the library exclusively through `import luaembed;` (no header includes) and exercises variable round-trip, native-function registration, string passing and the version constant. CTest runs it automatically alongside the gtest suite. CI runs the same configuration on MSVC + windows-latest as a dedicated `build_module` job so the module surface is validated end-to-end on every push.
 
 ## When not to use the module
 

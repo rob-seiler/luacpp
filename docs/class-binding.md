@@ -430,7 +430,10 @@ application and a plugin built with different compilers can share one
 `lua_State` and still recognize each other's bound types. (Previously the
 default was `typeid(T).name()`, which is compiler-specific; a host and
 plugin built against versions on different sides of v0.3.0 or v0.5.0 will
-not match either — upgrade both sides together.)
+not match either — upgrade both sides together.) Toolchains without a
+constexpr `__PRETTY_FUNCTION__` (GCC 8, or `LUAEMBED_HAS_STABLE_TYPENAME=0`)
+fall back to `typeid(T).name()`; their names match only builds with the same
+compiler, see [Incomplete toolchains](toolchains.md).
 
 The name is visible wherever Lua uses the metatable's `__name` field: the
 default `tostring()` output (`luaembed.Vec: 0x0000019f...`) and type-check

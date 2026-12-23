@@ -70,8 +70,8 @@ After the call, the original `std::string` is moved-from — don't access it. `t
 
 `transferOwnership` works for any container `T` that is *node-address-stable under move* — that is, moving the container does not relocate its elements. The standard library types this includes are:
 
-- `std::map`, `std::unordered_map`
+- `std::vector`, `std::map`, `std::unordered_map`
 - `std::list`, `std::deque`
 - `std::string` (special-cased: the SBO/heap split from `pushExternalString` is mirrored here)
 
-Vectors and arrays do *not* qualify, because moving them can change element addresses. The typical pattern is: build a `std::map<std::string, std::string>` of payloads on the host side, push individual values via `pushExternalString`, then hand the whole map to `transferOwnership` so all referenced buffers stay anchored together.
+`transferOwnership` move-constructs the container, which hands over the element storage of all of these. `std::array` and C arrays do *not* qualify: moving them moves each element to a new address. The typical pattern is: build a `std::map<std::string, std::string>` of payloads on the host side, push individual values via `pushExternalString`, then hand the whole map to `transferOwnership` so all referenced buffers stay anchored together.
