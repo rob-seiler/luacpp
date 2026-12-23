@@ -213,7 +213,7 @@ bool usesDispatcher(lua_State* L, int mt) {
 // their descendants are on it too.
 void switchToDispatcher(lua_State* L, int mt, int depth) {
 	if (depth > kMaxInheritanceDepth || usesDispatcher(L, mt)) return;
-	luaL_checkstack(L, 6, "luacpp: switchToDispatcher");
+	luaL_checkstack(L, 6, "luaembed: switchToDispatcher");
 
 	getOrCreateTable(L, mt, "__methods");
 	getOrCreateTable(L, mt, "__getters");
@@ -239,7 +239,7 @@ void switchToDispatcher(lua_State* L, int mt, int depth) {
 // it: a newly declared base can add a path (and with it an ambiguity).
 void clearCastCaches(lua_State* L, int mt, int depth) {
 	if (depth > kMaxInheritanceDepth) return;
-	luaL_checkstack(L, 4, "luacpp: clearCastCaches");
+	luaL_checkstack(L, 4, "luaembed: clearCastCaches");
 	if (CastBlock* casts = castBlock(L, mt, false)) casts->clear();
 
 	if (pushDerived(L, mt)) {
@@ -294,7 +294,7 @@ void pushBaseSubTable(lua_State* L, int order, lua_Integer i, const char* sub) {
 }
 
 void rebuildChains(lua_State* L, int mt, int record) {
-	luaL_checkstack(L, 8, "luacpp: rebuildChains");
+	luaL_checkstack(L, 8, "luaembed: rebuildChains");
 	getOrCreateTable(L, record, kBaseOrderField);
 	const int order = lua_gettop(L);
 	const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, order));
@@ -353,7 +353,7 @@ int pairsIterator(lua_State* L) {
 
 } // anonymous namespace
 
-bool isLuacppDispatcher(int (*f)(lua_State*)) noexcept {
+bool isLuaEmbedDispatcher(int (*f)(lua_State*)) noexcept {
 	return f == propertyIndexDispatcher || f == propertyNewindexDispatcher || f == pairsIterator;
 }
 

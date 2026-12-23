@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/LuaRef.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/LuaRef.hpp>
 
 #include <cmath>
 #include <limits>

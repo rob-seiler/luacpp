@@ -1,6 +1,6 @@
 #include <State.hpp>
 #include <lua/lua.hpp>
-#include <luacpp_fastpath.h>
+#include <luaembed_fastpath.h>
 
 #include "Limits.hpp"
 #include "LuaCompat.hpp"
@@ -23,7 +23,7 @@ constexpr std::size_t kMaxStackSlots = LUAI_MAXSTACK;
 constexpr std::size_t kMaxStackSlots = 1000000;
 #endif
 
-#if LUACPP_HAS_EXTERNAL_STRINGS
+#if LUAEMBED_HAS_EXTERNAL_STRINGS
 // Detects whether s.data() points into the std::string object itself (Short
 // String Optimization). Portable across libstdc++, libc++ and MSVC. uintptr_t
 // conversion sidesteps the UB of comparing pointers from different objects.
@@ -35,7 +35,7 @@ bool hasInlineStorage(const std::string& s) {
 #endif
 
 // Statuses for which Lua left an error object on the top of the stack.
-// Everything else (Ok, Yield, and the synthetic luacpp-side codes with
+// Everything else (Ok, Yield, and the synthetic luaembed-side codes with
 // negative values) carries its message inline and must NOT trigger a
 // stack pop — luaL_tolstring on whatever happens to be at -1 would
 // stringify a bogus value (or push nil on an empty stack).
@@ -47,7 +47,7 @@ bool hasStackError(Lua::LuaError::Status s) {
 		case S::MemoryError:
 		case S::MsgHandlerError:
 		case S::FileError:
-		case S::Interrupted:     // luacpp-detected, but Lua raised the error
+		case S::Interrupted:     // luaembed-detected, but Lua raised the error
 		case S::BudgetExceeded:
 			return true;
 		default:
@@ -234,7 +234,7 @@ State::~State() {
 	detail::StateRegistry::release(m_context);
 }
 
-#if LUACPP_HAS_EXTERNAL_STRINGS
+#if LUAEMBED_HAS_EXTERNAL_STRINGS
 void State::pushExternalString(const std::string& s) {
 	if (hasInlineStorage(s)) {
 		// SBO: bytes live inside the std::string object. Referencing them
@@ -373,7 +373,7 @@ void State::registerMethod(const char* name, Method method) {
 		// would stay in the VM with nothing behind it.
 		throw std::logic_error(
 			"registerMethod: this State only borrows its VM (it wraps a coroutine of a VM "
-			"luacpp did not create); the callback would die with the State while the VM "
+			"luaembed did not create); the callback would die with the State while the VM "
 			"keeps the function. Use registerNativeFunction instead.");
 	}
 	m_callbacks.push_back(std::move(method));
@@ -457,7 +457,7 @@ bool State::collectGarbageStep(int kilobytes) {
 }
 
 LuaRef State::newTable(int arraySize, int fieldCount) {
-	if (!lua_checkstack(m_state, 1)) throw std::runtime_error("luacpp: newTable: Lua stack overflow");
+	if (!lua_checkstack(m_state, 1)) throw std::runtime_error("luaembed: newTable: Lua stack overflow");
 	lua_createtable(m_state, arraySize, fieldCount);
 	StackGuard guard(m_state); // pops the table, also when fromStack throws
 	return LuaRef::fromStack(m_state, -1);
@@ -531,7 +531,7 @@ int State::dispatchMethod(lua_State* state) {
 
 bool State::loadFunction(const detail::CString& funcName) {
 	// Raw lookup (no __index on _G) in one call: this runs on every host call.
-	if (luacpp_rawgetglobal(m_state, funcName.get()) == LUA_TFUNCTION) {
+	if (luaembed_rawgetglobal(m_state, funcName.get()) == LUA_TFUNCTION) {
 		return true; // function left on the stack for the caller to invoke
 	}
 	lua_pop(m_state, 1); // not a function — don't leak the pushed value

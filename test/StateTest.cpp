@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/TypeMismatchException.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/TypeMismatchException.hpp>
 #include <lua/lua.hpp>
 
 #include "TestSupport.hpp"
@@ -9,7 +9,7 @@
 #include <array>
 #include <memory>
 #include <stdexcept>
-#if LUACPP_HAS_SPAN
+#if LUAEMBED_HAS_SPAN
 #include <span>
 #endif
 
@@ -220,7 +220,7 @@ TEST_F(StateTest, executeFunctionWithArgsArrayPointerLength) {
 	EXPECT_EQ(script.getStackSize(), 0);
 }
 
-#if LUACPP_HAS_SPAN
+#if LUAEMBED_HAS_SPAN
 // The std::span overload must produce the same result as (pointer, length),
 // and must accept a span of const elements (read-only argument range).
 TEST_F(StateTest, executeFunctionWithArgsArraySpan) {
@@ -242,7 +242,7 @@ TEST_F(StateTest, executeFunctionWithArgsArraySpan) {
 	              "span<const int> overload must strip const from the result type");
 	EXPECT_EQ(script.getStackSize(), 0);
 }
-#endif // LUACPP_HAS_SPAN
+#endif // LUAEMBED_HAS_SPAN
 
 // Both load-and-execute and execute paths must invoke the configured error
 // handler so callers can inspect failures uniformly.
@@ -542,7 +542,7 @@ TEST_F(StateTest, vmStaysAliveWhileBorrowedReferencesExist) {
 	EXPECT_EQ(*g, "hello");
 }
 
-// Wrapping a user-created lua_State transfers ownership to luacpp: the
+// Wrapping a user-created lua_State transfers ownership to luaembed: the
 // wrapper's destructor calls lua_close on the VM, and the caller must NOT
 // call lua_close themselves afterwards.
 TEST_F(StateTest, wrappingRawLuaStateTransfersOwnership) {

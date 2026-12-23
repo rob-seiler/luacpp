@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/StackGuard.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/StackGuard.hpp>
 
 #include <stdexcept>
 

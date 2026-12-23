@@ -32,7 +32,7 @@ const ArrayViewBox& checkView(lua_State* L, int index) {
 		ok = lua_rawequal(L, -1, -2);
 		lua_pop(L, 2);
 	}
-	if (!ok) luaL_typeerror(L, index, "luacpp.arrayview");
+	if (!ok) luaL_typeerror(L, index, "luaembed.arrayview");
 	const ArrayViewBox& view = *static_cast<ArrayViewBox*>(box);
 	if (view.source == nullptr || view.alive.expired()) {
 		luaL_error(L, "the data of this array view is no longer available");
@@ -106,7 +106,7 @@ void pushArrayViewMetatable(lua_State* L) {
 	lua_setfield(L, -2, "__newindex");
 	lua_pushcfunction(L, viewGc);
 	lua_setfield(L, -2, "__gc");
-	lua_pushliteral(L, "luacpp.arrayview");
+	lua_pushliteral(L, "luaembed.arrayview");
 	lua_setfield(L, -2, "__name");
 	lua_pushboolean(L, 0);
 	lua_setfield(L, -2, "__metatable"); // not reachable/replaceable from Lua
@@ -175,7 +175,7 @@ std::shared_ptr<const ArrayViewSource> makeArrayViewSource(const void* data, std
 	case ElementType::Float: return source(float{});
 	case ElementType::Double: return source(double{});
 	}
-	throw std::invalid_argument("luacpp: AnyArrayView with an unknown ElementType");
+	throw std::invalid_argument("luaembed: AnyArrayView with an unknown ElementType");
 }
 
 void pushArrayView(lua_State* L, const std::shared_ptr<const ArrayViewSource>& source,

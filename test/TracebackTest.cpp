@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/ErrorHandling.hpp>
-#include <luacpp/State.hpp>
+#include <luaembed/ErrorHandling.hpp>
+#include <luaembed/State.hpp>
 
 #include "TestSupport.hpp" // dataFile
 

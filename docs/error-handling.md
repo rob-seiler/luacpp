@@ -1,6 +1,6 @@
 # Error handling and tracebacks
 
-Every failure luacpp encounters — load errors, runtime errors, luacpp-side
+Every failure LuaEmbed encounters — load errors, runtime errors, LuaEmbed-side
 detections like a missing function — is surfaced as a `Lua::LuaError` and
 routed through two per-VM slots: a passive **logger** and an active
 **handler**. Optionally, runtime errors can carry a full Lua stack
@@ -12,7 +12,7 @@ routed through two per-VM slots: a passive **logger** and an active
 ```c++
 struct LuaError {
     Category   category; // Load or Runtime
-    Status     status;   // mirrors Lua's codes, plus luacpp-side detections
+    Status     status;   // mirrors Lua's codes, plus luaembed-side detections
     LuaMessage message;  // Lua's error string, with parsing helpers
 };
 ```
@@ -21,10 +21,10 @@ struct LuaError {
 errors); `Category::Runtime` means a protected call failed. Positive
 `Status` values mirror Lua's own codes (`RuntimeError`, `SyntaxError`,
 `MemoryError`, `MsgHandlerError`, `FileError`); negative values are
-detections made by luacpp itself (`FunctionNotFound`,
+detections made by LuaEmbed itself (`FunctionNotFound`,
 `RegistryKeyNotFound`, `InvalidKey`, `StackOverflow`, `ResultTypeMismatch`, and `Interrupted` /
 `BudgetExceeded` from [execution limits](untrusted-scripts.md)) —
-`isLuacppError()` tells the two apart. `describe(status)` returns a stable
+`isLuaEmbedError()` tells the two apart. `describe(status)` returns a stable
 name for logging.
 
 `StackOverflow` means an `executeFunction*` call needs more Lua stack than
@@ -96,7 +96,7 @@ message is `(error object is a <type> value)`.
 
 A C++ exception thrown by a debug hook (`diagnostics.registerDebugHook`)
 becomes a Lua error `C++ exception: <what()>`, like one from a bound
-function; outside a call luacpp protects it is dropped. An exception
+function; outside a call LuaEmbed protects it is dropped. An exception
 thrown by a warning logger drops that warning: warnings never raise.
 
 ## Traceback support (opt-in)
@@ -109,7 +109,7 @@ game-engine console — enable traceback support:
 lua.diagnostics.setTracebackEnabled(true);
 ```
 
-From then on, every protected call luacpp makes (`loadAndExecuteScript`,
+From then on, every protected call LuaEmbed makes (`loadAndExecuteScript`,
 `executeScript`, `executeFunction` and friends) runs a `luaL_traceback`
 message handler, and `LuaError::message` carries the call stack **alongside**
 the error text — captured out-of-band, not glued into the message string:

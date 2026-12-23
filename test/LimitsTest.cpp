@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/Bind.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Bind.hpp>
 #include <lua/lua.hpp> // lua_gethook
 
 #include "TestSupport.hpp"
@@ -358,7 +358,7 @@ TEST(LimitsTest, TextOnlyPolicy) {
 	)"), Status::Ok);
 	EXPECT_EQ(lua.loadAndExecuteScript("assert(env.v == 1 and v == nil and w == 2)"), Status::Ok);
 
-	// luacpp's loaders.
+	// luaembed's loaders.
 	EXPECT_EQ(lua.loadAndExecuteScript(chunk.c_str()), Status::SyntaxError);
 	EXPECT_NE(lastMessage(log).find("binary"), std::string::npos);
 	EXPECT_EQ(lua.loadScript("key", chunk.c_str()), Status::SyntaxError);

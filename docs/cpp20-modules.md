@@ -1,9 +1,9 @@
 # C++20 module wrapper
 
-luacpp ships a thin C++20 module that re-exports the public headers as a named module called `luacpp`. Consumers can then write:
+LuaEmbed ships a thin C++20 module that re-exports the public headers as a named module called `luaembed`. Consumers can then write:
 
 ```cpp
-import luacpp;
+import luaembed;
 
 int main() {
     Lua::State lua;
@@ -12,15 +12,15 @@ int main() {
 }
 ```
 
-instead of pulling in `<luacpp/State.hpp>`, `<luacpp/Metatable.hpp>` and friends individually. For large downstream codebases the module surface gives the usual C++20 module compile-time benefits without forcing luacpp to restructure its internals — the static library and its headers remain authoritative; the `.cppm` is just a wrapper.
+instead of pulling in `<luaembed/State.hpp>`, `<luaembed/Metatable.hpp>` and friends individually. For large downstream codebases the module surface gives the usual C++20 module compile-time benefits without forcing LuaEmbed to restructure its internals — the static library and its headers remain authoritative; the `.cppm` is just a wrapper.
 
 ## Building
 
 The module is **opt-in**. The default build still produces only the static library against C++17:
 
 ```bash
-cmake -DLUACPP_BUILD_MODULE=ON ..
-cmake --build . --target luacpp_module
+cmake -DLUAEMBED_BUILD_MODULE=ON ..
+cmake --build . --target luaembed_module
 ```
 
 Requirements:
@@ -28,7 +28,7 @@ Requirements:
 - CMake **3.28** or newer (for `FILE_SET CXX_MODULES`).
 - A compiler with C++20 module support: Clang 16+, GCC 14+, MSVC 17.5+.
 
-The base library still builds with CMake 3.10 and C++17 — turning on `LUACPP_BUILD_MODULE` raises the bar only for the module target itself.
+The base library still builds with CMake 3.10 and C++17 — turning on `LUAEMBED_BUILD_MODULE` raises the bar only for the module target itself.
 
 ## Consuming the module
 
@@ -36,12 +36,12 @@ In CMake:
 
 ```cmake
 add_executable(myapp main.cpp)
-target_link_libraries(myapp PRIVATE luacpp::module)
+target_link_libraries(myapp PRIVATE luaembed::module)
 ```
 
-`luacpp::module` is an alias for the module target and transitively links the underlying static library, so a single `target_link_libraries` line wires up both the module surface and the runtime.
+`luaembed::module` is an alias for the module target and transitively links the underlying static library, so a single `target_link_libraries` line wires up both the module surface and the runtime.
 
-The module target is not installed: `LUACPP_INSTALL` exports only the static library and its headers. Consume the module from a build tree (`add_subdirectory` / `FetchContent`); an installed package is used through the headers.
+The module target is not installed: `LUAEMBED_INSTALL` exports only the static library and its headers. Consume the module from a build tree (`add_subdirectory` / `FetchContent`); an installed package is used through the headers.
 
 ## What is exported
 
@@ -49,7 +49,7 @@ Everything in the `Lua::` namespace that consumers would normally reach through 
 
 ## Validation
 
-When `LUACPP_BUILD_MODULE=ON` is set and the GoogleTest submodule is available, CMake also builds and registers `Module.ConsumerSmokeTest` — a tiny executable that reaches the library exclusively through `import luacpp;` (no header includes) and exercises variable round-trip, native-function registration, string passing and the version constant. CTest runs it automatically alongside the gtest suite. CI runs the same configuration on MSVC + windows-latest as a dedicated `build_module` job so the module surface is validated end-to-end on every push.
+When `LUAEMBED_BUILD_MODULE=ON` is set and the GoogleTest submodule is available, CMake also builds and registers `Module.ConsumerSmokeTest` — a tiny executable that reaches the library exclusively through `import luaembed;` (no header includes) and exercises variable round-trip, native-function registration, string passing and the version constant. CTest runs it automatically alongside the gtest suite. CI runs the same configuration on MSVC + windows-latest as a dedicated `build_module` job so the module surface is validated end-to-end on every push.
 
 ## When not to use the module
 

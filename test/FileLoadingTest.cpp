@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 
 #include "TestSupport.hpp" // dataFile
 
@@ -9,8 +9,8 @@
 #include <string>
 #include <system_error>
 
-#ifndef LUACPP_TEST_DATA_DIR
-#error "LUACPP_TEST_DATA_DIR not defined; CMake target_compile_definitions missing"
+#ifndef LUAEMBED_TEST_DATA_DIR
+#error "LUAEMBED_TEST_DATA_DIR not defined; CMake target_compile_definitions missing"
 #endif
 
 namespace Lua {
@@ -89,15 +89,15 @@ TEST(FileLoadingTest, ShebangLineIsSkippedKeepingLineNumbers) {
 TEST(FileLoadingTest, DirectoryIsAFileErrorNotAnEmptyChunk) {
 	State lua;
 	auto& errors = lua.diagnostics.installLogger<MemoryLogger>();
-	EXPECT_EQ(lua.loadAndExecuteScript(Lua::File(LUACPP_TEST_DATA_DIR)), LuaError::Status::FileError);
+	EXPECT_EQ(lua.loadAndExecuteScript(Lua::File(LUAEMBED_TEST_DATA_DIR)), LuaError::Status::FileError);
 
 	ASSERT_EQ(errors.entries().size(), 1u);
 	EXPECT_EQ(errors.entries().front().category, LuaError::Category::Load);
 }
 
-// Exercises std::filesystem::path itself; skipped when LUACPP_FILE_TYPE
+// Exercises std::filesystem::path itself; skipped when LUAEMBED_FILE_TYPE
 // injects another path type (File.hpp).
-#ifndef LUACPP_FILE_TYPE
+#ifndef LUAEMBED_FILE_TYPE
 TEST(FileLoadingTest, ShebangLineBeforeABinaryChunk) {
 	// As luaL_loadfile: no newline kept, the chunk must start with its signature.
 	std::string chunk;
@@ -107,7 +107,7 @@ TEST(FileLoadingTest, ShebangLineBeforeABinaryChunk) {
 		          LuaError::Status::Ok);
 		chunk = *dumper.variables.read<std::string>("b");
 	}
-	const Lua::File path = std::filesystem::temp_directory_path() / "luacpp_shebang_binary.luac";
+	const Lua::File path = std::filesystem::temp_directory_path() / "luaembed_shebang_binary.luac";
 	{
 		std::ofstream out(path, std::ios::binary);
 		ASSERT_TRUE(out.is_open());
@@ -142,7 +142,7 @@ TEST(FileLoadingTest, NonAsciiPath_LoadsAndExecutes) {
 	// replace with the path(std::u8string_view) constructor that became
 	// the canonical UTF-8 entry point in C++20.
 	const Lua::File path = std::filesystem::temp_directory_path() /
-		std::filesystem::u8path(u8"luacpp_tést_中文.lua");
+		std::filesystem::u8path(u8"luaembed_tést_中文.lua");
 	{
 		std::ofstream out(path, std::ios::binary);
 		ASSERT_TRUE(out.is_open()) << "ifstream could not create the fixture — "

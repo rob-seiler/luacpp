@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/Debug.hpp>
-#include <luacpp/State.hpp>
-#include <luacpp/WarningHandling.hpp>
+#include <luaembed/Debug.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/WarningHandling.hpp>
 
 #include <lua/lua.hpp>
 
@@ -108,7 +108,7 @@ TEST(WarningLoggerTest, multiPieceWarningStartingWithAtIsContent) {
 
 	// warn(a, b) emits two pieces: '@off' (tocont=1) then ' rest' (tocont=0).
 	// Lua's native warnfon would print "Lua warning: @off rest" because
-	// checkcontrol rejects the first piece (tocont != 0). luacpp must do the
+	// checkcontrol rejects the first piece (tocont != 0). luaembed must do the
 	// same — forward the assembled message to the logger, not eat it.
 	lua.loadAndExecuteScript("warn('@off', ' rest')");
 
@@ -205,7 +205,7 @@ TEST(WarningLoggerTest, defaultLeavesLuaNativeWarnfonActive) {
 	// Asymmetry with ErrorLogger by design: the WarningLogger slot starts
 	// EMPTY on a freshly constructed State. Lua 5.5's own warnfon stays
 	// active and writes "Lua warning: <msg>" to stderr. The point of this
-	// test is to lock down that we are NOT auto-installing a luacpp sink —
+	// test is to lock down that we are NOT auto-installing a luaembed sink —
 	// any future change that does would surface as our "[lua warning]" tag
 	// appearing in stderr, which we'd want to flag.
 	//
@@ -226,7 +226,7 @@ TEST(WarningLoggerTest, defaultLeavesLuaNativeWarnfonActive) {
 	const std::string text = captured.str();
 	EXPECT_EQ(text.find("[lua warning]"), std::string::npos)
 	    << "default WarningLogger slot must be empty — Lua's own warnfon "
-	       "should handle warn(), not a luacpp-tagged trampoline";
+	       "should handle warn(), not a luaembed-tagged trampoline";
 }
 
 TEST(WarningLoggerTest, anyWrapperConfiguresSharedWarningSink) {

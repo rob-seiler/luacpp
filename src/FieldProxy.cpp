@@ -1,7 +1,7 @@
 #include <FieldProxy.hpp>
 #include <LuaRef.hpp>
 #include <lua/lua.hpp>
-#include <luacpp_fastpath.h>
+#include <luaembed_fastpath.h>
 
 #include <stdexcept>
 #include <string>
@@ -13,7 +13,7 @@ void reservePathStack(lua_State* state) {
 	// The root, a key and its value; lua_checkstack, as there may be no
 	// protected frame on the host side.
 	if (!lua_checkstack(state, 3)) {
-		throw std::runtime_error("luacpp: FieldProxy: Lua stack overflow");
+		throw std::runtime_error("luaembed: FieldProxy: Lua stack overflow");
 	}
 }
 
@@ -28,20 +28,20 @@ Type rawGetStep(lua_State* state) {
 }
 
 Type rawFieldStep(lua_State* state, const char* key) {
-	return static_cast<Type>(luacpp_rawfield(state, key));
+	return static_cast<Type>(luaembed_rawfield(state, key));
 }
 
 Type rawIndexStep(lua_State* state, long long key) {
-	return static_cast<Type>(luacpp_rawindex(state, static_cast<lua_Integer>(key)));
+	return static_cast<Type>(luaembed_rawindex(state, static_cast<lua_Integer>(key)));
 }
 
 bool globalFieldStep(lua_State* state, const char* key, Type& type) {
-	type = static_cast<Type>(luacpp_rawgetglobal(state, key));
+	type = static_cast<Type>(luaembed_rawgetglobal(state, key));
 	return true;
 }
 
 bool refFieldStep(lua_State* state, const LuaRef& ref, const char* key, Type& type) {
-	const int t = luacpp_rawgetreffield(state, LuaRefAccess::registryIndex(ref), key);
+	const int t = luaembed_rawgetreffield(state, LuaRefAccess::registryIndex(ref), key);
 	if (t == LUA_TNONE) return false;
 	type = static_cast<Type>(t);
 	return true;

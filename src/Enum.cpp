@@ -112,7 +112,7 @@ bool testEnumValue(lua_State* L, int index, const void* key, EnumRange range,
 void registerEnum(lua_State* L, const void* key, const char* luaName,
                   const char* const* names, const std::int64_t* values, std::size_t count,
                   bool checked) {
-	luaL_checkstack(L, 6, "luacpp: registerEnum");
+	luaL_checkstack(L, 6, "luaembed: registerEnum");
 
 	// { [value] = name }: membership for value checking and the reverse
 	// lookup Color(4) -> "Blue". With aliases the first name wins.

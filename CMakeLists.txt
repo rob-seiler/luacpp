@@ -1,29 +1,29 @@
 # The policy range sets every policy up to 3.31 to NEW where CMake knows it
 # (older CMake ignores the upper bound). As a subproject this matters for
-# CMP0077 and CMP0126: a parent's normal variable (set(LUACPP_... ) before
+# CMP0077 and CMP0126: a parent's normal variable (set(LUAEMBED_... ) before
 # add_subdirectory / FetchContent) then wins over option() and set(CACHE)
 # already on the first configure.
 cmake_minimum_required(VERSION 3.10...3.31)
 
 # Top-level detection (PROJECT_IS_TOP_LEVEL needs CMake 3.21). Tests, examples
-# and install rules default to ON only when luacpp is the top-level project,
+# and install rules default to ON only when luaembed is the top-level project,
 # so a consumer using add_subdirectory / FetchContent gets just the library.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	set(LUACPP_IS_TOP_LEVEL ON)
+	set(LUAEMBED_IS_TOP_LEVEL ON)
 else()
-	set(LUACPP_IS_TOP_LEVEL OFF)
+	set(LUAEMBED_IS_TOP_LEVEL OFF)
 endif()
-option(LUACPP_BUILD_TESTS "Build luacpp's own tests (needs the googletest submodule)" ${LUACPP_IS_TOP_LEVEL})
-# A parent project that install(EXPORT)s its own targets linking luacpp::luacpp
-# needs this ON: the export set must contain luacpp and luacpp_lua.
-option(LUACPP_INSTALL "Generate install rules and the CMake package config" ${LUACPP_IS_TOP_LEVEL})
+option(LUAEMBED_BUILD_TESTS "Build luaembed's own tests (needs the googletest submodule)" ${LUAEMBED_IS_TOP_LEVEL})
+# A parent project that install(EXPORT)s its own targets linking luaembed::luaembed
+# needs this ON: the export set must contain luaembed and luaembed_lua.
+option(LUAEMBED_INSTALL "Generate install rules and the CMake package config" ${LUAEMBED_IS_TOP_LEVEL})
 
 # Off by default: favors the embedded/single-binary deployment model — no
 # shared libraries to ship, one artifact to distribute. Turn on when scripts
 # need to load C modules at runtime via require().
 #
 # Implications when ON:
-#   POSIX:   Lua stays static. Every executable linking luacpp_lua gets
+#   POSIX:   Lua stays static. Every executable linking luaembed_lua gets
 #            --export-dynamic (except on macOS, which exports by default) so
 #            dlopen'd modules resolve lua_* against its exported symbols at
 #            load time (extern/lua/CMakeLists.txt).
@@ -32,71 +32,71 @@ option(LUACPP_INSTALL "Generate install rules and the CMake package config" ${LU
 #            be deployed alongside the application. Windows PE/COFF has no
 #            equivalent to POSIX's process-wide symbol table, so a single
 #            shared Lua image is the only clean way to share state.
-option(LUACPP_ENABLE_CMODULE_LOADING
+option(LUAEMBED_ENABLE_CMODULE_LOADING
        "Allow Lua scripts to require() compiled C modules at runtime" OFF)
 
 # Off by default to keep the toolchain bar low (CMake 3.10 / C++17). Turning
 # this on additionally builds a C++20 named-module surface for the library —
-# consumers can then write `import luacpp;` instead of including individual
+# consumers can then write `import luaembed;` instead of including individual
 # headers. The static library and its headers stay authoritative; the module
 # is a thin re-export wrapper. Requires CMake >= 3.28 and a compiler with
 # C++20 module support (Clang 16+, GCC 14+, MSVC 17.5+).
-option(LUACPP_BUILD_MODULE
-       "Build the C++20 named module 'luacpp' alongside the static library" OFF)
+option(LUAEMBED_BUILD_MODULE
+       "Build the C++20 named module 'luaembed' alongside the static library" OFF)
 
-# Quality gates, used by CI; all off by default so consumers building luacpp
+# Quality gates, used by CI; all off by default so consumers building luaembed
 # as a subproject are not affected by new compiler warnings.
-option(LUACPP_WARNINGS_AS_ERRORS
-       "Treat compiler warnings in luacpp's own targets as errors" OFF)
+option(LUAEMBED_WARNINGS_AS_ERRORS
+       "Treat compiler warnings in luaembed's own targets as errors" OFF)
 # AddressSanitizer + UndefinedBehaviorSanitizer for every target (Lua and
 # googletest included: a sanitizer only sees reliably what it instrumented).
 # UBSan findings abort instead of being printed and ignored.
-option(LUACPP_SANITIZE "Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC)" OFF)
+option(LUAEMBED_SANITIZE "Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC)" OFF)
 # Coverage instrumentation (GCC/Clang, --coverage) for gcovr reports.
-option(LUACPP_COVERAGE "Build with coverage instrumentation (GCC/Clang)" OFF)
-# Link-time optimization for Lua and luacpp: the compiler can inline across
+option(LUAEMBED_COVERAGE "Build with coverage instrumentation (GCC/Clang)" OFF)
+# Link-time optimization for Lua and luaembed: the compiler can inline across
 # the binding/Lua boundary (host calls and bound methods 15-35 % faster).
 # Off by default: an LTO static library holds compiler IR, not machine code,
 # so an installed package links only with the same compiler version (MSVC)
 # or LTO-aware tools (GCC/Clang). A subproject build shares the parent's
 # toolchain and can turn it on.
-option(LUACPP_ENABLE_LTO "Build Lua and luacpp with link-time optimization" OFF)
+option(LUAEMBED_ENABLE_LTO "Build Lua and luaembed with link-time optimization" OFF)
 # Profile-guided optimization of Lua (GCC/Clang, docs/lua-pgo.md): build with
 # GENERATE, run your own workload, reconfigure the same build directory with
 # USE. A profile belongs to one compiler version and these sources, so none
-# ships with luacpp.
-set(LUACPP_LUA_PGO "" CACHE STRING "Profile-guided optimization of Lua: GENERATE or USE (GCC/Clang)")
-set_property(CACHE LUACPP_LUA_PGO PROPERTY STRINGS "" GENERATE USE)
-set(LUACPP_LUA_PGO_DIR "${CMAKE_BINARY_DIR}/lua-pgo" CACHE PATH
+# ships with luaembed.
+set(LUAEMBED_LUA_PGO "" CACHE STRING "Profile-guided optimization of Lua: GENERATE or USE (GCC/Clang)")
+set_property(CACHE LUAEMBED_LUA_PGO PROPERTY STRINGS "" GENERATE USE)
+set(LUAEMBED_LUA_PGO_DIR "${CMAKE_BINARY_DIR}/lua-pgo" CACHE PATH
     "Where a GENERATE build writes and a USE build reads the Lua profile")
 
 # Fails the configure if the toolchain cannot do LTO; needs an enabled
 # language, so it runs where the targets are made, not here.
-function(luacpp_require_lto)
+function(luaembed_require_lto)
 	include(CheckIPOSupported)
 	check_ipo_supported(RESULT supported OUTPUT reason)
 	if(NOT supported)
-		message(FATAL_ERROR "LUACPP_ENABLE_LTO: the toolchain does not support LTO: ${reason}")
+		message(FATAL_ERROR "LUAEMBED_ENABLE_LTO: the toolchain does not support LTO: ${reason}")
 	endif()
 endfunction()
 
-if(LUACPP_SANITIZE)
+if(LUAEMBED_SANITIZE)
 	if(MSVC)
 		string(APPEND CMAKE_C_FLAGS " /fsanitize=address")
 		string(APPEND CMAKE_CXX_FLAGS " /fsanitize=address")
 	else()
-		set(LUACPP_SANITIZE_FLAGS
+		set(LUAEMBED_SANITIZE_FLAGS
 			"-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer")
-		string(APPEND CMAKE_C_FLAGS " ${LUACPP_SANITIZE_FLAGS}")
-		string(APPEND CMAKE_CXX_FLAGS " ${LUACPP_SANITIZE_FLAGS}")
-		string(APPEND CMAKE_EXE_LINKER_FLAGS " ${LUACPP_SANITIZE_FLAGS}")
-		string(APPEND CMAKE_SHARED_LINKER_FLAGS " ${LUACPP_SANITIZE_FLAGS}")
+		string(APPEND CMAKE_C_FLAGS " ${LUAEMBED_SANITIZE_FLAGS}")
+		string(APPEND CMAKE_CXX_FLAGS " ${LUAEMBED_SANITIZE_FLAGS}")
+		string(APPEND CMAKE_EXE_LINKER_FLAGS " ${LUAEMBED_SANITIZE_FLAGS}")
+		string(APPEND CMAKE_SHARED_LINKER_FLAGS " ${LUAEMBED_SANITIZE_FLAGS}")
 	endif()
 endif()
 
-if(LUACPP_COVERAGE)
+if(LUAEMBED_COVERAGE)
 	if(MSVC)
-		message(FATAL_ERROR "LUACPP_COVERAGE needs GCC or Clang")
+		message(FATAL_ERROR "LUAEMBED_COVERAGE needs GCC or Clang")
 	endif()
 	# Atomic counters: tests run threads, and racy counters wrap negative.
 	string(APPEND CMAKE_C_FLAGS " --coverage -fprofile-update=atomic")
@@ -105,9 +105,9 @@ if(LUACPP_COVERAGE)
 	string(APPEND CMAKE_SHARED_LINKER_FLAGS " --coverage")
 endif()
 
-# Warning-as-error switch for luacpp's own targets (not Lua, not googletest).
-function(luacpp_strict_warnings target)
-	if(LUACPP_WARNINGS_AS_ERRORS)
+# Warning-as-error switch for luaembed's own targets (not Lua, not googletest).
+function(luaembed_strict_warnings target)
+	if(LUAEMBED_WARNINGS_AS_ERRORS)
 		if(MSVC)
 			target_compile_options(${target} PRIVATE /WX)
 		else()
@@ -118,15 +118,15 @@ endfunction()
 
 # Lua version to build against: the matching tarball in extern/lua (the
 # latest patch release of each supported minor version). Features only one
-# version has are compile-time gated (LUACPP_HAS_* in detail/Config.hpp).
-set(LUACPP_LUA_VERSION "5.5" CACHE STRING "Lua version to build against (5.4 or 5.5)")
-set_property(CACHE LUACPP_LUA_VERSION PROPERTY STRINGS 5.4 5.5)
-if(NOT LUACPP_LUA_VERSION MATCHES "^5\\.[45]$")
-	message(FATAL_ERROR "LUACPP_LUA_VERSION must be 5.4 or 5.5 (got '${LUACPP_LUA_VERSION}')")
+# version has are compile-time gated (LUAEMBED_HAS_* in detail/Config.hpp).
+set(LUAEMBED_LUA_VERSION "5.5" CACHE STRING "Lua version to build against (5.4 or 5.5)")
+set_property(CACHE LUAEMBED_LUA_VERSION PROPERTY STRINGS 5.4 5.5)
+if(NOT LUAEMBED_LUA_VERSION MATCHES "^5\\.[45]$")
+	message(FATAL_ERROR "LUAEMBED_LUA_VERSION must be 5.4 or 5.5 (got '${LUAEMBED_LUA_VERSION}')")
 endif()
-string(REPLACE "." "0" LUACPP_LUA_VERSION_NUM "${LUACPP_LUA_VERSION}") # 5.4 -> 504
+string(REPLACE "." "0" LUAEMBED_LUA_VERSION_NUM "${LUAEMBED_LUA_VERSION}") # 5.4 -> 504
 
-if(LUACPP_ENABLE_CMODULE_LOADING)
+if(LUAEMBED_ENABLE_CMODULE_LOADING)
 	# Unify runtime artifacts in build/bin so that lua.dll, the test EXE
 	# and any plugin DLL land in the same directory — required on Windows
 	# for the loader to find lua.dll without PATH manipulation.
@@ -134,21 +134,21 @@ if(LUACPP_ENABLE_CMODULE_LOADING)
 	set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 endif()
 
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/extern/lua) # CURRENT: luacpp may be a subproject
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/extern/lua) # CURRENT: luaembed may be a subproject
 
-# The single source of luacpp's version is include/luacpp/detail/ProjectVersion.hpp
-# (also read by Lua::LuaCppVersion); project() and the package version file
+# The single source of luaembed's version is include/luaembed/detail/ProjectVersion.hpp
+# (also read by Lua::LuaEmbedVersion); project() and the package version file
 # take it from there.
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/luacpp/detail/ProjectVersion.hpp
-	LUACPP_VERSION_LINES REGEX "^#define LUACPP_VERSION_(MAJOR|MINOR|PATCH) [0-9]+$")
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/luaembed/detail/ProjectVersion.hpp
+	LUAEMBED_VERSION_LINES REGEX "^#define LUAEMBED_VERSION_(MAJOR|MINOR|PATCH) [0-9]+$")
 foreach(part MAJOR MINOR PATCH)
-	string(REGEX REPLACE ".*#define LUACPP_VERSION_${part} ([0-9]+).*" "\\1"
-		LUACPP_VERSION_${part} "${LUACPP_VERSION_LINES}")
+	string(REGEX REPLACE ".*#define LUAEMBED_VERSION_${part} ([0-9]+).*" "\\1"
+		LUAEMBED_VERSION_${part} "${LUAEMBED_VERSION_LINES}")
 endforeach()
-project(luacpp VERSION ${LUACPP_VERSION_MAJOR}.${LUACPP_VERSION_MINOR}.${LUACPP_VERSION_PATCH})
-if(LUACPP_ENABLE_LTO)
-	luacpp_require_lto()
-	# Directory scope: luacpp and the tests, examples and benchmarks below
+project(luaembed VERSION ${LUAEMBED_VERSION_MAJOR}.${LUAEMBED_VERSION_MINOR}.${LUAEMBED_VERSION_PATCH})
+if(LUAEMBED_ENABLE_LTO)
+	luaembed_require_lto()
+	# Directory scope: luaembed and the tests, examples and benchmarks below
 	# it, not the parent project's targets.
 	set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
 endif()
@@ -168,12 +168,12 @@ target_sources(${PROJECT_NAME} PRIVATE ${SRC_FILES})
 target_include_directories(
 	${PROJECT_NAME}
 	PRIVATE
-	$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/luacpp>
+	$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/luaembed>
 	INTERFACE
 	$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
 	$<INSTALL_INTERFACE:include>
 )
-add_library(luacpp::luacpp ALIAS ${PROJECT_NAME})
+add_library(luaembed::luaembed ALIAS ${PROJECT_NAME})
 # Debug and Release installed into one prefix must not overwrite each other
 # (the package config picks the matching one per configuration).
 set_target_properties(${PROJECT_NAME} PROPERTIES DEBUG_POSTFIX d)
@@ -181,22 +181,22 @@ set_target_properties(${PROJECT_NAME} PROPERTIES DEBUG_POSTFIX d)
 target_link_libraries(
 	${PROJECT_NAME}
 	PUBLIC
-	luacpp_lua
+	luaembed_lua
 )
 
-# luacpp_fastpath.h (defined in luacpp_lua), for luacpp's own sources only.
+# luaembed_fastpath.h (defined in luaembed_lua), for luaembed's own sources only.
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/extern/lua/fastpath)
 
 # The headers do not include lua.h: they learn the Lua version from here.
-target_compile_definitions(${PROJECT_NAME} PUBLIC LUACPP_LUA_VERSION_NUM=${LUACPP_LUA_VERSION_NUM})
+target_compile_definitions(${PROJECT_NAME} PUBLIC LUAEMBED_LUA_VERSION_NUM=${LUAEMBED_LUA_VERSION_NUM})
 
-# luacpp requires a complete C++17 standard library. Toolchains that keep
+# luaembed requires a complete C++17 standard library. Toolchains that keep
 # std::filesystem in a separate library (GCC 8: stdc++fs) link it themselves;
-# toolchains without one inject another Lua::File type (File.hpp). luacpp's
+# toolchains without one inject another Lua::File type (File.hpp). luaembed's
 # own programs (tests, benchmarks, examples) link it here.
-set(LUACPP_OWN_PROGRAM_LIBS)
+set(LUAEMBED_OWN_PROGRAM_LIBS)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
-	set(LUACPP_OWN_PROGRAM_LIBS stdc++fs)
+	set(LUAEMBED_OWN_PROGRAM_LIBS stdc++fs)
 endif()
 
 if(MSVC)
@@ -212,7 +212,7 @@ if(MSVC)
 	# Appending /EHs after the default /EHsc makes MSVC honor the last /EH
 	# flag, dropping the /EHc assumption.
 	#
-	# PUBLIC: luacpp's headers (binding trampolines, operator wrappers) are
+	# PUBLIC: luaembed's headers (binding trampolines, operator wrappers) are
 	# compiled in the consumer's translation units and call the throwing Lua
 	# API too. Under /EHsc with link-time code generation MSVC then drops the
 	# handlers around those calls: a Lua error raised in a bound function
@@ -221,9 +221,9 @@ if(MSVC)
 else()
 	target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra)
 endif()
-luacpp_strict_warnings(${PROJECT_NAME})
+luaembed_strict_warnings(${PROJECT_NAME})
 
-if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
+if(LUAEMBED_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/CMakeLists.txt)
 	set(BUILD_GMOCK OFF)
 	set(INSTALL_GTEST OFF)
 	if(MSVC) # cl and clang-cl
@@ -242,7 +242,7 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 		LIST_DIRECTORIES true
 		${PROJECT_SOURCE_DIR}/test/*.cpp
 	)
-	# module_consumer.cpp uses `import luacpp;` and only compiles as a
+	# module_consumer.cpp uses `import luaembed;` and only compiles as a
 	# C++20 module consumer — it has no business in the gtest exe, which
 	# is plain C++17 header-based code.
 	list(FILTER TEST_SRC_FILES EXCLUDE REGEX "module_consumer\\.cpp$")
@@ -253,24 +253,24 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# test/compile_fail holds sources that must not compile (see below).
 	list(FILTER TEST_SRC_FILES EXCLUDE REGEX "/test/compile_fail/")
 	target_sources(${PROJECT_NAME}_test PRIVATE ${TEST_SRC_FILES})
-	luacpp_strict_warnings(${PROJECT_NAME}_test)
+	luaembed_strict_warnings(${PROJECT_NAME}_test)
 
 	# Header self-containment: every public header must compile on its own
 	# (one generated TU per header, including nothing else first).
-	file(GLOB_RECURSE LUACPP_PUBLIC_HEADERS CONFIGURE_DEPENDS
+	file(GLOB_RECURSE LUAEMBED_PUBLIC_HEADERS CONFIGURE_DEPENDS
 		RELATIVE ${PROJECT_SOURCE_DIR}/include
-		${PROJECT_SOURCE_DIR}/include/luacpp/*.hpp)
-	set(LUACPP_HEADER_CHECK_SOURCES)
-	foreach(header ${LUACPP_PUBLIC_HEADERS})
+		${PROJECT_SOURCE_DIR}/include/luaembed/*.hpp)
+	set(LUAEMBED_HEADER_CHECK_SOURCES)
+	foreach(header ${LUAEMBED_PUBLIC_HEADERS})
 		string(MAKE_C_IDENTIFIER ${header} header_id)
 		set(tu ${CMAKE_CURRENT_BINARY_DIR}/header_check/${header_id}.cpp)
 		file(WRITE ${tu}.in "#include <${header}>\n")
 		configure_file(${tu}.in ${tu} COPYONLY) # rewrites only on change
-		list(APPEND LUACPP_HEADER_CHECK_SOURCES ${tu})
+		list(APPEND LUAEMBED_HEADER_CHECK_SOURCES ${tu})
 	endforeach()
-	add_library(${PROJECT_NAME}_header_check OBJECT ${LUACPP_HEADER_CHECK_SOURCES})
+	add_library(${PROJECT_NAME}_header_check OBJECT ${LUAEMBED_HEADER_CHECK_SOURCES})
 	target_link_libraries(${PROJECT_NAME}_header_check PRIVATE ${PROJECT_NAME})
-	luacpp_strict_warnings(${PROJECT_NAME}_header_check)
+	luaembed_strict_warnings(${PROJECT_NAME}_header_check)
 	add_dependencies(${PROJECT_NAME}_test ${PROJECT_NAME}_header_check)
 
 	# Documentation snippets: every C++ block of README.md and docs/*.md must
@@ -280,23 +280,23 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 		find_package(Python3 COMPONENTS Interpreter QUIET)
 	endif()
 	if(Python3_Interpreter_FOUND)
-		file(GLOB LUACPP_DOC_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/*.md)
-		list(APPEND LUACPP_DOC_FILES ${PROJECT_SOURCE_DIR}/README.md
+		file(GLOB LUAEMBED_DOC_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/*.md)
+		list(APPEND LUAEMBED_DOC_FILES ${PROJECT_SOURCE_DIR}/README.md
 		                             ${PROJECT_SOURCE_DIR}/tools/doc_snippets.py)
-		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LUACPP_DOC_FILES})
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LUAEMBED_DOC_FILES})
 		execute_process(
 			COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/doc_snippets.py
 			        ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/doc_snippets
-			RESULT_VARIABLE LUACPP_DOC_SNIPPETS_RESULT)
-		if(NOT LUACPP_DOC_SNIPPETS_RESULT EQUAL 0)
+			RESULT_VARIABLE LUAEMBED_DOC_SNIPPETS_RESULT)
+		if(NOT LUAEMBED_DOC_SNIPPETS_RESULT EQUAL 0)
 			message(FATAL_ERROR "tools/doc_snippets.py failed")
 		endif()
-		file(GLOB LUACPP_DOC_SNIPPET_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/doc_snippets/*.cpp)
-		add_library(${PROJECT_NAME}_doc_snippets OBJECT ${LUACPP_DOC_SNIPPET_SOURCES})
+		file(GLOB LUAEMBED_DOC_SNIPPET_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/doc_snippets/*.cpp)
+		add_library(${PROJECT_NAME}_doc_snippets OBJECT ${LUAEMBED_DOC_SNIPPET_SOURCES})
 		target_link_libraries(${PROJECT_NAME}_doc_snippets PRIVATE ${PROJECT_NAME})
 		add_dependencies(${PROJECT_NAME}_test ${PROJECT_NAME}_doc_snippets)
 	else()
-		message(STATUS "luacpp: Python 3 not found, documentation snippets are not compiled")
+		message(STATUS "luaembed: Python 3 not found, documentation snippets are not compiled")
 	endif()
 
 	target_link_libraries(
@@ -305,7 +305,7 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 		${PROJECT_NAME}
 		gtest
 		gtest_main
-		${LUACPP_OWN_PROGRAM_LIBS}
+		${LUAEMBED_OWN_PROGRAM_LIBS}
 	)
 
 	# Absolute path to the directory holding Lua test-fixture files
@@ -313,8 +313,8 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# FileLoadingTest). Resolved at configure time so tests can be invoked
 	# from any working directory.
 	target_compile_definitions(${PROJECT_NAME}_test PRIVATE
-		LUACPP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data"
-		LUACPP_TEST_PROJECT_VERSION="${PROJECT_VERSION}" # VersionTest
+		LUAEMBED_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data"
+		LUAEMBED_TEST_PROJECT_VERSION="${PROJECT_VERSION}" # VersionTest
 	)
 
 	# Discovery runs the test binary after the build, impossible for a foreign
@@ -329,12 +329,12 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# Compile-fail checks: each variant is a target outside the default build;
 	# its test builds it and passes when the build fails with the expected
 	# static_assert. The std::string control must build.
-	set(LUACPP_COMPILE_FAIL_VARIANTS
+	set(LUAEMBED_COMPILE_FAIL_VARIANTS
 		"const_char_ptr|const char*|keep a pointer into a Lua string"
 		"char_ptr|char*|keep a pointer into a Lua string"
 		"string_view|std::string_view|keep a pointer into a Lua string"
 		"string_control|std::string|")
-	foreach(variant ${LUACPP_COMPILE_FAIL_VARIANTS})
+	foreach(variant ${LUAEMBED_COMPILE_FAIL_VARIANTS})
 		string(REPLACE "|" ";" parts "${variant}")
 		list(GET parts 0 cf_name)
 		list(GET parts 1 cf_type)
@@ -343,11 +343,11 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 		add_library(${cf_target} OBJECT EXCLUDE_FROM_ALL
 			${PROJECT_SOURCE_DIR}/test/compile_fail/WritableStringMember.cpp)
 		target_link_libraries(${cf_target} PRIVATE ${PROJECT_NAME})
-		target_compile_definitions(${cf_target} PRIVATE "LUACPP_MEMBER_TYPE=${cf_type}")
+		target_compile_definitions(${cf_target} PRIVATE "LUAEMBED_MEMBER_TYPE=${cf_type}")
 		add_test(NAME ${cf_target}
 			COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${cf_target} --config $<CONFIG>)
 		# One build at a time in the shared build tree.
-		set_tests_properties(${cf_target} PROPERTIES RESOURCE_LOCK luacpp_build_tree)
+		set_tests_properties(${cf_target} PROPERTIES RESOURCE_LOCK luaembed_build_tree)
 		if(cf_expect)
 			set_tests_properties(${cf_target} PROPERTIES PASS_REGULAR_EXPRESSION "${cf_expect}")
 		endif()
@@ -360,14 +360,14 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	# extern/lua/CMakeLists.txt.
 	if(EXISTS ${PROJECT_SOURCE_DIR}/test/c_linkage_check.c)
 		add_executable(${PROJECT_NAME}_c_linkage_check test/c_linkage_check.c)
-		target_link_libraries(${PROJECT_NAME}_c_linkage_check PRIVATE luacpp_lua)
+		target_link_libraries(${PROJECT_NAME}_c_linkage_check PRIVATE luaembed_lua)
 		add_test(NAME LuaCApi.LinkageAndRoundtrip
 		         COMMAND ${PROJECT_NAME}_c_linkage_check)
 	endif()
 
 	# Installed-package and subproject consumption (own `lua` target, no
-	# tests/examples built, find_package(luacpp) against an install).
-	if(LUACPP_INSTALL AND NOT CMAKE_CROSSCOMPILING)
+	# tests/examples built, find_package(luaembed) against an install).
+	if(LUAEMBED_INSTALL AND NOT CMAKE_CROSSCOMPILING)
 		# The consumer uses this build's compilers and linker flags: the
 		# installed libs may carry sanitizer or coverage instrumentation.
 		# Visual Studio generators pick the compiler themselves.
@@ -388,28 +388,28 @@ if(LUACPP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest/C
 	endif()
 
 	# Build the bundled UUID plugin used as the require()-based smoke
-	# test. Only wired up when LUACPP_ENABLE_CMODULE_LOADING is ON —
+	# test. Only wired up when LUAEMBED_ENABLE_CMODULE_LOADING is ON —
 	# without it there is no plugin loading mechanism to exercise.
-	if(LUACPP_ENABLE_CMODULE_LOADING AND EXISTS ${PROJECT_SOURCE_DIR}/plugins/uuid/CMakeLists.txt)
+	if(LUAEMBED_ENABLE_CMODULE_LOADING AND EXISTS ${PROJECT_SOURCE_DIR}/plugins/uuid/CMakeLists.txt)
 		add_subdirectory(plugins/uuid)
 		# No ENABLE_EXPORTS here on purpose: the test EXE relies on the
-		# --export-dynamic that luacpp_lua hands to every consumer on POSIX
+		# --export-dynamic that luaembed_lua hands to every consumer on POSIX
 		# (extern/lua/CMakeLists.txt), so the UUID test also covers that.
 		target_compile_definitions(${PROJECT_NAME}_test PRIVATE
-			LUACPP_UUID_MODULE_DIR="$<TARGET_FILE_DIR:uuid_module>"
-			LUACPP_HAVE_UUID_MODULE
+			LUAEMBED_UUID_MODULE_DIR="$<TARGET_FILE_DIR:uuid_module>"
+			LUAEMBED_HAVE_UUID_MODULE
 		)
 		add_dependencies(${PROJECT_NAME}_test uuid_module)
 	endif()
-elseif(LUACPP_BUILD_TESTS)
+elseif(LUAEMBED_BUILD_TESTS)
 	message("No test project configured")
 endif()
 
-if(LUACPP_BUILD_MODULE)
+if(LUAEMBED_BUILD_MODULE)
 	# Module support in CMake is a moving target; 3.28 is the first version
 	# that handles CXX_MODULES FILE_SETs in a portable way.
 	if(CMAKE_VERSION VERSION_LESS "3.28")
-		message(FATAL_ERROR "LUACPP_BUILD_MODULE requires CMake 3.28 or newer "
+		message(FATAL_ERROR "LUAEMBED_BUILD_MODULE requires CMake 3.28 or newer "
 		                    "(detected ${CMAKE_VERSION}).")
 	endif()
 
@@ -422,17 +422,17 @@ if(LUACPP_BUILD_MODULE)
 	)
 	target_sources(${PROJECT_NAME}_module
 		PUBLIC FILE_SET CXX_MODULES FILES
-		${CMAKE_CURRENT_SOURCE_DIR}/module/luacpp.cppm
+		${CMAKE_CURRENT_SOURCE_DIR}/module/luaembed.cppm
 	)
 	# Re-exports the public headers — link against the static library so the
 	# module surface ends up with the same symbol set consumers would get
 	# from #include.
 	target_link_libraries(${PROJECT_NAME}_module PUBLIC ${PROJECT_NAME})
 
-	add_library(luacpp::module ALIAS ${PROJECT_NAME}_module)
+	add_library(luaembed::module ALIAS ${PROJECT_NAME}_module)
 
 	# Consumer-side smoke test: a separate TU that reaches the library only
-	# through `import luacpp;` (no header includes). Validates that the
+	# through `import luaembed;` (no header includes). Validates that the
 	# module surface actually resolves at link/run time — building the
 	# `.cppm` itself only verifies the module definition is parseable.
 	if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/module_consumer.cpp)
@@ -445,7 +445,7 @@ if(LUACPP_BUILD_MODULE)
 			CXX_SCAN_FOR_MODULES ON
 		)
 		target_link_libraries(${PROJECT_NAME}_module_consumer
-		                      PRIVATE luacpp::module)
+		                      PRIVATE luaembed::module)
 		# enable_testing() may already have been called by the googletest
 		# block above, but is idempotent — call it unconditionally so the
 		# module smoke test runs even when the googletest submodule is absent.
@@ -455,27 +455,27 @@ if(LUACPP_BUILD_MODULE)
 	endif()
 endif()
 
-option(LUACPP_BUILD_BENCHMARKS "Build microbenchmarks under bench/ (measure in Release)" OFF)
-if(LUACPP_BUILD_BENCHMARKS)
+option(LUAEMBED_BUILD_BENCHMARKS "Build microbenchmarks under bench/ (measure in Release)" OFF)
+if(LUAEMBED_BUILD_BENCHMARKS)
 	file(GLOB bench_dirs RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/bench ${CMAKE_CURRENT_SOURCE_DIR}/bench/*)
 	foreach(bench ${bench_dirs})
 		file(GLOB bench_src "${CMAKE_CURRENT_SOURCE_DIR}/bench/${bench}/*.cpp")
 		if(bench_src)
 			add_executable(${PROJECT_NAME}_bench_${bench} ${bench_src})
-			target_link_libraries(${PROJECT_NAME}_bench_${bench} PRIVATE ${PROJECT_NAME} luacpp_lua
-			                      ${LUACPP_OWN_PROGRAM_LIBS})
+			target_link_libraries(${PROJECT_NAME}_bench_${bench} PRIVATE ${PROJECT_NAME} luaembed_lua
+			                      ${LUAEMBED_OWN_PROGRAM_LIBS})
 		endif()
 	endforeach()
 endif()
 
 # Formerly BUILD_EXAMPLES, which clashed with a parent project's option of
 # that name. The old spelling is still honoured, but only at top level.
-set(_luacpp_examples_default ${LUACPP_IS_TOP_LEVEL})
-if(LUACPP_IS_TOP_LEVEL AND DEFINED BUILD_EXAMPLES)
-	set(_luacpp_examples_default ${BUILD_EXAMPLES})
+set(_luaembed_examples_default ${LUAEMBED_IS_TOP_LEVEL})
+if(LUAEMBED_IS_TOP_LEVEL AND DEFINED BUILD_EXAMPLES)
+	set(_luaembed_examples_default ${BUILD_EXAMPLES})
 endif()
-option(LUACPP_BUILD_EXAMPLES "Build examples" ${_luacpp_examples_default})
-if(LUACPP_BUILD_EXAMPLES)
+option(LUAEMBED_BUILD_EXAMPLES "Build examples" ${_luaembed_examples_default})
+if(LUAEMBED_BUILD_EXAMPLES)
 	SET (EXAMPLEDIR ${CMAKE_CURRENT_SOURCE_DIR}/examples)
 
 	# Get a list of all subdirectories
@@ -490,7 +490,7 @@ if(LUACPP_BUILD_EXAMPLES)
 					${EXENAME}
 					PRIVATE
 					${PROJECT_NAME}
-					${LUACPP_OWN_PROGRAM_LIBS}
+					${LUAEMBED_OWN_PROGRAM_LIBS}
 				)
 				file(GLOB lua_files "${EXAMPLEDIR}/${child}/*.lua")
 				foreach(lf ${lua_files})
@@ -503,35 +503,35 @@ if(LUACPP_BUILD_EXAMPLES)
 	endforeach()
 endif()
 
-if(LUACPP_INSTALL)
+if(LUAEMBED_INSTALL)
 	include(GNUInstallDirs)
 	include(CMakePackageConfigHelpers)
 
-	# The Lua target (extern/lua) joins the same export set: luacpp's link
+	# The Lua target (extern/lua) joins the same export set: luaembed's link
 	# interface refers to it.
 	install(TARGETS ${PROJECT_NAME}
-		EXPORT luacppTargets
+		EXPORT luaembedTargets
 		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
 		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 	)
-	install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/luacpp
+	install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/luaembed
 		DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-	install(EXPORT luacppTargets
-		NAMESPACE luacpp::
-		DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/luacpp)
+	install(EXPORT luaembedTargets
+		NAMESPACE luaembed::
+		DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/luaembed)
 
-	file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/luacppConfig.cmake
-"include(\"\${CMAKE_CURRENT_LIST_DIR}/luacppTargets.cmake\")
+	file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/luaembedConfig.cmake
+"include(\"\${CMAKE_CURRENT_LIST_DIR}/luaembedTargets.cmake\")
 ")
 	# Lua 5.5 and 5.4 builds are not interchangeable; no SameMajorVersion
-	# statement about them, the version is luacpp's own.
+	# statement about them, the version is luaembed's own.
 	write_basic_package_version_file(
-		${CMAKE_CURRENT_BINARY_DIR}/luacppConfigVersion.cmake
+		${CMAKE_CURRENT_BINARY_DIR}/luaembedConfigVersion.cmake
 		VERSION ${PROJECT_VERSION}
 		COMPATIBILITY AnyNewerVersion)
 	install(FILES
-		${CMAKE_CURRENT_BINARY_DIR}/luacppConfig.cmake
-		${CMAKE_CURRENT_BINARY_DIR}/luacppConfigVersion.cmake
-		DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/luacpp)
+		${CMAKE_CURRENT_BINARY_DIR}/luaembedConfig.cmake
+		${CMAKE_CURRENT_BINARY_DIR}/luaembedConfigVersion.cmake
+		DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/luaembed)
 endif()

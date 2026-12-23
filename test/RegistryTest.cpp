@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/Registry.hpp>
+#include <luaembed/Registry.hpp>
 
 #include <lua/lua.hpp>
 

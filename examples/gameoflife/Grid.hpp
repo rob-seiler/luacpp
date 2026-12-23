@@ -1,5 +1,5 @@
-#ifndef LUACPP_EXAMPLES_GOL_GRID_HPP
-#define LUACPP_EXAMPLES_GOL_GRID_HPP
+#ifndef LUAEMBED_EXAMPLES_GOL_GRID_HPP
+#define LUAEMBED_EXAMPLES_GOL_GRID_HPP
 
 #include <algorithm>
 #include <string>
@@ -80,4 +80,4 @@ private:
 	}
 };
 
-#endif // LUACPP_EXAMPLES_GOL_GRID_HPP
+#endif // LUAEMBED_EXAMPLES_GOL_GRID_HPP

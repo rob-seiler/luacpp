@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/Metatable.hpp>
-#include <luacpp/Bind.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
 #include <lua/lua.hpp>
 
 #include "TestSupport.hpp"
@@ -420,12 +420,12 @@ TEST(HostSafetyTest, ScriptEditedClassMetatablesDoNotBreakLaterBindings) {
 	ASSERT_EQ(lua.loadAndExecuteScript(
 	              "local trap = function() error('trap') end "
 	              "local mt = debug.getmetatable(MBase()) "
-	              "mt.__luacpp_derived = mt.__luacpp_derived or {} "
-	              "mt.__luacpp_derived[{}] = true "
-	              "mt.__luacpp_derived[1] = true "
+	              "mt.__luaembed_derived = mt.__luaembed_derived or {} "
+	              "mt.__luaembed_derived[{}] = true "
+	              "mt.__luaembed_derived[1] = true "
 	              "setmetatable(mt.__getters, { __newindex = trap }) "
 	              "setmetatable(mt, { __index = trap, __newindex = trap }) "
-	              "debug.getmetatable(MDerived()).__luacpp_baseorder = { 'nope', {} }"),
+	              "debug.getmetatable(MDerived()).__luaembed_baseorder = { 'nope', {} }"),
 	          Status::Ok);
 	lua.binding.property<MBase, &MBase::v>("v");
 	lua.binding.base<MDerived, MOther>();

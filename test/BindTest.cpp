@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/Table.hpp>
-#include <luacpp/Metatable.hpp>
-#include <luacpp/Bind.hpp>
-#include <luacpp/LuaRef.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Table.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
+#include <luaembed/LuaRef.hpp>
 
 #include "TestSupport.hpp"
 
@@ -751,11 +751,11 @@ TEST(BindToStringTest, NotRegisteredForTypesWithoutToString) {
 
     // Without toString(), Lua falls back to the default "<__name>: <address>" format
     // (luaL_newmetatable auto-sets __name to the registered metatable name,
-    // which defaults to "luacpp." + the qualified type name).
+    // which defaults to "luaembed." + the qualified type name).
     std::string result = readVar<std::string>(lua,"result");
     EXPECT_FALSE(result.empty());
     EXPECT_NE(result.find(": "), std::string::npos);
-    EXPECT_EQ(result.rfind("luacpp.", 0), 0u) << result;
+    EXPECT_EQ(result.rfind("luaembed.", 0), 0u) << result;
 }
 
 TEST(BindToStringTest, UsedByLuaConcatenation) {

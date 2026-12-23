@@ -1,4 +1,4 @@
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 #include <cmath>
 
 class LuaExample {

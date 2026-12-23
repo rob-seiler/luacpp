@@ -3,7 +3,7 @@
 #include "InheritanceFields.hpp"
 
 #include <lua/lua.hpp>
-#include <luacpp_fastpath.h>
+#include <luaembed_fastpath.h>
 
 #include <cstdlib>
 #include <algorithm>
@@ -37,7 +37,7 @@ bool hasMetatable(lua_State* L, int index, const char* metatableName) noexcept {
 
 namespace {
 
-std::string claimEntry(const char* name) { return std::string("luacpp.owner:") + name; }
+std::string claimEntry(const char* name) { return std::string("luaembed.owner:") + name; }
 
 // The type key that claimed @p name, or nullptr if it is unclaimed.
 const void* claimOwner(lua_State* state, const char* name) {
@@ -95,7 +95,7 @@ bool assignMetatable(lua_State* state, const void* key, const char* name) {
 void pushMetatableForNew(lua_State* state, const void* key, const char* name) {
 	if (!pushMetatable(state, key, name)) {
 		lua_pop(state, 1);
-		throw std::logic_error(std::string("luacpp: no metatable registered as '") + name +
+		throw std::logic_error(std::string("luaembed: no metatable registered as '") + name +
 		                       "'; call Metatable<T>::registerMetatable first");
 	}
 }
@@ -113,7 +113,7 @@ void attachPushedMetatable(lua_State* state) noexcept {
 
 void* testUserDataKeyed(lua_State* state, int index, const void* key, const char* name) {
 	int decided = 0;
-	void* fast = luacpp_testudata(state, index, key, &decided);
+	void* fast = luaembed_testudata(state, index, key, &decided);
 	if (decided) return fast;
 	void* block = lua_touserdata(state, index);
 	if (block == nullptr || !lua_getmetatable(state, index)) return nullptr;
@@ -204,7 +204,7 @@ void pushOwnerBoxMetatable(lua_State* L) {
 	lua_createtable(L, 0, 3);
 	lua_pushcfunction(L, ownerBoxGc);
 	lua_setfield(L, -2, "__gc");
-	lua_pushliteral(L, "luacpp.owner");
+	lua_pushliteral(L, "luaembed.owner");
 	lua_setfield(L, -2, "__name");
 	lua_pushboolean(L, 0);
 	lua_setfield(L, -2, "__metatable"); // not reachable/replaceable from Lua
@@ -306,7 +306,7 @@ void CastBlock::store(const void* target, const UpcastFn* path, int length) noex
 
 CastBlock* castBlock(lua_State* L, int mt, bool create) {
 	mt = lua_absindex(L, mt);
-	luaL_checkstack(L, 4, "luacpp: castBlock");
+	luaL_checkstack(L, 4, "luaembed: castBlock");
 	if (lua_rawgetp(L, LUA_REGISTRYINDEX, &kCastBlockKey) != LUA_TTABLE) {
 		lua_pop(L, 1);
 		if (!create) return nullptr;
@@ -376,7 +376,7 @@ void* castUserDataTo(lua_State* L, int index, const char* targetName,
 	// The cast block, not the script-reachable metatable, holds the function
 	// pointers called below.
 	void* udata = nullptr;
-	auto* casts = static_cast<CastBlock*>(luacpp_classdata(L, index, &kCastBlockKey, &udata));
+	auto* casts = static_cast<CastBlock*>(luaembed_classdata(L, index, &kCastBlockKey, &udata));
 	if (casts == nullptr || casts->resolve == nullptr) return nullptr; // no declared bases
 	void* self = casts->resolve(L, index, udata);
 	if (self == nullptr) { // reference to a finalized owner
@@ -421,14 +421,14 @@ int castDistance(lua_State* L, int index, const char* targetName, const void* ta
 	if (castUserDataTo(L, index, targetName, targetKey, false) == nullptr) return 0;
 	// A successful conversion left its path in the cast block.
 	void* udata = nullptr;
-	const auto* casts = static_cast<const CastBlock*>(luacpp_classdata(L, index, &kCastBlockKey, &udata));
+	const auto* casts = static_cast<const CastBlock*>(luaembed_classdata(L, index, &kCastBlockKey, &udata));
 	const CastBlock::Entry* entry = casts != nullptr ? casts->find(targetKey) : nullptr;
 	return entry != nullptr ? entry->length : 1;
 }
 
 void pushSharedReference(lua_State* L, void* object, std::shared_ptr<void> owner,
                          std::size_t blockSize, const void* key, const char* metatableName) {
-	luaL_checkstack(L, 6, "luacpp: pushSharedReference");
+	luaL_checkstack(L, 6, "luaembed: pushSharedReference");
 	pushSharedCache(L, key);
 	const int cache = lua_gettop(L);
 	if (lua_rawgetp(L, cache, object) == LUA_TUSERDATA) {
@@ -475,7 +475,7 @@ std::shared_ptr<void> sharedOwnerAt(lua_State* L, int index) {
 namespace {
 
 // luaL_where for an error raised by a bound function: the position of the
-// code that called it. A bound function reached through luacpp's dispatcher
+// code that called it. A bound function reached through luaembed's dispatcher
 // (a property getter, an indexer) has that dispatcher as its caller, so the
 // dispatcher levels are skipped. Pushes the position ("" if not Lua code).
 void pushCallerPosition(lua_State* L) {
@@ -485,7 +485,7 @@ void pushCallerPosition(lua_State* L) {
 		lua_getinfo(L, "f", &ar);
 		const lua_CFunction f = lua_tocfunction(L, -1);
 		lua_pop(L, 1);
-		if (f == nullptr || !isLuacppDispatcher(f)) break;
+		if (f == nullptr || !isLuaEmbedDispatcher(f)) break;
 		++level;
 	}
 	luaL_where(L, level);
@@ -513,7 +513,7 @@ void raiseScriptError(lua_State* L, const char* what) {
 
 void raiseLuaError(lua_State* L, const std::string& message, LuaError::Status status) {
 	lua_pushlstring(L, message.data(), message.size()); // dropped for a memory error
-	luacpp_raise(L, status == LuaError::Status::MemoryError ? 1 : 0);
+	luaembed_raise(L, status == LuaError::Status::MemoryError ? 1 : 0);
 	std::abort();
 }
 
@@ -585,7 +585,7 @@ LockGuardBox* checkLockGuard(lua_State* L, int index) {
 		ok = lua_rawequal(L, -1, -2);
 		lua_pop(L, 2);
 	}
-	if (!ok) luaL_typeerror(L, index, "luacpp.lockguard");
+	if (!ok) luaL_typeerror(L, index, "luaembed.lockguard");
 	return static_cast<LockGuardBox*>(box);
 }
 
@@ -619,7 +619,7 @@ void pushLockGuardMetatable(lua_State* L) {
 	lua_setfield(L, -2, "__close");
 	lua_pushcfunction(L, lockGuardGc);
 	lua_setfield(L, -2, "__gc");
-	lua_pushliteral(L, "luacpp.lockguard");
+	lua_pushliteral(L, "luaembed.lockguard");
 	lua_setfield(L, -2, "__name");
 	lua_pushboolean(L, 0);
 	lua_setfield(L, -2, "__metatable"); // not reachable/replaceable from Lua

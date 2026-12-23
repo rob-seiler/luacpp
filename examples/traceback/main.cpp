@@ -2,7 +2,7 @@
 // error text, source location, and the Lua call stack as separate UI
 // elements — the way an engine-embedded script editor would.
 
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 #include <iostream>
 
 namespace {

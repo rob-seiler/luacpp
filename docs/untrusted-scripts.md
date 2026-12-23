@@ -2,7 +2,7 @@
 
 Scripts written by users of your application — a plant operator, a modder,
 a customer — have to be stoppable, bounded in time and memory, and kept
-away from what the host does not want to expose. luacpp provides the
+away from what the host does not want to expose. LuaEmbed provides the
 building blocks: execution limits (`state.limits`), construction-time rules
 (`State::Policy`) and a custom allocator. None of them is a sandbox on its
 own; [the checklist below](#running-untrusted-scripts) shows how they fit
@@ -85,7 +85,7 @@ mechanism for C++ memory Lua still refers to; `ArrayView` invalidation is.
 
 ### Memory limit
 
-luacpp counts every allocation of a `State` it created, including the
+LuaEmbed counts every allocation of a `State` it created, including the
 buffers of long strings that Lua's own `collectgarbage("count")` leaves out.
 An allocation that would exceed the limit fails after an emergency garbage
 collection, and the call ends with `MemoryError`. The state stays usable.
@@ -95,7 +95,7 @@ never refused: Lua cannot report a failed allocation outside a protected
 call except by aborting the process. Usage can therefore exceed the limit
 while the host works on the state; the next script call is limited again.
 
-A `State` that wraps a coroutine of a VM luacpp does not own installs its
+A `State` that wraps a coroutine of a VM LuaEmbed does not own installs its
 counting allocator on the first `setMemoryLimit`. When the last wrapper of
 that VM goes away, the VM keeps running: on Lua 5.4 its own allocator is
 put back; on Lua 5.5 the counting allocator stays in place, without a
@@ -113,7 +113,7 @@ or an instruction budget; without either, the script runs on. Call
 the same as a budget (see above).
 
 `interrupt()` is the one member of `State` that may be called from another
-thread (the `State` must outlive the call). It only sets a flag; luacpp's
+thread (the `State` must outlive the call). It only sets a flag; LuaEmbed's
 hook, running on the thread that executes the script, checks it every 1000
 instructions and stops the call — also inside `pcall` — with `Interrupted`.
 When no call is running it does nothing: the next call starts normally, so
@@ -130,7 +130,7 @@ coroutine created while no hook was active is not limited at all.
 
 ### Debug hooks
 
-Lua has a single hook per state. luacpp installs one internal hook that
+Lua has a single hook per state. LuaEmbed installs one internal hook that
 serves `diagnostics.registerDebugHook`, the instruction budget and the
 interrupt together, and removes it when none is needed — any active hook
 slows down every instruction. A user count hook keeps its interval.
@@ -154,7 +154,7 @@ without the policy.
 
 - **`binaryChunks = false`**: precompiled chunks are rejected with a
   `SyntaxError` ("attempt to load a binary chunk"). Crafted bytecode can
-  crash the VM; Lua does not verify it. Covered are luacpp's loaders
+  crash the VM; Lua does not verify it. Covered are LuaEmbed's loaders
   (`loadAndExecuteScript`, `loadScript`, `Registry`) and the base library's
   `load`, `loadfile` and `dofile`. Not covered: `require` (package
   searchers) — do not open `LibPackage` for untrusted scripts.
@@ -199,7 +199,7 @@ same panic handler and default warning output as one from `luaL_newstate`.
 
 ### Pool allocator
 
-`Lua::PoolAllocator` (`<luacpp/PoolAllocator.hpp>`) is a ready-made
+`Lua::PoolAllocator` (`<luaembed/PoolAllocator.hpp>`) is a ready-made
 allocator for this constructor. Blocks up to 256 bytes (tables, closures,
 short strings) come from free lists per 16-byte size class, carved from
 64 KiB regions; larger blocks go to `malloc`. On allocation-heavy scripts it
@@ -233,7 +233,7 @@ A reasonable starting point:
   effect.
 - **Bindings:** a script can call everything you bind. Bind a narrow API,
   check arguments, and treat values coming from scripts as untrusted.
-  luacpp's own metamethods are safe to call with any arguments (the
+  LuaEmbed's own metamethods are safe to call with any arguments (the
   metatables of bound classes are hidden from `getmetatable`, but
   `debug.getmetatable` reaches them): `__gc` only destroys when Lua's
   garbage collector runs it as the finalizer. A script finalizer that
@@ -277,7 +277,7 @@ extern Station station;
 extern const char* script;
 -->
 ```c++
-#include <luacpp/IsolatedRun.hpp>
+#include <luaembed/IsolatedRun.hpp>
 
 auto evaluate = lua.load(script, "=evaluate");   // compiled once, kept
 
@@ -295,7 +295,7 @@ What a run sees, built anew for every run:
   read-only stand-in: reading, calling, `pairs` and `#` go through,
   assigning raises, `rawset` writes only into this run's stand-in,
   `getmetatable` returns `false`. Stand-ins are shallow: a table inside one
-  is the real table. To `next`, `rawget` and to C++ (luacpp reads tables
+  is the real table. To `next`, `rawget` and to C++ (luaembed reads tables
   raw) a stand-in is empty: put a table meant for a bound function into
   `run.environment()` instead of a global;
 - `_G` as the run's environment; `load` and `loadfile` default to it;

@@ -1,6 +1,6 @@
 #include <Basics.hpp>
 #include <lua/lua.hpp>
-#include <luacpp_fastpath.h>
+#include <luaembed_fastpath.h>
 
 namespace Lua {
 
@@ -38,7 +38,7 @@ void Basics::popStack(lua_State* state, int numValues) {
 // Raw on the globals table: a script may give _G a metatable, and its
 // __index / __newindex would run (and could raise) outside any pcall.
 Type Basics::pushGlobal(lua_State* state, const char* name) {
-	return static_cast<Type>(luacpp_rawgetglobal(state, name));
+	return static_cast<Type>(luaembed_rawgetglobal(state, name));
 }
 
 void Basics::setGlobal(lua_State* state, const char* name) {
@@ -75,7 +75,7 @@ void Basics::pushInteger(lua_State* state, int64_t value) { lua_pushinteger(stat
 void Basics::pushString(lua_State* state, const char* value) { lua_pushstring(state, value); }
 void Basics::pushString(lua_State* state, const char* value, size_t len) { lua_pushlstring(state, value, len); }
 
-#if LUACPP_HAS_EXTERNAL_STRINGS
+#if LUAEMBED_HAS_EXTERNAL_STRINGS
 void Basics::pushExternalString(lua_State* state, const char* value, size_t len,
                                 ExternalStringDeallocator dealloc, void* ud) {
 	lua_pushexternalstring(state, value, len, dealloc, ud);

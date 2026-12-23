@@ -168,7 +168,7 @@ void StateRegistry::release(StateContext* ctx) noexcept {
 		if (ctx->warning.logger) setDefaultWarnf(L);
 		if (lua_gethook(L) == &masterHook) lua_sethook(L, nullptr, 0, 0);
 		if (MemoryTracker* mem = ctx->memory) {
-#if LUACPP_HAS_EXTERNAL_STRINGS
+#if LUAEMBED_HAS_EXTERNAL_STRINGS
 			// Long strings built by luaL_Buffer keep limitedAlloc and the
 			// tracker as their allocator and free through it whenever they are
 			// collected: the wrapper stays, unlimited, and the tracker frees

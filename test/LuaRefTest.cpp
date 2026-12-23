@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/Bind.hpp>
-#include <luacpp/LuaRef.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Bind.hpp>
+#include <luaembed/LuaRef.hpp>
 
 #include "TestSupport.hpp"
 

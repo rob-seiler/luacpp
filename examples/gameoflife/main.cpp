@@ -1,6 +1,6 @@
-#include <luacpp/State.hpp>
-#include <luacpp/Metatable.hpp>
-#include <luacpp/Bind.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
 #include "Grid.hpp"
 
 #include <chrono>
@@ -15,14 +15,14 @@
 #endif
 
 // Render mode: 1 = ANSI clear-screen + delay (animated), 0 = sequential printout
-#ifndef LUACPP_GOL_ANIMATE
-#define LUACPP_GOL_ANIMATE 1
+#ifndef LUAEMBED_GOL_ANIMATE
+#define LUAEMBED_GOL_ANIMATE 1
 #endif
 
 using namespace Lua;
 
 static void enableAnsi() {
-#if defined(_WIN32) && LUACPP_GOL_ANIMATE
+#if defined(_WIN32) && LUAEMBED_GOL_ANIMATE
 	HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
 	DWORD mode = 0;
 	if (h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode)) {
@@ -32,7 +32,7 @@ static void enableAnsi() {
 }
 
 static int luaBeginFrame(lua_State*) {
-#if LUACPP_GOL_ANIMATE
+#if LUAEMBED_GOL_ANIMATE
 	std::this_thread::sleep_for(std::chrono::milliseconds(150));
 	std::cout << "\033[2J\033[H" << std::flush;
 #else

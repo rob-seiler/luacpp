@@ -1,8 +1,8 @@
 # External strings and ownership transfer
 
-Lua 5.5 introduced `lua_pushexternalstring`, which lets Lua hold a reference to a string buffer the host owns — without copying the bytes. luacpp wraps this as `pushExternalString` and pairs it with `transferOwnership` for the case where you want to hand the buffer's lifetime to Lua's garbage collector.
+Lua 5.5 introduced `lua_pushexternalstring`, which lets Lua hold a reference to a string buffer the host owns — without copying the bytes. LuaEmbed wraps this as `pushExternalString` and pairs it with `transferOwnership` for the case where you want to hand the buffer's lifetime to Lua's garbage collector.
 
-> **Lua 5.5 only.** Built against Lua 5.4 (`LUACPP_LUA_VERSION=5.4`), `pushExternalString` does not exist (`LUACPP_HAS_EXTERNAL_STRINGS` is 0); `transferOwnership` is still available and simply keeps the container alive.
+> **Lua 5.5 only.** Built against Lua 5.4 (`LUAEMBED_LUA_VERSION=5.4`), `pushExternalString` does not exist (`LUAEMBED_HAS_EXTERNAL_STRINGS` is 0); `transferOwnership` is still available and simply keeps the container alive.
 
 ## When to care
 
@@ -15,12 +15,12 @@ If neither applies, prefer the copying APIs — they have no lifetime contract t
 
 ## Referencing a host-owned buffer
 
-<!-- snippet-if LUACPP_HAS_EXTERNAL_STRINGS -->
+<!-- snippet-if LUAEMBED_HAS_EXTERNAL_STRINGS -->
 <!-- snippet-prelude
 std::string loadHugePayload();
 -->
 ```c++
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 
 Lua::State lua(Lua::State::LibBase);
 std::string payload = loadHugePayload();  // many MB
@@ -52,7 +52,7 @@ Short strings often live inside the `std::string` object itself (Short String Op
 
 If you want to publish a string into Lua and *then* forget about it on the C++ side, `transferOwnership` moves the holding container into a userdata that Lua's `__gc` will clean up:
 
-<!-- snippet-if LUACPP_HAS_EXTERNAL_STRINGS -->
+<!-- snippet-if LUAEMBED_HAS_EXTERNAL_STRINGS -->
 <!-- snippet-prelude
 std::string loadHugePayload();
 -->

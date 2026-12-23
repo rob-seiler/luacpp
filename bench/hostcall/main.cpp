@@ -1,9 +1,9 @@
 // Host -> Lua call cost: many short executeFunction calls from C++.
 //
 // Build in Release:
-//   cmake -DLUACPP_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luacpp_bench_hostcall
+//   cmake -DLUAEMBED_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luaembed_bench_hostcall
 
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 
 #include <lua/lua.hpp>
 

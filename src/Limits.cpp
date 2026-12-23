@@ -103,7 +103,7 @@ void masterHook(lua_State* L, lua_Debug* ar) {
 	StateContext* ctx = StateRegistry::find(L);
 	if (ctx == nullptr) return;
 
-	// Raise only inside a luacpp protected call: an error from Lua code the
+	// Raise only inside a luaembed protected call: an error from Lua code the
 	// host runs unprotected (e.g. a metamethod) would go to the panic handler.
 	const bool protectedCall = ctx->protectedDepth > 0;
 	bool callUser = false;
@@ -305,7 +305,7 @@ std::uint32_t splitExclusion(const std::string& entry, std::string& library, std
 			}
 		}
 	}
-	throw std::invalid_argument("luacpp: excludedFunctions: '" + entry +
+	throw std::invalid_argument("luaembed: excludedFunctions: '" + entry +
 	                            "' is not a standard library function");
 }
 
@@ -364,7 +364,7 @@ void applyExclusions(lua_State* L, StateContext* ctx, std::uint32_t opened) {
 	// the error keeps no excluded function the list did name correctly.
 	ctx->exclusionsApplied |= opened & ~failed;
 	if (!missing.empty()) {
-		throw std::invalid_argument("luacpp: excludedFunctions: '" + missing +
+		throw std::invalid_argument("luaembed: excludedFunctions: '" + missing +
 		                            "' does not exist in the opened library");
 	}
 }

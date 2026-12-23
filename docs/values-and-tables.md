@@ -1,6 +1,6 @@
 # Reading and writing values
 
-Another way of interacting between Lua and C++ is by reading and writing variables directly. luacpp provides type-templated accessors for primitives and several flavors for tables.
+Another way of interacting between Lua and C++ is by reading and writing variables directly. LuaEmbed provides type-templated accessors for primitives and several flavors for tables.
 
 ## Primitive types
 
@@ -27,7 +27,7 @@ For interacting with function arguments and upvalues inside a callback there are
 
 ## Numbers and strings
 
-Lua numbers are either integers or floats. luacpp keeps the subtype when it
+Lua numbers are either integers or floats. LuaEmbed keeps the subtype when it
 pushes a value: C++ integers become Lua integers, `float`/`double` become Lua
 floats (`3` and `3.0` stay different in `math.type`).
 
@@ -126,7 +126,7 @@ earlier run on their own globals.
 give it a table of its own instead of the state's globals:
 
 <!-- snippet-prelude
-#include <luacpp/LuaRef.hpp>
+#include <luaembed/LuaRef.hpp>
 -->
 ```c++
 std::optional<Lua::LuaRef> evaluation = lua.load("result = 1", "=evaluation", "t");
@@ -144,7 +144,7 @@ take a name, with the same error reporting and limits. Refs are also
 arguments, return values of bound functions and parameters:
 
 <!-- snippet-prelude
-#include <luacpp/LuaRef.hpp>
+#include <luaembed/LuaRef.hpp>
 -->
 ```c++
 Lua::LuaRef handler;
@@ -167,7 +167,7 @@ nested result is one expression. An empty `std::optional` leaves the field
 out, and a ref stored under two keys stays one table:
 
 <!-- snippet-prelude
-#include <luacpp/LuaRef.hpp>
+#include <luaembed/LuaRef.hpp>
 -->
 ```c++
 Lua::LuaRef measurement = lua.newTable().set("name", "Fmax").set("value", 12.5);
@@ -194,7 +194,7 @@ Rules:
   `std::logic_error`. Coroutines of the same VM are fine.
 - A ref may outlive its `State`: every access then throws `std::logic_error`,
   destroying it does nothing. The order in which a host tears things down
-  does not matter. With a VM luacpp only borrows (a `State` around a
+  does not matter. With a VM LuaEmbed only borrows (a `State` around a
   coroutine of a VM it did not create), this happens when the last wrapper
   goes, while the VM runs on; the ref's registry slot then stays until the VM
   closes. Keep such a wrapper alive as long as its refs.
@@ -325,7 +325,7 @@ Copying thousands of numbers into a Lua table for every call is expensive. A
 std::vector<double> measure();
 -->
 ```c++
-#include <luacpp/ArrayView.hpp>
+#include <luaembed/ArrayView.hpp>
 
 std::vector<double> curve = measure();
 lua.executeFunction("analyze", Lua::ArrayView<const double>(curve)); // read-only

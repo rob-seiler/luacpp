@@ -1,14 +1,14 @@
 # Binding C++ classes to Lua
 
-luacpp can expose entire C++ classes to Lua as userdata with their own metatable. The `Metatable<T>` template inspects `T` at compile time and registers a default set of metamethods for whichever operators `T` actually provides — `+`, `-`, `*`, `/`, unary `-`, the bitwise operators `&`, `|`, `^` (Lua `~`), `~`, `<<`, `>>`, `==`, `<`, `<=`, a `toString()` method and (if `T` is not trivially destructible) a `__gc` handler that calls the destructor. Scripts do not get the metatable: `getmetatable(obj)` returns `false`, so no script can change a class's methods for the scripts after it (`debug.getmetatable` still reaches it).
+LuaEmbed can expose entire C++ classes to Lua as userdata with their own metatable. The `Metatable<T>` template inspects `T` at compile time and registers a default set of metamethods for whichever operators `T` actually provides — `+`, `-`, `*`, `/`, unary `-`, the bitwise operators `&`, `|`, `^` (Lua `~`), `~`, `<<`, `>>`, `==`, `<`, `<=`, a `toString()` method and (if `T` is not trivially destructible) a `__gc` handler that calls the destructor. Scripts do not get the metatable: `getmetatable(obj)` returns `false`, so no script can change a class's methods for the scripts after it (`debug.getmetatable` still reaches it).
 
 ## Minimal binding
 
-Class binding lives in its own header — include `<luacpp/Bind.hpp>` (it pulls in `<luacpp/State.hpp>` for you) in any translation unit that calls `state.binding.*`:
+Class binding lives in its own header — include `<luaembed/Bind.hpp>` (it pulls in `<luaembed/State.hpp>` for you) in any translation unit that calls `state.binding.*`:
 
 ```c++
-#include <luacpp/Bind.hpp>
-#include <luacpp/Metatable.hpp>
+#include <luaembed/Bind.hpp>
+#include <luaembed/Metatable.hpp>
 
 struct Vector {
     Vector(float ax = 0, float ay = 0) : x(ax), y(ay) {}
@@ -397,7 +397,7 @@ struct ProgramProxy {
 };
 -->
 ```c++
-#include <luacpp/Validity.hpp>
+#include <luaembed/Validity.hpp>
 
 template <> struct Lua::Validity<ProgramProxy> {
     static void check(const ProgramProxy& p) {
@@ -416,12 +416,12 @@ refuses access once the object is gone.
 ## Metatable names
 
 Every bound class is registered in Lua's registry under a metatable name.
-The default (since v0.3.0) is `"luacpp."` plus the qualified C++ type name,
-computed at compile time:
+The default is `"luaembed."` plus the qualified C++ type name, computed at
+compile time (v0.3.0 to v0.4.x: `"luacpp."`, the project's former name):
 
 ```
-luacpp.Vec
-luacpp.myns::Grid
+luaembed.Vec
+luaembed.myns::Grid
 ```
 
 For named, non-template types this string is **identical across MSVC, GCC
@@ -429,13 +429,13 @@ and Clang** — the reason this matters is the host/plugin scenario: a host
 application and a plugin built with different compilers can share one
 `lua_State` and still recognize each other's bound types. (Previously the
 default was `typeid(T).name()`, which is compiler-specific; a host and
-plugin built against luacpp < 0.3.0 and ≥ 0.3.0 will not match either —
-upgrade both sides together.)
+plugin built against versions on different sides of v0.3.0 or v0.5.0 will
+not match either — upgrade both sides together.)
 
 The name is visible wherever Lua uses the metatable's `__name` field: the
-default `tostring()` output (`luacpp.Vec: 0x0000019f...`) and type-check
-error messages (`bad argument #1 (luacpp.Vec expected, got number)`). The
-`luacpp.` prefix keeps the registry key from colliding with metatables you
+default `tostring()` output (`luaembed.Vec: 0x0000019f...`) and type-check
+error messages (`bad argument #1 (luaembed.Vec expected, got number)`). The
+`luaembed.` prefix keeps the registry key from colliding with metatables you
 create yourself via `createMetaTable("Vec", ...)`.
 
 Not guaranteed to match across compilers (deterministic per compiler only):
@@ -451,7 +451,7 @@ namespace myns { struct Grid {}; }
 ```c++
 template <>
 struct Lua::Metatable<myns::Grid> {
-	static const char* metatableName() { return "luacpp.Grid"; }
+	static const char* metatableName() { return "luaembed.Grid"; }
 
 	static void registerMetatable(Lua::State& state) {
 		Lua::detail::registerDefaultMetatable<myns::Grid>(state);
@@ -467,7 +467,7 @@ struct Lua::Metatable<myns::Grid> {
 ```
 
 **GCC 8: bound classes in anonymous namespaces.** GCC 8 gives the wrappers
-luacpp instantiates for members of an anonymous-namespace class (getters,
+LuaEmbed instantiates for members of an anonymous-namespace class (getters,
 setters, methods: `propertyGetter<&Item::count>`) weak external linkage
 instead of internal linkage. If two .cpp files each bind their own `Item`
 with a member of the same name, the linker silently keeps one wrapper for
@@ -641,7 +641,7 @@ threads (typically via a `shared_ptr` or a reference). Specialize
 mutex:
 
 ```c++
-#include <luacpp/Synchronize.hpp>
+#include <luaembed/Synchronize.hpp>
 
 struct Account {
     std::recursive_mutex mutex;
