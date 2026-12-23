@@ -295,7 +295,7 @@ What a run sees, built anew for every run:
   read-only stand-in: reading, calling, `pairs` and `#` go through,
   assigning raises, `rawset` writes only into this run's stand-in,
   `getmetatable` returns `false`. Stand-ins are shallow: a table inside one
-  is the real table. To `next`, `rawget` and to C++ (luaembed reads tables
+  is the real table. To `next`, `rawget` and to C++ (LuaEmbed reads tables
   raw) a stand-in is empty: put a table meant for a bound function into
   `run.environment()` instead of a global;
 - `_G` as the run's environment; `load` and `loadfile` default to it;

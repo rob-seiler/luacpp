@@ -4,7 +4,7 @@ With profile-guided optimization (PGO) the compiler lays out Lua's code by
 what a real run did: hot branches stay on the straight path and cold code
 moves out of the way. GCC and Clang only.
 
-No profile ships with luaembed. A profile belongs to one compiler version and
+No profile ships with LuaEmbed. A profile belongs to one compiler version and
 to these sources, and it is only as good as the workload that made it.
 
 ## What it gains
@@ -21,7 +21,7 @@ to these sources, and it is only as good as the workload that made it.
 | closures (allocation, GC) | −18 % | −10 % | −16 % |
 | metatable methods | −13 % | ±0 | ±0 |
 
-A profile from an unrelated workload (luaembed's test suite) still gave 5-15 %
+A profile from an unrelated workload (LuaEmbed's test suite) still gave 5-15 %
 on allocation, tables and strings, and nothing on the arithmetic loop.
 Train with what your scripts really do.
 
