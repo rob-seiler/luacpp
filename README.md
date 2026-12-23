@@ -1,19 +1,120 @@
 [![Build and Test](https://github.com/rob-seiler/luaembed/actions/workflows/buildntest.yml/badge.svg)](https://github.com/rob-seiler/luaembed/actions/workflows/buildntest.yml)
 [![CodeQL](https://github.com/rob-seiler/luaembed/actions/workflows/codeql.yml/badge.svg)](https://github.com/rob-seiler/luaembed/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](#prerequisites)
 
 # LuaEmbed
 
-A simple C++17 wrapper for Lua 5.5 and 5.4. Formerly named luacpp.
+Embed Lua 5.5 and 5.4 in C++17 applications — type-safe, RAII-based,
+exception-safe, ready for untrusted scripts.
 
-## Why another library?
+## Features
 
-Well the answer is simple. I just wanted to. For me the best way to learn something is to do it on my own. I had to implement Lua for work and got the permission to publish my wrapper on github :)
+- **Lua bundled and compiled as C++.** Lua errors are C++ exceptions, so
+  destructors run and no `longjmp` crosses C++ frames. Lua's API stays
+  `extern "C"` for C modules.
+- **Functions.** Plain functions, lambdas with capture and `std::function`
+  as Lua functions; several C++ signatures under one Lua name, picked by
+  C++'s overload rules; option tables with defaults; Lua functions as C++
+  callbacks.
+- **Classes.** Constructors, methods, properties (read-only, computed,
+  getter/setter), static fields, enums, inheritance, `unique_ptr` /
+  `shared_ptr` / `weak_ptr` ownership, opt-in locking. Operators are
+  detected at compile time; metatable names are identical across MSVC, GCC
+  and Clang.
+- **Values.** Typed reads as `std::optional`, tuples and multiple returns,
+  lossless integer/float handling, persistent references (`LuaRef`), paths
+  into nested tables (`variables["config"]["window"]["width"]`), zero-copy
+  views over C++ buffers (`ArrayView`), Lua 5.5 external strings.
+- **Untrusted scripts.** No standard library by default; instruction budget,
+  memory limit, `interrupt()` from another thread, text-only loading, a
+  restricted base library, custom and pool allocators.
+- **Errors.** One error type with status, message, script position and an
+  opt-in traceback; logger and handler slots.
+- **Build.** CMake package and FetchContent, optional C++20 module
+  (`import luaembed;`), LTO and profile-guided optimization of Lua. CI builds
+  GCC, Clang and MSVC with Lua 5.4 and 5.5, under ASan + UBSan, CodeQL and
+  clang-tidy.
+
+## Quickstart
+
+```c++
+#include <luaembed/State.hpp>
+
+int main() {
+    const char* src = "x = 10 + 2";
+    Lua::State lua;
+
+    lua.loadAndExecuteScript(src);
+    auto x = lua.variables.read<int>("x"); // std::optional<int>
+    return (x && *x == 12) ? 0 : 1;
+}
+```
+
+Binding a class and a lambda:
+
+```c++
+#include <luaembed/Bind.hpp>
+#include <luaembed/Metatable.hpp>
+#include <cmath>
+
+struct Vec {
+    double x, y;
+    Vec(double ax, double ay) : x(ax), y(ay) {}
+    double length() const { return std::sqrt(x * x + y * y); }
+};
+
+int main() {
+    Lua::State lua;
+    Lua::Metatable<Vec>::registerMetatable(lua);
+    lua.binding.constructor<Vec, double, double>("Vec");
+    lua.binding.method<Vec, &Vec::length>("length");
+    lua.binding.property<Vec, &Vec::x>("x");
+
+    lua.registerMethod("twice", [](Lua::State& s) -> int {
+        return s.setReturnValue(2.0 * s.getArgument<double>(1));
+    });
+
+    lua.loadAndExecuteScript(R"(
+        local v = Vec(3, 4)
+        result = twice(v:length()) + v.x   -- 13
+    )");
+    return lua.variables["result"].get<double>() == 13.0 ? 0 : 1;
+}
+```
+
+To load from a file, pass a `Lua::File` (alias for `std::filesystem::path`) — Lua tracebacks then reference the actual file path:
+
+```c++
+lua.loadAndExecuteScript(Lua::File("scripts/main.lua"));
+```
+
+A fresh `Lua::State` opens no standard libraries — scripts get no library access by default (this alone is not a sandbox; see [docs/untrusted-scripts.md](docs/untrusted-scripts.md)). To enable `math`, `string`, etc. see [docs/lua-libraries.md](docs/lua-libraries.md).
+
+## How it compares
+
+[sol2](https://github.com/ThePhD/sol2) and
+[LuaBridge3](https://github.com/kunitoki/LuaBridge3) are the established C++
+bindings for Lua. LuaEmbed makes different trade-offs:
+
+- **It ships its Lua.** sol2 and LuaBridge3 are header-only and work with the
+  Lua you bring, including Lua 5.1-5.3 and LuaJIT. LuaEmbed is a static
+  library around a bundled Lua 5.5 or 5.4, compiled as C++. That rules out
+  LuaJIT and a system Lua, and in return makes errors exceptions everywhere:
+  no configuration decides whether a script error unwinds your C++ code.
+- **It is built for embedding.** Execution limits, interrupts, restricted
+  loading and allocators are part of the API rather than left to raw hooks.
+- **It keeps the C++ side explicit.** Bindings are registered with templates
+  on member pointers; there is no usertype DSL. Lua's stack stays hidden
+  behind typed reads, writes and references.
+
+<!-- Benchmark results against sol2 and LuaBridge3 go here. -->
 
 ## Building
 
 ### Prerequisites
 
-- A C++17 compiler with a complete C++17 standard library: GCC 9 or later, Clang, MSVC. Older toolchains are not supported; see [Incomplete toolchains](#incomplete-toolchains).
+- A C++17 compiler with a complete C++17 standard library: GCC 9 or later, Clang, MSVC. For GCC 8 and QNX 7.1 see [Incomplete toolchains](docs/toolchains.md).
 - CMake 3.10 or later
 - The `googletest` submodule (optional — only needed if you want to build the unit tests)
 
@@ -29,43 +130,25 @@ cmake --build . --target luaembed
 cmake --build . --target luaembed_test      # optional
 ```
 
-### Incomplete toolchains
+### Using it from CMake
 
-Toolchains whose standard library is not complete C++17 (GCC 8, QNX 7.1)
-are not supported; CI builds GCC 8 as best effort only. Two customization
-points let a consumer adapt LuaEmbed from its own CMake without patching it:
-
-- **`LUAEMBED_HAS_STABLE_TYPENAME=0`** selects the `typeid`-based metatable
-  names (chosen automatically on GCC 8, whose `__PRETTY_FUNCTION__` is not
-  constexpr). The names are then compiler-specific.
-- **`LUAEMBED_FILE_HEADER` / `LUAEMBED_FILE_TYPE`** replace the type behind
-  `Lua::File` (default `std::filesystem::path`). The type must be
-  constructible from `const char*`, support `/` with a `const char*`,
-  provide `string()` and `u8string()`, and open a `std::ifstream`.
-
-GCC 8 gives a template instantiation on a member pointer of a class in an
-anonymous namespace (`property<T, &T::x>`) external linkage: two translation
-units binding same-named anonymous-namespace classes this way get one of the
-two instantiations. Give such classes distinct names (or a named namespace).
-
-On GCC 8, link `stdc++fs` yourself. Where `std::filesystem` has no
-implementation at all (QNX 7.1), inject e.g.
-[ghc::filesystem](https://github.com/gulrak/filesystem):
+With FetchContent (CMake 3.16 or later in your project):
 
 ```cmake
-add_subdirectory(luaembed)
-target_compile_definitions(luaembed PUBLIC
-    LUAEMBED_HAS_STABLE_TYPENAME=0
-    "LUAEMBED_FILE_HEADER=<ghc/filesystem.hpp>"
-    LUAEMBED_FILE_TYPE=ghc::filesystem::path)
-target_link_libraries(luaembed PUBLIC ghc_filesystem)
+include(FetchContent)
+FetchContent_Declare(luaembed
+    GIT_REPOSITORY https://github.com/rob-seiler/luaembed.git
+    GIT_TAG        master        # or a release tag
+    GIT_SUBMODULES "")           # googletest is only needed for LuaEmbed's own tests
+FetchContent_MakeAvailable(luaembed)
+target_link_libraries(app PRIVATE luaembed::luaembed)
 ```
 
-[`ci/file-hook/`](ci/file-hook/) does exactly this in CI, with GCC 8 and
-without `stdc++fs`. On Windows, ghc includes `<windows.h>`; define
-`NOMINMAX` as well.
-
-### Installing and `find_package`
+`add_subdirectory` works the same way. As a subproject, set LuaEmbed's
+options as normal variables before adding it, e.g.
+`set(LUAEMBED_LUA_VERSION 5.4)`. `LUAEMBED_INSTALL` is then `OFF`: turn it
+`ON` if your project `install(EXPORT)`s targets that link
+`luaembed::luaembed`.
 
 `cmake --install build --prefix <dir>` installs the library, its headers and
 the bundled Lua (headers in `include/lua`). Consumers then use:
@@ -84,16 +167,11 @@ Linking `luaembed::luaembed` also compiles your C++ sources with MSVC's `/EHs`
 exceptions, and LuaEmbed's headers call it in your translation units. Without
 CMake, add `/EHs` yourself.
 
-As a subproject (`add_subdirectory` / FetchContent), set LuaEmbed's options as
-normal variables before adding it, e.g. `set(LUAEMBED_LUA_VERSION 5.4)`.
-`LUAEMBED_INSTALL` is then `OFF`: turn it `ON` if your project
-`install(EXPORT)`s targets that link `luaembed::luaembed`.
-
 ### CMake options
 
 | Option | Default | Effect |
 |---|---|---|
-| `BUILD_EXAMPLES` | `ON` top-level, else `OFF` | Build the small example programs under `examples/`. |
+| `LUAEMBED_BUILD_EXAMPLES` | `ON` top-level, else `OFF` | Build the small example programs under `examples/`. |
 | `LUAEMBED_BUILD_TESTS` | `ON` top-level, else `OFF` | Build LuaEmbed's own tests (needs the googletest submodule). |
 | `LUAEMBED_INSTALL` | `ON` top-level, else `OFF` | Generate `install()` rules and the package config for `find_package(luaembed)`. Needs `ON` in a parent project that `install(EXPORT)`s targets linking `luaembed::luaembed`. |
 | `LUAEMBED_LUA_VERSION` | `5.5` | Lua version to build against: `5.5` or `5.4` (the bundled sources under `extern/lua/`). 5.5-only features such as [external strings](docs/external-strings.md) are left out on 5.4. |
@@ -107,29 +185,6 @@ normal variables before adding it, e.g. `set(LUAEMBED_LUA_VERSION 5.4)`.
 | `LUAEMBED_LUA_PGO_DIR` | `<build>/lua-pgo` | Where the profile is written and read. |
 | `LUAEMBED_ENABLE_LTO` | `OFF` | Build Lua and LuaEmbed with link-time optimization: host calls and bound methods get 15-35 % faster. The Lua interpreter loop (`lvm.c`) is left out, LTO slowed it down. Fine for subproject builds (`add_subdirectory`, FetchContent); an installed LTO package links only with the same compiler version (MSVC) or LTO-aware tools (GCC/Clang). |
 
-## Quickstart
-
-```c++
-#include <luaembed/State.hpp>
-
-int main() {
-    const char* src = "x = 10 + 2";
-    Lua::State lua;
-
-    lua.loadAndExecuteScript(src);
-    auto x = lua.variables.read<int>("x"); // std::optional<int>
-    return (x && *x == 12) ? 0 : 1;
-}
-```
-
-To load from a file, pass a `Lua::File` (alias for `std::filesystem::path`) — Lua tracebacks then reference the actual file path:
-
-```c++
-lua.loadAndExecuteScript(Lua::File("scripts/main.lua"));
-```
-
-A fresh `Lua::State` opens no standard libraries — scripts get no library access by default (this alone is not a sandbox; see [docs/untrusted-scripts.md](docs/untrusted-scripts.md)). To enable `math`, `string`, etc. see [docs/lua-libraries.md](docs/lua-libraries.md).
-
 ## Documentation
 
 - [Embedding C++ functions in Lua](docs/embedding-functions.md) — `registerNativeFunction`, upvalues, `registerMethod` for `std::function` callbacks and lambdas with capture, `Options` for option table arguments, Lua functions as `std::function` parameters (callbacks).
@@ -142,6 +197,7 @@ A fresh `Lua::State` opens no standard libraries — scripts get no library acce
 - [External strings and ownership transfer](docs/external-strings.md) — Lua 5.5's `lua_pushexternalstring` wrapper, zero-copy buffer sharing, transferring container lifetime to Lua's GC.
 - [Profile-guided optimization of Lua](docs/lua-pgo.md) — `LUAEMBED_LUA_PGO`: instrumented build, training run, optimized build; cross-compiling targets such as QNX.
 - [C++20 module wrapper](docs/cpp20-modules.md) — opt-in `import luaembed;` surface for consumers that already build with modules.
+- [Incomplete toolchains](docs/toolchains.md) — GCC 8 and QNX 7.1: metatable names without constexpr type names, injecting a `std::filesystem` replacement.
 
 ## Examples
 
@@ -152,31 +208,6 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - [`examples/traceback/`](examples/traceback/) — a mini "script editor console" rendering error text, jump-to-line target, and the parsed Lua call stack from a failed script.
 
 ## Roadmap
-
-### v0.4.0 — Class binding expansion
-
-- ~~**Inheritance / base classes** for bound types.~~ ✅
-- ~~**Smart pointer ownership** — `unique_ptr<T>` / `shared_ptr<T>` / `weak_ptr<T>`.~~ ✅
-- ~~**`std::reference_wrapper<T>`** as an explicit non-owning reference from free functions and `variables.write` (caller guarantees the lifetime).~~ ✅
-- ~~**Synchronized bindings** — opt-in per-class locking of bound methods/properties, plus a Lua `<close>` guard (`local g <close> = obj:locked()`) for multi-step atomic access.~~ ✅
-- ~~**Read-only and computed properties.**~~ ✅
-- ~~**Enum binding.**~~ ✅
-- ~~**`std::optional`, multi-return, and tuple support** in `Stack<T>` / `pushResult`.~~ ✅
-- ~~**Integer / double subtype distinction** in `Stack<T>` and `Generic` — checked, lossless number conversion.~~ ✅
-- ~~**Execution limits and policies** — instruction budget, memory limit, cross-thread interrupt, text-only loading, restricted base library (#43).~~ ✅
-- ~~**Custom Lua allocator support.**~~ ✅
-- ~~**Zero-copy array view** — `ArrayView<const T>` / `ArrayView<T>` (read-only / writable, like `std::span`) over contiguous C++ buffers, invalidated with its C++ side (#44).~~ ✅
-- ~~**Debug hook composition** — the user debug hook coexists with budget and interrupt.~~ ✅
-- ~~**Bitwise operator auto-detection** in `Metatable<T>` — `__band`/`__bor`/`__bxor`/`__bnot`/`__shl`/`__shr`.~~ ✅
-
-### v0.4.1
-
-- ~~**Lua 5.4 support** — version selected via CMake; 5.5-only features (external strings) compile-time gated.~~ ✅
-
-### v0.5.0 — Lua values from C++
-
-- ~~**`LuaRef`** — persistent strong references to Lua tables / functions / userdata (#79).~~ ✅
-- **Function overload resolution** by Lua argument types.
 
 ### v0.6.0 — Coroutines
 
@@ -189,7 +220,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 - **Reflection-based auto-binding** (C++26, P2996).
 - **Sequence container binding** — `std::vector` / `std::array` as array-style tables.
 - **`std::variant` and `std::any` conversion.**
-- **`__close` support** for Lua 5.4+ to-be-closed variables.
+- **`__close` for bound classes** — Lua 5.4+ to-be-closed variables of C++ types.
 - **Lua value pretty-printing and serialization.**
 - **Hot-reload helpers.**
 - **`luaL_Buffer` wrapper** for efficient string building from C++.
@@ -199,4 +230,5 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 
 ## License
 
-See [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The bundled Lua is MIT as well
+([Lua license](https://www.lua.org/license.html)).
