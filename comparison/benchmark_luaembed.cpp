@@ -1,20 +1,20 @@
-// luacpp's side of LuaBridge3's binding benchmarks (Benchmarks/ in
+// luaembed's side of LuaBridge3's binding benchmarks (Benchmarks/ in
 // https://github.com/kunitoki/LuaBridge3, MIT, inspired by ThePhD's
 // lua-bindings-shootout): the same scenarios, types (benchmark_common.hpp)
-// and scripts, written the way a luacpp user would write them.
+// and scripts, written the way a luaembed user would write them.
 //
-// Where luacpp has no direct counterpart the choice is noted at the scenario:
+// Where luaembed has no direct counterpart the choice is noted at the scenario:
 // - free functions are bound with binding.staticFunction on a table and
 //   aliased to a global once in setup, so scripts call them as in the others;
 // - callables with state (a function object, a capturing lambda) go through
-//   registerMethod, luacpp's binding for those;
+//   registerMethod, luaembed's binding for those;
 // - a constructor is `c()`, as in LuaBridge (sol: `c.new()`).
 
 #include "benchmark_common.hpp"
 
-#include <luacpp/Bind.hpp>
-#include <luacpp/LuaRef.hpp>
-#include <luacpp/Metatable.hpp>
+#include <luaembed/Bind.hpp>
+#include <luaembed/LuaRef.hpp>
+#include <luaembed/Metatable.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -29,7 +29,7 @@ namespace {
 using namespace lbsbench;
 using Status = Lua::LuaError::Status;
 
-std::tuple<double, double> luacpp_multi_return(double value) {
+std::tuple<double, double> luaembed_multi_return(double value) {
 	return {value, value * 2.0};
 }
 
@@ -42,7 +42,7 @@ double call_a(ComplexBaseA* obj) {
 }
 
 // basic_return hands out a pointer to an object C++ keeps; a T* result of a
-// free function is a copy in luacpp, a reference is std::reference_wrapper.
+// free function is a copy in luaembed, a reference is std::reference_wrapper.
 std::reference_wrapper<Basic> basic_return_ref() {
 	return std::ref(*basic_return());
 }
@@ -78,7 +78,7 @@ void registerBasic(Lua::State& lua) {
 	lua.binding.property<Basic, &Basic::var>("var");
 }
 
-#define LUACPP_LARGE_VARS(X)                                                                                   \
+#define LUAEMBED_LARGE_VARS(X)                                                                                   \
 	X(var) X(var0) X(var1) X(var2) X(var3) X(var4) X(var5) X(var6) X(var7) X(var8) X(var9) X(var10) X(var11) \
 	X(var12) X(var13) X(var14) X(var15) X(var16) X(var17) X(var18) X(var19) X(var20) X(var21) X(var22)       \
 	X(var23) X(var24) X(var25) X(var26) X(var27) X(var28) X(var29) X(var30) X(var31) X(var32) X(var33)       \
@@ -88,9 +88,9 @@ void registerBasic(Lua::State& lua) {
 void registerBasicLarge(Lua::State& lua) {
 	Lua::Metatable<BasicLarge>::registerMetatable(lua);
 	lua.binding.constructor<BasicLarge>("cl");
-#define LUACPP_LARGE_PROPERTY(name) lua.binding.property<BasicLarge, &BasicLarge::name>(#name);
-	LUACPP_LARGE_VARS(LUACPP_LARGE_PROPERTY)
-#undef LUACPP_LARGE_PROPERTY
+#define LUAEMBED_LARGE_PROPERTY(name) lua.binding.property<BasicLarge, &BasicLarge::name>(#name);
+	LUAEMBED_LARGE_VARS(LUAEMBED_LARGE_PROPERTY)
+#undef LUAEMBED_LARGE_PROPERTY
 }
 
 void registerBasicGetterSetter(Lua::State& lua) {
@@ -275,14 +275,14 @@ void stateful_function_object_measure(benchmark::State& state) {
 
 void multi_return_lua_measure(benchmark::State& state) {
 	Lua::State lua;
-	bindGlobal<&luacpp_multi_return>(lua, "f");
+	bindGlobal<&luaembed_multi_return>(lua, "f");
 	exec(lua, "function invoke_multi() local a,b=f(24.0) return a+b end");
 	callEachIteration(state, lua, "invoke_multi");
 }
 
 void multi_return_measure(benchmark::State& state) {
 	Lua::State lua;
-	bindGlobal<&luacpp_multi_return>(lua, "f");
+	bindGlobal<&luaembed_multi_return>(lua, "f");
 	const Lua::LuaRef f = lua.variables.ref("f");
 
 	double x = 0;

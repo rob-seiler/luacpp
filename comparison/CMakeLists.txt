@@ -1,12 +1,12 @@
-# luacpp vs sol2 vs LuaBridge3 vs LuaBridge: LuaBridge3's benchmark suite
-# (its LuaBridge3 file aligned, see below) plus benchmark_luacpp.cpp, all
-# against the same Lua: luacpp's luacpp_lua (5.4, compiled as C++).
+# luaembed vs sol2 vs LuaBridge3 vs LuaBridge: LuaBridge3's benchmark suite
+# (its LuaBridge3 file aligned, see below) plus benchmark_luaembed.cpp, all
+# against the same Lua: luaembed's luaembed_lua (5.4, compiled as C++).
 #
 #   cmake -S comparison -B build-compare -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-compare
 #   add -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON for LTO of everything
 cmake_minimum_required(VERSION 3.16)
-project(luacpp_comparison CXX)
+project(luaembed_comparison CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,8 +17,8 @@ endif()
 
 include(FetchContent)
 
-set(LUACPP_LUA_VERSION "5.4" CACHE STRING "" FORCE)
-add_subdirectory(.. luacpp)
+set(LUAEMBED_LUA_VERSION "5.4" CACHE STRING "" FORCE)
+add_subdirectory(.. luaembed)
 
 set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
@@ -47,7 +47,7 @@ endforeach()
 
 set(LB3_BENCH "${luabridge3_SOURCE_DIR}/Benchmarks")
 # <lua.hpp> for sol2; the others include <lua/lua.hpp> through the shim.
-get_target_property(LUA_BINARY_DIR luacpp_lua BINARY_DIR)
+get_target_property(LUA_BINARY_DIR luaembed_lua BINARY_DIR)
 
 function(add_comparison name source)
 	add_executable(${name} ${source} "${LB3_BENCH}/benchmark_common.cpp")
@@ -56,12 +56,12 @@ function(add_comparison name source)
 		"${LB3_BENCH}"
 		"${LUA_BINARY_DIR}/include/lua")
 	target_compile_definitions(${name} PRIVATE LUABRIDGE_BENCHMARK_LUA54=1 LUABRIDGE_TEST_LUA_VERSION=504)
-	target_link_libraries(${name} PRIVATE luacpp_lua benchmark::benchmark benchmark::benchmark_main)
+	target_link_libraries(${name} PRIVATE luaembed_lua benchmark::benchmark benchmark::benchmark_main)
 endfunction()
 
-# luacpp has no safety switches: one build.
-add_comparison(bench_luacpp benchmark_luacpp.cpp)
-target_link_libraries(bench_luacpp PRIVATE luacpp::luacpp)
+# luaembed has no safety switches: one build.
+add_comparison(bench_luaembed benchmark_luaembed.cpp)
+target_link_libraries(bench_luaembed PRIVATE luaembed::luaembed)
 
 # sol2 as shipped, and with every safety check (LuaBridge3's suite builds
 # sol2 with SOL_ALL_SAFETIES_ON and SOL_NO_EXCEPTIONS). Lua is C++ here,

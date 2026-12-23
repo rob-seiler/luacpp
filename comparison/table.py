@@ -3,14 +3,14 @@
 
     python3 comparison/table.py build-gcc/results [--relative]
 
---relative divides every column by luacpp's time (below 1: faster than luacpp).
+--relative divides every column by luaembed's time (below 1: faster than luaembed).
 """
 import json
 import pathlib
 import sys
 
 COLUMNS = [
-    ("bench_luacpp", "luacpp"),
+    ("bench_luaembed", "LuaEmbed"),
     ("bench_sol2_default", "sol2"),
     ("bench_sol2_safe", "sol2 safe"),
     ("bench_luabridge3_default", "LuaBridge3"),
@@ -34,11 +34,11 @@ def main():
     directory = pathlib.Path(sys.argv[1])
     relative = "--relative" in sys.argv
     runs = {key: medians(directory / f"{key}.json") for key, _ in COLUMNS}
-    names = list(runs["bench_luacpp"].keys())
+    names = list(runs["bench_luaembed"].keys())
     print("| scenario | " + " | ".join(label for _, label in COLUMNS) + " |")
     print("|---|" + "---:|" * len(COLUMNS))
     for name in names:
-        base = runs["bench_luacpp"].get(name)
+        base = runs["bench_luaembed"].get(name)
         cells = []
         for key, _ in COLUMNS:
             value = runs[key].get(name)
