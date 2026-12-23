@@ -152,7 +152,7 @@ LuaError::Status Registry::loadFile(lua_State* state, const File& path) {
 	// ("cannot read") instead of loading an empty chunk. An injected File
 	// type (File.hpp) has no std::filesystem query: only the stream state.
 	std::error_code readError;
-#ifndef LUACPP_FILE_TYPE
+#ifndef LUAEMBED_FILE_TYPE
 	std::error_code statusError;
 	if (std::filesystem::is_directory(path, statusError)) {
 		readError = std::make_error_code(std::errc::is_a_directory);

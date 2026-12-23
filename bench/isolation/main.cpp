@@ -4,14 +4,14 @@
 // compiles the script.
 //
 // An argument runs only the cases whose label contains it (for perf):
-//   luacpp_bench_isolation IsolatedRun
+//   luaembed_bench_isolation IsolatedRun
 //
 // Build in Release:
-//   cmake -DLUACPP_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luacpp_bench_isolation
+//   cmake -DLUAEMBED_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luaembed_bench_isolation
 
-#include <luacpp/Bind.hpp>
-#include <luacpp/IsolatedRun.hpp>
-#include <luacpp/Metatable.hpp>
+#include <luaembed/Bind.hpp>
+#include <luaembed/IsolatedRun.hpp>
+#include <luaembed/Metatable.hpp>
 
 #include <algorithm>
 #include <chrono>

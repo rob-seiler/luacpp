@@ -1,6 +1,6 @@
 #pragma once
 
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 #include <lua/lua.hpp>
 
 #include <stdexcept>
@@ -31,10 +31,10 @@ inline lua_State* newRawState(lua_Alloc alloc, void* ud) {
 #endif
 }
 
-#ifdef LUACPP_TEST_DATA_DIR
+#ifdef LUAEMBED_TEST_DATA_DIR
 // Resolve a fixture under test/data (absolute, so tests run from any cwd).
 inline Lua::File dataFile(const char* name) {
-	return Lua::File(LUACPP_TEST_DATA_DIR) / name;
+	return Lua::File(LUAEMBED_TEST_DATA_DIR) / name;
 }
 #endif
 

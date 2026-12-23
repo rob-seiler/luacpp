@@ -1,15 +1,15 @@
-# Mini UUID plugin for luacpp. Built as a SHARED Lua module.
+# Mini UUID plugin for luaembed. Built as a SHARED Lua module.
 #
 # Symbol resolution at runtime:
 #   POSIX:   the .so has UNRESOLVED lua_* references. The dynamic loader
 #            resolves them at dlopen time against the host executable's
-#            exported symbols (--export-dynamic, which luacpp_lua hands to
+#            exported symbols (--export-dynamic, which luaembed_lua hands to
 #            the executable; see extern/lua/CMakeLists.txt).
 #   Windows: links against the lua DLL's import library at build time.
 #            The PE/COFF loader has no equivalent to POSIX's globally
 #            searchable symbol table, so the DLL must be a real dependency.
 #
-# This file is only added to the build when LUACPP_ENABLE_CMODULE_LOADING
+# This file is only added to the build when LUAEMBED_ENABLE_CMODULE_LOADING
 # is ON (gated by the outer add_subdirectory call in the root CMakeLists),
 # so no platform skip is needed here.
 
@@ -29,14 +29,14 @@ set_target_properties(uuid_module PROPERTIES
 
 # Lua's headers (unpacked into the build tree by extern/lua).
 target_include_directories(uuid_module PRIVATE
-	$<TARGET_PROPERTY:luacpp_lua,INTERFACE_INCLUDE_DIRECTORIES>
+	$<TARGET_PROPERTY:luaembed_lua,INTERFACE_INCLUDE_DIRECTORIES>
 )
 
 if(WIN32)
 	# On Windows the DLL cannot have unresolved symbols; we must link
 	# against the lua DLL's import library so the loader knows where
 	# lua_* comes from at LoadLibrary time.
-	target_link_libraries(uuid_module PRIVATE luacpp_lua)
+	target_link_libraries(uuid_module PRIVATE luaembed_lua)
 endif()
 
 if(APPLE)

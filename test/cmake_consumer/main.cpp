@@ -1,13 +1,13 @@
-// Consumer of luacpp through find_package / add_subdirectory (see CMakeLists.txt).
-#include <luacpp/State.hpp>
-#include <luacpp/Version.hpp>
+// Consumer of luaembed through find_package / add_subdirectory (see CMakeLists.txt).
+#include <luaembed/State.hpp>
+#include <luaembed/Version.hpp>
 #include <lua/lua.hpp>
 
 // The version header is found (build tree and installed).
-static_assert(Lua::LuaCppVersion.getMajor() == LUACPP_VERSION_MAJOR &&
-                  Lua::LuaCppVersion.getMinor() == LUACPP_VERSION_MINOR &&
-                  Lua::LuaCppVersion.getPatch() == LUACPP_VERSION_PATCH,
-              "LuaCppVersion does not match the version header");
+static_assert(Lua::LuaEmbedVersion.getMajor() == LUAEMBED_VERSION_MAJOR &&
+                  Lua::LuaEmbedVersion.getMinor() == LUAEMBED_VERSION_MINOR &&
+                  Lua::LuaEmbedVersion.getPatch() == LUAEMBED_VERSION_PATCH,
+              "LuaEmbedVersion does not match the version header");
 
 int main() {
 	Lua::State state;

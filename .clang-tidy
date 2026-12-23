@@ -27,5 +27,5 @@ Checks: >
   -readability-braces-around-statements,
   -readability-implicit-bool-conversion,
   -readability-uppercase-literal-suffix
-HeaderFilterRegex: '.*[/\\]include[/\\]luacpp[/\\].*|.*[/\\]src[/\\].*'
+HeaderFilterRegex: '.*[/\\]include[/\\]luaembed[/\\].*|.*[/\\]src[/\\].*'
 FormatStyle: none

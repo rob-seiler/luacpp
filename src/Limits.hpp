@@ -1,5 +1,5 @@
-#ifndef LUACPP_SRC_LIMITS_HPP
-#define LUACPP_SRC_LIMITS_HPP
+#ifndef LUAEMBED_SRC_LIMITS_HPP
+#define LUAEMBED_SRC_LIMITS_HPP
 
 // Internal: hook multiplexing, memory-limit allocator, protected-call
 // bookkeeping and StatePolicy enforcement. Defined in src/Limits.cpp.
@@ -17,7 +17,7 @@ namespace detail {
 
 enum AbortReason : std::uint8_t { AbortNone = 0, AbortInterrupted = 1, AbortBudget = 2 };
 
-// The single lua_Hook luacpp installs: dispatches the user's debug hook and
+// The single lua_Hook luaembed installs: dispatches the user's debug hook and
 // enforces interrupt / instruction budget.
 void masterHook(lua_State* L, lua_Debug* ar);
 
@@ -29,7 +29,7 @@ void applyHook(StateContext* ctx, lua_State* thread = nullptr) noexcept;
 // ud is the MemoryTracker.
 void* limitedAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize);
 
-// The allocator of VMs luacpp makes without a custom one (luaL_newstate's
+// The allocator of VMs luaembed makes without a custom one (luaL_newstate's
 // l_alloc). limitedAlloc calls it directly instead of through the pointer.
 void* defaultAlloc(void* ud, void* ptr, std::size_t osize, std::size_t nsize) noexcept;
 
@@ -117,7 +117,7 @@ std::uint32_t librariesWithExclusions(const StateContext* ctx);
 // already removed is no error then.
 void applyExclusions(lua_State* L, StateContext* ctx, std::uint32_t opened);
 
-// Load mode for luacpp's own loaders: @p requested ("t", "b", "bt"; null
+// Load mode for luaembed's own loaders: @p requested ("t", "b", "bt"; null
 // for any), narrowed to text when binary chunks are disallowed ("" if
 // nothing is left: the load then fails with Lua's own mode error).
 const char* chunkMode(lua_State* L, const char* requested = nullptr) noexcept;
@@ -125,4 +125,4 @@ const char* chunkMode(lua_State* L, const char* requested = nullptr) noexcept;
 } // namespace detail
 } // namespace Lua
 
-#endif // LUACPP_SRC_LIMITS_HPP
+#endif // LUAEMBED_SRC_LIMITS_HPP

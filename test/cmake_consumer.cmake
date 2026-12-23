@@ -1,7 +1,7 @@
-# Run as: cmake -DBUILD_DIR=<luacpp build dir> -DSOURCE_DIR=<luacpp source dir>
+# Run as: cmake -DBUILD_DIR=<luaembed build dir> -DSOURCE_DIR=<luaembed source dir>
 #               [-DC_COMPILER=<cc> -DCXX_COMPILER=<c++>] [-DLINKER_FLAGS=<flags>]
 #               -DWORK_DIR=<scratch> -P cmake_consumer.cmake
-# Installs luacpp into a scratch prefix and builds the consumer twice: via
+# Installs luaembed into a scratch prefix and builds the consumer twice: via
 # find_package and via add_subdirectory (next to a foreign `lua` target).
 file(REMOVE_RECURSE ${WORK_DIR})
 function(run)
@@ -28,13 +28,13 @@ endif()
 foreach(mode package subproject)
 	set(b ${WORK_DIR}/${mode})
 	run(${CMAKE_COMMAND} -S ${SOURCE_DIR}/test/cmake_consumer -B ${b}
-		-DMODE=${mode} -DLUACPP_SOURCE_DIR=${SOURCE_DIR}
+		-DMODE=${mode} -DLUAEMBED_SOURCE_DIR=${SOURCE_DIR}
 		-DCMAKE_PREFIX_PATH=${WORK_DIR}/prefix
 		-DCMAKE_BUILD_TYPE=${BUILD_TYPE} ${extra})
 	run(${CMAKE_COMMAND} --build ${b} ${config})
 	file(GLOB_RECURSE exe ${b}/consumer ${b}/consumer.exe)
 	list(GET exe 0 exe)
-	# With LUACPP_ENABLE_CMODULE_LOADING=ON on Windows, Lua is a DLL; Windows
+	# With LUAEMBED_ENABLE_CMODULE_LOADING=ON on Windows, Lua is a DLL; Windows
 	# has no rpath, so it must sit next to the executable to be found.
 	get_filename_component(exe_dir ${exe} DIRECTORY)
 	file(GLOB_RECURSE dlls ${WORK_DIR}/prefix/bin/*.dll ${b}/*.dll)

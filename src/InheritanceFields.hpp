@@ -1,5 +1,5 @@
-#ifndef LUACPP_SRC_INHERITANCE_FIELDS_HPP
-#define LUACPP_SRC_INHERITANCE_FIELDS_HPP
+#ifndef LUAEMBED_SRC_INHERITANCE_FIELDS_HPP
+#define LUAEMBED_SRC_INHERITANCE_FIELDS_HPP
 
 // Private to src/: fields describing declared base classes
 // (Bind::base<Derived, Base>). Shared by the cast path (UserDataRef.cpp) and
@@ -35,7 +35,7 @@ constexpr int kMaxUpcastPath = kMaxInheritanceDepth + 1;
 
 /// What the cast path of a class with declared bases reads on every call,
 /// native so a cache hit needs no table lookups beyond the one that finds it
-/// (luacpp_classdata). One per class, a userdata without metatable in a
+/// (luaembed_classdata). One per class, a userdata without metatable in a
 /// registry map keyed by the class metatable (castBlock); scripts cannot
 /// reach it.
 struct CastBlock {
@@ -71,12 +71,12 @@ static_assert(std::is_trivially_destructible<CastBlock>::value,
 /// first use, else nullptr if the class has no declared bases.
 CastBlock* castBlock(lua_State* L, int mt, bool create);
 
-// Whether @p f is one of luacpp's own dispatchers (__index / __newindex of a
+// Whether @p f is one of luaembed's own dispatchers (__index / __newindex of a
 // bound class, the pairs iterator): a C function between a script and the
 // bound function it reached. Error positions skip them (src/Bind.cpp).
-bool isLuacppDispatcher(int (*f)(lua_State*)) noexcept;
+bool isLuaEmbedDispatcher(int (*f)(lua_State*)) noexcept;
 
 } // namespace detail
 } // namespace Lua
 
-#endif // LUACPP_SRC_INHERITANCE_FIELDS_HPP
+#endif // LUAEMBED_SRC_INHERITANCE_FIELDS_HPP

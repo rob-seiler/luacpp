@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/Metatable.hpp>
-#include <luacpp/Bind.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
 
@@ -191,7 +191,7 @@ TEST_F(SynchronizeTest, GuardFunctionsRejectOtherValues) {
 		g:unlock()
 	)");
 	EXPECT_FALSE(readVar<bool>(lua, "okUnlock"));
-	EXPECT_NE(readVar<std::string>(lua, "errUnlock").find("luacpp.lockguard"), std::string::npos);
+	EXPECT_NE(readVar<std::string>(lua, "errUnlock").find("luaembed.lockguard"), std::string::npos);
 	EXPECT_FALSE(readVar<bool>(lua, "okIs"));
 	EXPECT_FALSE(readVar<bool>(lua, "okNone"));
 	EXPECT_TRUE(readVar<bool>(lua, "still"));

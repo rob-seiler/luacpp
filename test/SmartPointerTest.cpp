@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/Metatable.hpp>
-#include <luacpp/Bind.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
 

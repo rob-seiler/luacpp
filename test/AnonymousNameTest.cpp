@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/Metatable.hpp>
-#include <luacpp/State.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/State.hpp>
 
 #include <stdexcept>
 
@@ -34,11 +34,11 @@ TEST(AnonymousNameTest, unregisteredAnonymousTypeDoesNotAdoptAnotherTypesMetatab
 
 TEST(AnonymousNameTest, onlyAnonymousNamespaceSpellingsCount) {
 	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace(Lua::Metatable<Item>::metatableName()));
-	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.(anonymous namespace)::Item"));
-	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.{anonymous}::Item"));
-	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.`anonymous namespace'::Item"));
-	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.`anonymous-namespace'::Item"));
-	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luacpp.N12_GLOBAL__N_14ItemE"));
-	EXPECT_FALSE(Lua::detail::namesAnonymousNamespace("luacpp.ns::anonymous_id"));
-	EXPECT_FALSE(Lua::detail::namesAnonymousNamespace("luacpp.anonymous::Item"));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luaembed.(anonymous namespace)::Item"));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luaembed.{anonymous}::Item"));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luaembed.`anonymous namespace'::Item"));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luaembed.`anonymous-namespace'::Item"));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luaembed.N12_GLOBAL__N_14ItemE"));
+	EXPECT_FALSE(Lua::detail::namesAnonymousNamespace("luaembed.ns::anonymous_id"));
+	EXPECT_FALSE(Lua::detail::namesAnonymousNamespace("luaembed.anonymous::Item"));
 }

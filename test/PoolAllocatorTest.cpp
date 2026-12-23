@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/PoolAllocator.hpp>
-#include <luacpp/State.hpp>
+#include <luaembed/PoolAllocator.hpp>
+#include <luaembed/State.hpp>
 
 #include <algorithm>
 #include <cstdint>

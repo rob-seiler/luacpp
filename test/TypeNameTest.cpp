@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/Bind.hpp> // binding.constructor bodies live here
-#include <luacpp/Metatable.hpp>
-#include <luacpp/State.hpp>
-#include <luacpp/detail/TypeName.hpp>
+#include <luaembed/Bind.hpp> // binding.constructor bodies live here
+#include <luaembed/Metatable.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/detail/TypeName.hpp>
 
 #include <lua/lua.hpp>
 
@@ -77,7 +77,7 @@ struct Metatable<LuaTypeNameTest::Tagged> {
 namespace Lua {
 namespace {
 
-#if LUACPP_HAS_STABLE_TYPENAME
+#if LUAEMBED_HAS_STABLE_TYPENAME
 
 // Compile-time usability is part of the contract.
 static_assert(detail::typeName<int>() == std::string_view("int"));
@@ -117,7 +117,7 @@ TEST(TypeNameTest, metatableNameIsPrefixedAndNulTerminated) {
 	// EXPECT_STREQ walks up to the terminator — validates both the prefix
 	// and the compile-time NUL termination of the storage.
 	EXPECT_STREQ(Metatable<LuaTypeNameTest::Widget>::metatableName(),
-	             "luacpp.LuaTypeNameTest::Widget");
+	             "luaembed.LuaTypeNameTest::Widget");
 }
 
 TEST(TypeNameTest, registryKeyMatchesExpectedName) {
@@ -127,11 +127,11 @@ TEST(TypeNameTest, registryKeyMatchesExpectedName) {
 	// The documented, cross-compiler-stable registry key must actually be
 	// the one under which the metatable was registered.
 	lua_State* L = lua.getState();
-	EXPECT_EQ(luaL_getmetatable(L, "luacpp.LuaTypeNameTest::Widget"), LUA_TTABLE);
+	EXPECT_EQ(luaL_getmetatable(L, "luaembed.LuaTypeNameTest::Widget"), LUA_TTABLE);
 	lua_pop(L, 1);
 }
 
-#endif // LUACPP_HAS_STABLE_TYPENAME
+#endif // LUAEMBED_HAS_STABLE_TYPENAME
 
 TEST(TypeNameTest, templateInstantiationsAreDeterministicPerCompiler) {
 	// Documented non-guarantee: template names differ across compilers
@@ -161,7 +161,7 @@ TEST(TypeNameTest, tostringUsesTheStableName) {
 
 	const auto result = lua.variables.read<std::string>("result");
 	ASSERT_TRUE(result.has_value());
-	EXPECT_EQ(result->rfind("luacpp.", 0), 0u) << *result;
+	EXPECT_EQ(result->rfind("luaembed.", 0), 0u) << *result;
 }
 
 TEST(TypeNameTest, typeKeysAreDistinctPerType) {

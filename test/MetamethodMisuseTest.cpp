@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/Metatable.hpp>
-#include <luacpp/Bind.hpp>
-#include <luacpp/ArrayView.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
+#include <luaembed/ArrayView.hpp>
 
 #include "TestSupport.hpp"
 
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-// Scripts can reach every C function luacpp installs (getmetatable, and with
+// Scripts can reach every C function luaembed installs (getmetatable, and with
 // the debug library the registry) and call it with anything. Whatever they
 // pass, the worst outcome must be a Lua error: no crash, no double
 // destruction, no use-after-free (the sanitizer CI job runs this too).
@@ -109,7 +109,7 @@ TEST_F(MetamethodMisuseTest, EveryReachableFunctionSurvivesHostileArguments) {
 		MemoryLogger& log = lua.diagnostics.installLogger<MemoryLogger>();
 		bind(lua);
 		lua.registerNativeFunction("trace", traceCall);
-		// One value of each kind luacpp hands to scripts.
+		// One value of each kind luaembed hands to scripts.
 		std::vector<int> buffer{1, 2, 3};
 		const std::vector<double> constBuffer{1.5, 2.5};
 		ArrayView<int> view(buffer);
@@ -118,7 +118,7 @@ TEST_F(MetamethodMisuseTest, EveryReachableFunctionSurvivesHostileArguments) {
 		lua.variables.write("constView", constView);
 		lua.variables.write("shared", std::make_shared<Victim>());
 		std::string longText(100, 'x');
-#if LUACPP_HAS_EXTERNAL_STRINGS
+#if LUAEMBED_HAS_EXTERNAL_STRINGS
 		lua.pushExternalString(longText);
 		lua.transferOwnership(std::move(longText));
 		lua.popStack(1);
@@ -239,7 +239,7 @@ TEST_F(MetamethodMisuseTest, ManualGcCallsDoNotDestroy) {
 }
 
 // A bound class's metatable is reachable (debug.getmetatable), so it must not
-// hold anything luacpp calls through: no function pointers, no raw byte blocks.
+// hold anything luaembed calls through: no function pointers, no raw byte blocks.
 TEST_F(MetamethodMisuseTest, ClassMetatablesHoldNoRawPointers) {
 	State lua(State::LibBase | State::LibDebug);
 	MemoryLogger& log = lua.diagnostics.installLogger<MemoryLogger>();

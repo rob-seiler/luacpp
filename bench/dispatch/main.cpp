@@ -2,11 +2,11 @@
 //
 // Each case runs a tight Lua loop over one kind of access and reports the
 // best-of-N time per iteration. Build in Release:
-//   cmake -DLUACPP_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luacpp_bench_dispatch
+//   cmake -DLUAEMBED_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luaembed_bench_dispatch
 
-#include <luacpp/State.hpp>
-#include <luacpp/Metatable.hpp>
-#include <luacpp/Bind.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
 
 #include <algorithm>
 #include <chrono>

@@ -1,15 +1,15 @@
-#ifndef LUACPP_SRC_LUA_COMPAT_HPP
-#define LUACPP_SRC_LUA_COMPAT_HPP
+#ifndef LUAEMBED_SRC_LUA_COMPAT_HPP
+#define LUAEMBED_SRC_LUA_COMPAT_HPP
 
 // Private to src/: the Lua C API calls that differ between Lua 5.4 and 5.5.
-// Everything else luacpp uses is the same in both.
+// Everything else luaembed uses is the same in both.
 
 #include <detail/Config.hpp>
 #include <lua/lua.hpp>
 
-static_assert(LUACPP_LUA_VERSION_NUM == LUA_VERSION_NUM,
-              "luacpp: LUACPP_LUA_VERSION_NUM does not match the Lua headers "
-              "(set LUACPP_LUA_VERSION in CMake, not the define)");
+static_assert(LUAEMBED_LUA_VERSION_NUM == LUA_VERSION_NUM,
+              "luaembed: LUAEMBED_LUA_VERSION_NUM does not match the Lua headers "
+              "(set LUAEMBED_LUA_VERSION in CMake, not the define)");
 
 namespace Lua {
 namespace detail {
@@ -62,4 +62,4 @@ inline lua_State* newState(lua_Alloc alloc, void* ud) {
 } // namespace detail
 } // namespace Lua
 
-#endif // LUACPP_SRC_LUA_COMPAT_HPP
+#endif // LUAEMBED_SRC_LUA_COMPAT_HPP

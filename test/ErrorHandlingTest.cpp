@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/Debug.hpp>
-#include <luacpp/ErrorHandling.hpp>
-#include <luacpp/State.hpp>
+#include <luaembed/Debug.hpp>
+#include <luaembed/ErrorHandling.hpp>
+#include <luaembed/State.hpp>
 
 #include <lua/lua.hpp>
 
@@ -121,10 +121,10 @@ TEST(ErrorLoggerTest, streamLoggerLabelsSyntheticByName) {
 	EXPECT_EQ(text.find("-1"), std::string::npos);
 }
 
-// Synthetic (luacpp-detected) errors and real Lua-raised errors are visually
+// Synthetic (luaembed-detected) errors and real Lua-raised errors are visually
 // distinct in StreamLogger output so log readers can tell "Lua said this"
 // from "we said this".
-TEST(ErrorLoggerTest, streamLoggerOriginLabelDistinguishesLuaFromLuacpp) {
+TEST(ErrorLoggerTest, streamLoggerOriginLabelDistinguishesLuaFromLuaEmbed) {
 	std::ostringstream out;
 	StreamLogger logger(out);
 
@@ -136,8 +136,8 @@ TEST(ErrorLoggerTest, streamLoggerOriginLabelDistinguishesLuaFromLuacpp) {
 	const std::string text = out.str();
 	EXPECT_NE(text.find("[lua "),    std::string::npos)
 	    << "Lua-raised errors should carry the 'lua' origin tag";
-	EXPECT_NE(text.find("[luacpp "), std::string::npos)
-	    << "luacpp-detected errors should carry the 'luacpp' origin tag";
+	EXPECT_NE(text.find("[luaembed "), std::string::npos)
+	    << "luaembed-detected errors should carry the 'luaembed' origin tag";
 }
 
 TEST(ErrorLoggerTest, memoryLoggerCollectsAndClears) {
@@ -322,7 +322,7 @@ TEST(ErrorPolicyTest, borrowedWrapperOfOwnedVmSharesPolicyViaRegistry) {
 	} // borrowed must NOT detach/free anything it shares
 
 	ASSERT_FALSE(log.entries().empty())
-	    << "a borrowed wrapper of a luacpp-owned VM must share the owner's policy";
+	    << "a borrowed wrapper of a luaembed-owned VM must share the owner's policy";
 	EXPECT_EQ(log.entries().front().category, LuaError::Category::Load);
 }
 

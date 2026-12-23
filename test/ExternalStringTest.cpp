@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
-#include <luacpp/Basics.hpp>
+#include <luaembed/State.hpp>
+#include <luaembed/Basics.hpp>
 #include <lua/lua.hpp>
 #include "TestSupport.hpp"
 
@@ -14,7 +14,7 @@
 #include <vector>
 
 // lua_pushexternalstring is Lua 5.5 only.
-#if LUACPP_HAS_EXTERNAL_STRINGS
+#if LUAEMBED_HAS_EXTERNAL_STRINGS
 
 namespace Lua {
 namespace {
@@ -377,4 +377,4 @@ TEST_F(ExternalStringTest, anchorOwned_oomMidSequence_releasesObject) {
 } // namespace
 } // namespace Lua
 
-#endif // LUACPP_HAS_EXTERNAL_STRINGS
+#endif // LUAEMBED_HAS_EXTERNAL_STRINGS

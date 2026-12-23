@@ -1,19 +1,19 @@
 // Module-surface smoke test.
 //
 // This translation unit reaches the library exclusively through
-//     import luacpp;
-// and does NOT include any <luacpp/*.hpp> header. A successful build proves
+//     import luaembed;
+// and does NOT include any <luaembed/*.hpp> header. A successful build proves
 // the `.cppm` re-exports the public API; a successful run proves the symbols
 // resolve correctly across the module boundary at link time.
 //
-// Wired into CTest only when LUACPP_BUILD_MODULE=ON. Returns a non-zero exit
+// Wired into CTest only when LUAEMBED_BUILD_MODULE=ON. Returns a non-zero exit
 // code on the first failed expectation so CTest reports which check broke.
 
 #include <array>
 #include <span>
 #include <string>
 
-import luacpp;
+import luaembed;
 
 namespace {
 
@@ -45,7 +45,7 @@ int testStringRoundtrip() {
 int testSpanArgsArray() {
     // Exercises the C++20-only std::span overload of
     // executeFunctionWithArgsArray purely through the module surface — the
-    // gtest suite is built at C++17 (LUACPP_HAS_SPAN=0) and so cannot cover
+    // gtest suite is built at C++17 (LUAEMBED_HAS_SPAN=0) and so cannot cover
     // this path. The overload reaches us here because the module interface
     // was compiled at C++20, where it is part of the exported State class.
     Lua::State lua;
@@ -69,7 +69,7 @@ int testVersionConstant() {
     // Just prove the constant is reachable through the module surface and
     // carries a non-degenerate value — hardcoding the current version here
     // would force every release bump to touch this smoke test.
-    constexpr auto v = Lua::LuaCppVersion;
+    constexpr auto v = Lua::LuaEmbedVersion;
     return v.toNumber() != 0 ? 0 : 1;
 }
 

@@ -2,9 +2,9 @@
 // options do to Lua itself, not to the binding layer (#89, #92).
 //
 // Build in Release:
-//   cmake -DLUACPP_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luacpp_bench_script
+//   cmake -DLUAEMBED_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luaembed_bench_script
 
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 
 #include <algorithm>
 #include <chrono>

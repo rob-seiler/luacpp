@@ -169,7 +169,7 @@ void hideSharedMetatables(lua_State* L) {
 IsolatedRun::IsolatedRun(State& state, const IsolationOptions& options)
 : m_state(state) {
 	lua_State* L = state.getState();
-	if (!lua_checkstack(L, 16)) throw std::runtime_error("luacpp: IsolatedRun: Lua stack overflow");
+	if (!lua_checkstack(L, 16)) throw std::runtime_error("luaembed: IsolatedRun: Lua stack overflow");
 	const int top = lua_gettop(L);
 	try {
 		hideSharedMetatables(L);
@@ -239,7 +239,7 @@ void IsolatedRun::adopt(const LuaRef& chunk) {
 		if (entry.first == chunk) return;
 	}
 	lua_State* L = m_state.getState();
-	if (!lua_checkstack(L, 6)) throw std::runtime_error("luacpp: IsolatedRun: Lua stack overflow");
+	if (!lua_checkstack(L, 6)) throw std::runtime_error("luaembed: IsolatedRun: Lua stack overflow");
 	const int top = lua_gettop(L);
 	chunk.push(L); // throws for another VM or a dead one
 	const int fn = top + 1;
@@ -248,7 +248,7 @@ void IsolatedRun::adopt(const LuaRef& chunk) {
 	                          : nullptr;
 	if (upvalue == nullptr || std::strcmp(upvalue, "_ENV") != 0) {
 		lua_settop(L, top);
-		throw std::logic_error("luacpp: IsolatedRun: not a chunk (a Lua function whose first "
+		throw std::logic_error("luaembed: IsolatedRun: not a chunk (a Lua function whose first "
 		                       "upvalue is _ENV)");
 	}
 	lua_pop(L, 1);

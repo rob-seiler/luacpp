@@ -1,9 +1,9 @@
-[![Build and Test](https://github.com/rob-seiler/luacpp/actions/workflows/buildntest.yml/badge.svg)](https://github.com/rob-seiler/luacpp/actions/workflows/buildntest.yml)
-[![CodeQL](https://github.com/rob-seiler/luacpp/actions/workflows/codeql.yml/badge.svg)](https://github.com/rob-seiler/luacpp/actions/workflows/codeql.yml)
+[![Build and Test](https://github.com/rob-seiler/luaembed/actions/workflows/buildntest.yml/badge.svg)](https://github.com/rob-seiler/luaembed/actions/workflows/buildntest.yml)
+[![CodeQL](https://github.com/rob-seiler/luaembed/actions/workflows/codeql.yml/badge.svg)](https://github.com/rob-seiler/luaembed/actions/workflows/codeql.yml)
 
-# luacpp
+# LuaEmbed
 
-A simple C++17 wrapper for Lua 5.5 and 5.4.
+A simple C++17 wrapper for Lua 5.5 and 5.4. Formerly named luacpp.
 
 ## Why another library?
 
@@ -20,25 +20,25 @@ Well the answer is simple. I just wanted to. For me the best way to learn someth
 ### Steps
 
 ```bash
-git clone https://github.com/rob-seiler/luacpp.git
-cd luacpp
+git clone https://github.com/rob-seiler/luaembed.git
+cd luaembed
 git submodule update --init --recursive   # optional, for unit tests
 mkdir build && cd build
 cmake ..
-cmake --build . --target luacpp
-cmake --build . --target luacpp_test      # optional
+cmake --build . --target luaembed
+cmake --build . --target luaembed_test      # optional
 ```
 
 ### Incomplete toolchains
 
 Toolchains whose standard library is not complete C++17 (GCC 8, QNX 7.1)
 are not supported; CI builds GCC 8 as best effort only. Two customization
-points let a consumer adapt luacpp from its own CMake without patching it:
+points let a consumer adapt LuaEmbed from its own CMake without patching it:
 
-- **`LUACPP_HAS_STABLE_TYPENAME=0`** selects the `typeid`-based metatable
+- **`LUAEMBED_HAS_STABLE_TYPENAME=0`** selects the `typeid`-based metatable
   names (chosen automatically on GCC 8, whose `__PRETTY_FUNCTION__` is not
   constexpr). The names are then compiler-specific.
-- **`LUACPP_FILE_HEADER` / `LUACPP_FILE_TYPE`** replace the type behind
+- **`LUAEMBED_FILE_HEADER` / `LUAEMBED_FILE_TYPE`** replace the type behind
   `Lua::File` (default `std::filesystem::path`). The type must be
   constructible from `const char*`, support `/` with a `const char*`,
   provide `string()` and `u8string()`, and open a `std::ifstream`.
@@ -53,12 +53,12 @@ implementation at all (QNX 7.1), inject e.g.
 [ghc::filesystem](https://github.com/gulrak/filesystem):
 
 ```cmake
-add_subdirectory(luacpp)
-target_compile_definitions(luacpp PUBLIC
-    LUACPP_HAS_STABLE_TYPENAME=0
-    "LUACPP_FILE_HEADER=<ghc/filesystem.hpp>"
-    LUACPP_FILE_TYPE=ghc::filesystem::path)
-target_link_libraries(luacpp PUBLIC ghc_filesystem)
+add_subdirectory(luaembed)
+target_compile_definitions(luaembed PUBLIC
+    LUAEMBED_HAS_STABLE_TYPENAME=0
+    "LUAEMBED_FILE_HEADER=<ghc/filesystem.hpp>"
+    LUAEMBED_FILE_TYPE=ghc::filesystem::path)
+target_link_libraries(luaembed PUBLIC ghc_filesystem)
 ```
 
 [`ci/file-hook/`](ci/file-hook/) does exactly this in CI, with GCC 8 and
@@ -71,46 +71,46 @@ without `stdc++fs`. On Windows, ghc includes `<windows.h>`; define
 the bundled Lua (headers in `include/lua`). Consumers then use:
 
 ```cmake
-find_package(luacpp REQUIRED)
-target_link_libraries(app PRIVATE luacpp::luacpp)
+find_package(luaembed REQUIRED)
+target_link_libraries(app PRIVATE luaembed::luaembed)
 ```
 
-Bundled Lua is the target `luacpp::lua` (subproject and installed; the
-underlying target is `luacpp_lua`), so it does not clash with a `lua` target
+Bundled Lua is the target `luaembed::lua` (subproject and installed; the
+underlying target is `luaembed_lua`), so it does not clash with a `lua` target
 of your own project.
 
-Linking `luacpp::luacpp` also compiles your C++ sources with MSVC's `/EHs`
+Linking `luaembed::luaembed` also compiles your C++ sources with MSVC's `/EHs`
 (instead of the default `/EHsc`): Lua's API is `extern "C"` but throws C++
-exceptions, and luacpp's headers call it in your translation units. Without
+exceptions, and LuaEmbed's headers call it in your translation units. Without
 CMake, add `/EHs` yourself.
 
-As a subproject (`add_subdirectory` / FetchContent), set luacpp's options as
-normal variables before adding it, e.g. `set(LUACPP_LUA_VERSION 5.4)`.
-`LUACPP_INSTALL` is then `OFF`: turn it `ON` if your project
-`install(EXPORT)`s targets that link `luacpp::luacpp`.
+As a subproject (`add_subdirectory` / FetchContent), set LuaEmbed's options as
+normal variables before adding it, e.g. `set(LUAEMBED_LUA_VERSION 5.4)`.
+`LUAEMBED_INSTALL` is then `OFF`: turn it `ON` if your project
+`install(EXPORT)`s targets that link `luaembed::luaembed`.
 
 ### CMake options
 
 | Option | Default | Effect |
 |---|---|---|
 | `BUILD_EXAMPLES` | `ON` top-level, else `OFF` | Build the small example programs under `examples/`. |
-| `LUACPP_BUILD_TESTS` | `ON` top-level, else `OFF` | Build luacpp's own tests (needs the googletest submodule). |
-| `LUACPP_INSTALL` | `ON` top-level, else `OFF` | Generate `install()` rules and the package config for `find_package(luacpp)`. Needs `ON` in a parent project that `install(EXPORT)`s targets linking `luacpp::luacpp`. |
-| `LUACPP_LUA_VERSION` | `5.5` | Lua version to build against: `5.5` or `5.4` (the bundled sources under `extern/lua/`). 5.5-only features such as [external strings](docs/external-strings.md) are left out on 5.4. |
-| `LUACPP_ENABLE_CMODULE_LOADING` | `OFF` | Allow Lua scripts to load compiled C modules at runtime via `require()`. See [docs/c-modules.md](docs/c-modules.md) for the deployment implications. |
-| `LUACPP_BUILD_MODULE` | `OFF` | Additionally build the C++20 named module `luacpp` (`import luacpp;`). Needs CMake >= 3.28 and a compiler with C++20 module support. |
-| `LUACPP_BUILD_BENCHMARKS` | `OFF` | Build the microbenchmarks under `bench/` (measure in Release). |
-| `LUACPP_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in luacpp's own targets as errors (CI builds with `ON`). |
-| `LUACPP_SANITIZE` | `OFF` | Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC). |
-| `LUACPP_COVERAGE` | `OFF` | Build with `--coverage` instrumentation (GCC/Clang). |
-| `LUACPP_LUA_PGO` | empty | Profile-guided optimization of Lua (GCC/Clang): `GENERATE`, run your workload, then `USE`. 5-15 % on allocation, tables and strings, more on the interpreter loop when the workload matches. See [docs/lua-pgo.md](docs/lua-pgo.md). |
-| `LUACPP_LUA_PGO_DIR` | `<build>/lua-pgo` | Where the profile is written and read. |
-| `LUACPP_ENABLE_LTO` | `OFF` | Build Lua and luacpp with link-time optimization: host calls and bound methods get 15-35 % faster. The Lua interpreter loop (`lvm.c`) is left out, LTO slowed it down. Fine for subproject builds (`add_subdirectory`, FetchContent); an installed LTO package links only with the same compiler version (MSVC) or LTO-aware tools (GCC/Clang). |
+| `LUAEMBED_BUILD_TESTS` | `ON` top-level, else `OFF` | Build LuaEmbed's own tests (needs the googletest submodule). |
+| `LUAEMBED_INSTALL` | `ON` top-level, else `OFF` | Generate `install()` rules and the package config for `find_package(luaembed)`. Needs `ON` in a parent project that `install(EXPORT)`s targets linking `luaembed::luaembed`. |
+| `LUAEMBED_LUA_VERSION` | `5.5` | Lua version to build against: `5.5` or `5.4` (the bundled sources under `extern/lua/`). 5.5-only features such as [external strings](docs/external-strings.md) are left out on 5.4. |
+| `LUAEMBED_ENABLE_CMODULE_LOADING` | `OFF` | Allow Lua scripts to load compiled C modules at runtime via `require()`. See [docs/c-modules.md](docs/c-modules.md) for the deployment implications. |
+| `LUAEMBED_BUILD_MODULE` | `OFF` | Additionally build the C++20 named module `luaembed` (`import luaembed;`). Needs CMake >= 3.28 and a compiler with C++20 module support. |
+| `LUAEMBED_BUILD_BENCHMARKS` | `OFF` | Build the microbenchmarks under `bench/` (measure in Release). |
+| `LUAEMBED_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in LuaEmbed's own targets as errors (CI builds with `ON`). |
+| `LUAEMBED_SANITIZE` | `OFF` | Build everything with ASan + UBSan (GCC/Clang) or ASan (MSVC). |
+| `LUAEMBED_COVERAGE` | `OFF` | Build with `--coverage` instrumentation (GCC/Clang). |
+| `LUAEMBED_LUA_PGO` | empty | Profile-guided optimization of Lua (GCC/Clang): `GENERATE`, run your workload, then `USE`. 5-15 % on allocation, tables and strings, more on the interpreter loop when the workload matches. See [docs/lua-pgo.md](docs/lua-pgo.md). |
+| `LUAEMBED_LUA_PGO_DIR` | `<build>/lua-pgo` | Where the profile is written and read. |
+| `LUAEMBED_ENABLE_LTO` | `OFF` | Build Lua and LuaEmbed with link-time optimization: host calls and bound methods get 15-35 % faster. The Lua interpreter loop (`lvm.c`) is left out, LTO slowed it down. Fine for subproject builds (`add_subdirectory`, FetchContent); an installed LTO package links only with the same compiler version (MSVC) or LTO-aware tools (GCC/Clang). |
 
 ## Quickstart
 
 ```c++
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 
 int main() {
     const char* src = "x = 10 + 2";
@@ -138,10 +138,10 @@ A fresh `Lua::State` opens no standard libraries — scripts get no library acce
 - [Error handling and tracebacks](docs/error-handling.md) — `LuaError`, logger/handler slots, `LuaMessage` parsing, opt-in stack tracebacks via `setTracebackEnabled` with per-frame access.
 - [Limits, policies and untrusted scripts](docs/untrusted-scripts.md) — instruction budget, memory limit, cross-thread `interrupt()`, text-only loading, restricted base library, custom and pool allocator, and a checklist for running untrusted scripts.
 - [Lua standard libraries](docs/lua-libraries.md) — Library bits, eager opening vs `require()`-based preloading, extending `package.path` / `package.cpath`.
-- [Loading C modules at runtime](docs/c-modules.md) — `LUACPP_ENABLE_CMODULE_LOADING`, POSIX vs Windows deployment, LuaRocks-compatible C-API contract.
+- [Loading C modules at runtime](docs/c-modules.md) — `LUAEMBED_ENABLE_CMODULE_LOADING`, POSIX vs Windows deployment, LuaRocks-compatible C-API contract.
 - [External strings and ownership transfer](docs/external-strings.md) — Lua 5.5's `lua_pushexternalstring` wrapper, zero-copy buffer sharing, transferring container lifetime to Lua's GC.
-- [Profile-guided optimization of Lua](docs/lua-pgo.md) — `LUACPP_LUA_PGO`: instrumented build, training run, optimized build; cross-compiling targets such as QNX.
-- [C++20 module wrapper](docs/cpp20-modules.md) — opt-in `import luacpp;` surface for consumers that already build with modules.
+- [Profile-guided optimization of Lua](docs/lua-pgo.md) — `LUAEMBED_LUA_PGO`: instrumented build, training run, optimized build; cross-compiling targets such as QNX.
+- [C++20 module wrapper](docs/cpp20-modules.md) — opt-in `import luaembed;` surface for consumers that already build with modules.
 
 ## Examples
 

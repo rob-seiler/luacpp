@@ -1,5 +1,5 @@
 /*
- * Mini UUID v4 / v7 plugin for luacpp. Bundled with the repository to act
+ * Mini UUID v4 / v7 plugin for luaembed. Bundled with the repository to act
  * as the require()-based smoke test for our LuaRocks-compatible C-linkage
  * exports — and to give downstream users a small, maintained UUID source
  * that ships with the library, independent of the LuaRocks ecosystem.
@@ -28,12 +28,12 @@
 #  include <windows.h>
 #  include <bcrypt.h>
 #  pragma comment(lib, "bcrypt.lib")
-#  define LUACPP_PLUGIN_EXPORT __declspec(dllexport)
+#  define LUAEMBED_PLUGIN_EXPORT __declspec(dllexport)
 #else
 #  include <sys/time.h>
 #  include <unistd.h>
 #  include <fcntl.h>
-#  define LUACPP_PLUGIN_EXPORT
+#  define LUAEMBED_PLUGIN_EXPORT
 #endif
 
 #include <lua/lua.h>
@@ -120,7 +120,7 @@ static const luaL_Reg uuid_fns[] = {
 	{NULL, NULL}
 };
 
-LUACPP_PLUGIN_EXPORT int luaopen_uuid(lua_State* L) {
+LUAEMBED_PLUGIN_EXPORT int luaopen_uuid(lua_State* L) {
 	luaL_newlib(L, uuid_fns);
 	return 1;
 }

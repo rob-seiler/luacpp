@@ -1,10 +1,10 @@
 // Allocation-heavy scripts under Lua's default allocator and PoolAllocator.
 //
 // Build in Release:
-//   cmake -DLUACPP_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luacpp_bench_alloc
+//   cmake -DLUAEMBED_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luaembed_bench_alloc
 
-#include <luacpp/PoolAllocator.hpp>
-#include <luacpp/State.hpp>
+#include <luaembed/PoolAllocator.hpp>
+#include <luaembed/State.hpp>
 
 #include <algorithm>
 #include <chrono>

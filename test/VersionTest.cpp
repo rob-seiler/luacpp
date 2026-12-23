@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/Version.hpp>
+#include <luaembed/Version.hpp>
 
 #include <lua/lua.hpp> //needed to compare the version
 
@@ -32,9 +32,9 @@ TEST(VersionTest, FormatsThreeDigitComponents) {
 	EXPECT_STREQ(Version(5, 5, 255).asString().data(), "5.5.255");
 }
 
-TEST(VersionTest, LuaCppVersionMatchesProjectVersion) {
+TEST(VersionTest, LuaEmbedVersionMatchesProjectVersion) {
 	// CMake reads project(VERSION) from detail/ProjectVersion.hpp: both agree.
-	EXPECT_STREQ(LuaCppVersion.asString().data(), LUACPP_TEST_PROJECT_VERSION);
+	EXPECT_STREQ(LuaEmbedVersion.asString().data(), LUAEMBED_TEST_PROJECT_VERSION);
 }
 
 TEST(VersionTest, getLuaVersion) {

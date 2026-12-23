@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 
 #include "TestSupport.hpp"
 
@@ -10,7 +10,7 @@
 namespace Lua {
 namespace {
 
-#ifdef LUACPP_HAVE_UUID_MODULE
+#ifdef LUAEMBED_HAVE_UUID_MODULE
 
 class UuidPluginTest : public ::testing::Test {};
 
@@ -24,9 +24,9 @@ class UuidPluginTest : public ::testing::Test {};
 // cpath uses .so even on macOS).
 static void addUuidModuleSearchPath(State& lua) {
 #ifdef _WIN32
-	lua.addModuleSearchPath(LUACPP_UUID_MODULE_DIR "/?.dll", /*forNativeModule=*/true);
+	lua.addModuleSearchPath(LUAEMBED_UUID_MODULE_DIR "/?.dll", /*forNativeModule=*/true);
 #else
-	lua.addModuleSearchPath(LUACPP_UUID_MODULE_DIR "/?.so", /*forNativeModule=*/true);
+	lua.addModuleSearchPath(LUAEMBED_UUID_MODULE_DIR "/?.so", /*forNativeModule=*/true);
 #endif
 }
 
@@ -88,7 +88,7 @@ TEST_F(UuidPluginTest, requireFailsWithoutCustomCPath) {
 	    << "require should fail when the module path is not registered";
 }
 
-#endif // LUACPP_HAVE_UUID_MODULE
+#endif // LUAEMBED_HAVE_UUID_MODULE
 
 } // namespace
 } // namespace Lua

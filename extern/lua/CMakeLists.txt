@@ -2,15 +2,15 @@
 cmake_minimum_required(VERSION 3.10...3.31) # same policy range as the root
 
 # Not plain "lua": the name would clash with a consumer's own `lua` target
-# when luacpp is used via add_subdirectory / FetchContent.
-project(luacpp_lua)
+# when luaembed is used via add_subdirectory / FetchContent.
+project(luaembed_lua)
 set(CMAKE_CXX_STANDARD 17)
 
 # When the embedder enables C-module loading on Windows we need lua as a
 # DLL so that the host EXE and any LoadLibrary'd module share the same
 # Lua image. On POSIX a single static lua is enough; dlopen'd modules
 # resolve lua_* against the host executable's exported symbols.
-if(LUACPP_ENABLE_CMODULE_LOADING AND WIN32)
+if(LUAEMBED_ENABLE_CMODULE_LOADING AND WIN32)
 	add_library(${PROJECT_NAME} SHARED)
 	set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME lua) # lua.dll
 	target_compile_definitions(${PROJECT_NAME}
@@ -23,22 +23,22 @@ else()
 	# lua.dll above: C modules bind to that file name.
 	set_target_properties(${PROJECT_NAME} PROPERTIES DEBUG_POSTFIX d)
 endif()
-add_library(luacpp::lua ALIAS ${PROJECT_NAME})
-# Installed as luacpp::lua too (export namespace luacpp:: + this name).
+add_library(luaembed::lua ALIAS ${PROJECT_NAME})
+# Installed as luaembed::lua too (export namespace luaembed:: + this name).
 set_target_properties(${PROJECT_NAME} PROPERTIES EXPORT_NAME lua)
 
 # The Lua sources are unpacked into the build tree, never into the source
 # tree: a read-only checkout and several build directories side by side keep
 # working. A stamp records which tarball was unpacked; a different tarball
 # (an update in extern/lua) replaces the sources on the next configure.
-# One tarball per supported minor version; LUACPP_LUA_VERSION picks it.
-if(NOT DEFINED LUACPP_LUA_VERSION)
-	set(LUACPP_LUA_VERSION "5.5")
+# One tarball per supported minor version; LUAEMBED_LUA_VERSION picks it.
+if(NOT DEFINED LUAEMBED_LUA_VERSION)
+	set(LUAEMBED_LUA_VERSION "5.5")
 endif()
-file(GLOB LUA_TARBALLS "${PROJECT_SOURCE_DIR}/lua-${LUACPP_LUA_VERSION}.*.tar.gz")
+file(GLOB LUA_TARBALLS "${PROJECT_SOURCE_DIR}/lua-${LUAEMBED_LUA_VERSION}.*.tar.gz")
 list(LENGTH LUA_TARBALLS LUA_TARBALL_COUNT)
 if(NOT LUA_TARBALL_COUNT EQUAL 1)
-	message(FATAL_ERROR "Expected exactly one lua-${LUACPP_LUA_VERSION}.*.tar.gz in ${PROJECT_SOURCE_DIR}, found ${LUA_TARBALL_COUNT}")
+	message(FATAL_ERROR "Expected exactly one lua-${LUAEMBED_LUA_VERSION}.*.tar.gz in ${PROJECT_SOURCE_DIR}, found ${LUA_TARBALL_COUNT}")
 endif()
 list(GET LUA_TARBALLS 0 LUA_TARBALL)
 get_filename_component(LUA_TARBALL_NAME "${LUA_TARBALL}" NAME)
@@ -72,9 +72,9 @@ file(GLOB SRC_FILES "${LUA_SRC_DIR}/*.c")
 # not part of the library.
 list(FILTER SRC_FILES EXCLUDE REGEX "/luac?\\.c$")
 target_sources(${PROJECT_NAME} PRIVATE ${SRC_FILES})
-# luacpp's read-only fast paths through Lua internals (#90): built with the
+# luaembed's read-only fast paths through Lua internals (#90): built with the
 # internal headers of this Lua, which stay unchanged.
-target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fastpath/luacpp_fastpath.cpp")
+target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fastpath/luaembed_fastpath.cpp")
 
 # Force C++ compilation of Lua sources. This makes Lua errors propagate as
 # C++ exceptions (luaconf.h: LUAI_THROW = throw when __cplusplus is defined),
@@ -84,8 +84,8 @@ target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fastpath/lua
 # turns an OOM in the middle of anchorOwned into use-after-free.
 set_source_files_properties(${SRC_FILES} PROPERTIES LANGUAGE CXX)
 
-if(LUACPP_ENABLE_LTO)
-	luacpp_require_lto()
+if(LUAEMBED_ENABLE_LTO)
+	luaembed_require_lto()
 	set_property(TARGET ${PROJECT_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
 	# The interpreter loop (luaV_execute) stays out: LTO's extra inlining
 	# slowed an arithmetic loop by ~20 % (MSVC); the gain is in the API
@@ -97,17 +97,17 @@ if(LUACPP_ENABLE_LTO)
 	endif()
 endif()
 
-# Profile-guided optimization (LUACPP_LUA_PGO, docs/lua-pgo.md). Lua only:
+# Profile-guided optimization (LUAEMBED_LUA_PGO, docs/lua-pgo.md). Lua only:
 # the interpreter, tables, strings and the collector are where it pays.
-if(LUACPP_LUA_PGO)
-	string(TOUPPER "${LUACPP_LUA_PGO}" LUA_PGO_MODE)
+if(LUAEMBED_LUA_PGO)
+	string(TOUPPER "${LUAEMBED_LUA_PGO}" LUA_PGO_MODE)
 	if(NOT LUA_PGO_MODE MATCHES "^(GENERATE|USE)$")
-		message(FATAL_ERROR "LUACPP_LUA_PGO: expected GENERATE or USE, got '${LUACPP_LUA_PGO}'")
+		message(FATAL_ERROR "LUAEMBED_LUA_PGO: expected GENERATE or USE, got '${LUAEMBED_LUA_PGO}'")
 	endif()
 	if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-		message(FATAL_ERROR "LUACPP_LUA_PGO: supported with GCC and Clang only")
+		message(FATAL_ERROR "LUAEMBED_LUA_PGO: supported with GCC and Clang only")
 	endif()
-	file(TO_CMAKE_PATH "${LUACPP_LUA_PGO_DIR}" LUA_PGO_DIR)
+	file(TO_CMAKE_PATH "${LUAEMBED_LUA_PGO_DIR}" LUA_PGO_DIR)
 	if(LUA_PGO_MODE STREQUAL "GENERATE")
 		# Every program linking Lua needs the profiling runtime.
 		target_compile_options(${PROJECT_NAME} PRIVATE "-fprofile-generate=${LUA_PGO_DIR}")
@@ -123,19 +123,19 @@ if(LUACPP_LUA_PGO)
 		if(LUA_PGO_RAW)
 			get_filename_component(LUA_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 			string(REGEX MATCH "^[0-9]+" LUA_CLANG_MAJOR "${CMAKE_CXX_COMPILER_VERSION}")
-			find_program(LUACPP_LLVM_PROFDATA NAMES llvm-profdata llvm-profdata-${LUA_CLANG_MAJOR}
+			find_program(LUAEMBED_LLVM_PROFDATA NAMES llvm-profdata llvm-profdata-${LUA_CLANG_MAJOR}
 			             HINTS "${LUA_COMPILER_DIR}")
-			if(NOT LUACPP_LLVM_PROFDATA)
-				message(FATAL_ERROR "LUACPP_LUA_PGO=USE: llvm-profdata not found (set LUACPP_LLVM_PROFDATA)")
+			if(NOT LUAEMBED_LLVM_PROFDATA)
+				message(FATAL_ERROR "LUAEMBED_LUA_PGO=USE: llvm-profdata not found (set LUAEMBED_LLVM_PROFDATA)")
 			endif()
-			execute_process(COMMAND "${LUACPP_LLVM_PROFDATA}" merge "-output=${LUA_PGO_PROFDATA}" ${LUA_PGO_RAW}
+			execute_process(COMMAND "${LUAEMBED_LLVM_PROFDATA}" merge "-output=${LUA_PGO_PROFDATA}" ${LUA_PGO_RAW}
 			                RESULT_VARIABLE LUA_PGO_MERGE_RESULT)
 			if(NOT LUA_PGO_MERGE_RESULT EQUAL 0)
-				message(FATAL_ERROR "LUACPP_LUA_PGO=USE: llvm-profdata merge failed")
+				message(FATAL_ERROR "LUAEMBED_LUA_PGO=USE: llvm-profdata merge failed")
 			endif()
 		endif()
 		if(NOT EXISTS "${LUA_PGO_PROFDATA}")
-			message(FATAL_ERROR "LUACPP_LUA_PGO=USE: no profile in ${LUA_PGO_DIR}; "
+			message(FATAL_ERROR "LUAEMBED_LUA_PGO=USE: no profile in ${LUA_PGO_DIR}; "
 			                    "build with GENERATE and run a workload first")
 		endif()
 		message(STATUS "Lua PGO: using ${LUA_PGO_PROFDATA}")
@@ -144,7 +144,7 @@ if(LUACPP_LUA_PGO)
 	else() # GCC
 		file(GLOB_RECURSE LUA_PGO_GCDA "${LUA_PGO_DIR}/*.gcda")
 		if(NOT LUA_PGO_GCDA)
-			message(FATAL_ERROR "LUACPP_LUA_PGO=USE: no profile in ${LUA_PGO_DIR}; "
+			message(FATAL_ERROR "LUAEMBED_LUA_PGO=USE: no profile in ${LUA_PGO_DIR}; "
 			                    "build with GENERATE and run a workload first")
 		endif()
 		message(STATUS "Lua PGO: using ${LUA_PGO_DIR}")
@@ -171,10 +171,10 @@ target_include_directories(
 	$<INSTALL_INTERFACE:include>
 )
 
-if(LUACPP_INSTALL)
+if(LUAEMBED_INSTALL)
 	include(GNUInstallDirs)
 	install(TARGETS ${PROJECT_NAME}
-		EXPORT luacppTargets
+		EXPORT luaembedTargets
 		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
 		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -219,7 +219,7 @@ endif()
 # --export-dynamic (what ENABLE_EXPORTS adds on Linux). Handed to every
 # executable linking Lua, in the build tree and from the installed package.
 # macOS exports an executable's symbols without it; Windows uses lua.dll.
-if(LUACPP_ENABLE_CMODULE_LOADING AND UNIX AND NOT APPLE)
+if(LUAEMBED_ENABLE_CMODULE_LOADING AND UNIX AND NOT APPLE)
 	if(CMAKE_VERSION VERSION_LESS 3.13)
 		target_link_libraries(${PROJECT_NAME} INTERFACE "-Wl,--export-dynamic")
 	else()
@@ -251,16 +251,16 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/lua_cxx_extern_c.h
 #include \"luaconf.h\"
 #ifdef __cplusplus
 #  if defined(LUA_BUILD_AS_DLL)
-#    define LUACPP_API_DECL extern \"C\" __declspec(dllexport)
+#    define LUAEMBED_API_DECL extern \"C\" __declspec(dllexport)
 #  else
-#    define LUACPP_API_DECL extern \"C\"
+#    define LUAEMBED_API_DECL extern \"C\"
 #  endif
 #  undef LUA_API
-#  define LUA_API LUACPP_API_DECL
+#  define LUA_API LUAEMBED_API_DECL
 #  undef LUALIB_API
-#  define LUALIB_API LUACPP_API_DECL
+#  define LUALIB_API LUAEMBED_API_DECL
 #  undef LUAMOD_API
-#  define LUAMOD_API LUACPP_API_DECL
+#  define LUAMOD_API LUAEMBED_API_DECL
 #endif
 // Lua 5.4's luaconf.h defines these only when the including file has set
 // LUA_CORE or LUA_LIB, which every Lua source does, but only after this

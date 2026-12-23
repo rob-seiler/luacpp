@@ -1,13 +1,13 @@
 # Embedding C++ functions in Lua
 
-Loading and executing a script doesn't provide much benefit without exposing your own functions so the Lua side can call back into the application. luacpp offers several mechanisms for this — from a plain C-style callback up to lambdas with capture and bound member functions.
+Loading and executing a script doesn't provide much benefit without exposing your own functions so the Lua side can call back into the application. LuaEmbed offers several mechanisms for this — from a plain C-style callback up to lambdas with capture and bound member functions.
 
 ## Plain C-style callbacks: `registerNativeFunction`
 
 For simple functions with no dependencies, the lightest option is `registerNativeFunction`. It takes the same signature as a raw `lua_CFunction`.
 
 ```c++
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 #include <chrono>
 #include <thread>
 
@@ -35,7 +35,7 @@ int main() {
 If your callback needs access to an object, attach it as an upvalue. Inside the function you read it back via `getUpValue`. A pointer travels as light userdata: read it as `void*` (or `const void*`) and cast it back. `getUpValue<User*>` would expect a bound `User` object instead.
 
 ```c++
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 #include <iostream>
 
 struct User {
@@ -66,7 +66,7 @@ int main() {
 For more flexible cases, `registerMethod` accepts a `std::function<int(State&)>`. That lets you pass lambdas with capture lists or member functions bound via `std::bind`, without writing the upvalue plumbing yourself.
 
 ```c++
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 
 int main() {
     const char* src = R"(
@@ -117,7 +117,7 @@ Named, optional arguments are often passed as a table: `moveTo(x, y, { velocity 
 void moveTo(double x, double y, double velocity, const std::string& mode, std::optional<int> id);
 -->
 ```c++
-#include <luacpp/Options.hpp>
+#include <luaembed/Options.hpp>
 
 lua.registerMethod("moveTo", [](Lua::State& s) -> int {
     Lua::Options opts(s.getState(), 3);

@@ -2,7 +2,7 @@
 #include <lua/lua.hpp>
 
 #include <detail/StateRegistry.hpp>
-#include <luacpp_fastpath.h>
+#include <luaembed_fastpath.h>
 
 #include <cstring>
 #include <stdexcept>
@@ -16,13 +16,13 @@ static_assert(LUA_REFNIL == -1, "LuaRef::m_ref defaults to LUA_REFNIL");
 detail::StateContext& contextOf(lua_State* state) {
 	detail::StateContext* ctx = detail::StateRegistry::find(state);
 	if (ctx == nullptr) {
-		throw std::logic_error("luacpp: LuaRef needs a VM wrapped by a Lua::State");
+		throw std::logic_error("luaembed: LuaRef needs a VM wrapped by a Lua::State");
 	}
 	return *ctx;
 }
 
 // The token LuaRefs watch: created on the first ref, destroyed with the
-// context (after lua_close for a VM luacpp owns, so a ref released by a
+// context (after lua_close for a VM luaembed owns, so a ref released by a
 // finalizer during the close still unrefs).
 const std::shared_ptr<void>& livenessToken(detail::StateContext& ctx) {
 	if (!ctx.refToken) ctx.refToken = std::make_shared<char>();
@@ -32,12 +32,12 @@ const std::shared_ptr<void>& livenessToken(detail::StateContext& ctx) {
 void reserve(lua_State* state, int slots) {
 	// lua_checkstack, not luaL_checkstack: there may be no protected frame.
 	if (!lua_checkstack(state, slots)) {
-		throw std::runtime_error("luacpp: LuaRef: Lua stack overflow");
+		throw std::runtime_error("luaembed: LuaRef: Lua stack overflow");
 	}
 }
 
 [[noreturn]] void throwVmGone() {
-	throw std::logic_error("luacpp: LuaRef used after its Lua::State was destroyed");
+	throw std::logic_error("luaembed: LuaRef used after its Lua::State was destroyed");
 }
 
 } // namespace
@@ -122,13 +122,13 @@ void LuaRef::push(lua_State* state) const {
 	}
 	if (m_alive.expired()) throwVmGone();
 	if (lua_topointer(state, LUA_REGISTRYINDEX) != m_registry) {
-		throw std::logic_error("luacpp: LuaRef used with a lua_State of another VM");
+		throw std::logic_error("luaembed: LuaRef used with a lua_State of another VM");
 	}
 	lua_rawgeti(state, LUA_REGISTRYINDEX, m_ref); // nil for LUA_REFNIL
 }
 
 lua_State* LuaRef::mainThread() const {
-	if (m_main == nullptr) throw std::logic_error("luacpp: LuaRef is empty");
+	if (m_main == nullptr) throw std::logic_error("luaembed: LuaRef is empty");
 	if (m_alive.expired()) throwVmGone();
 	return m_main;
 }
@@ -176,7 +176,7 @@ lua_State* LuaRef::pushStringField(const char* key) const {
 	if (m_main != nullptr && key != nullptr) {
 		if (m_alive.expired()) throwVmGone();
 		reserve(m_main, 3); // the field, and for field() its ref (see pushValue)
-		if (luacpp_rawgetreffield(m_main, m_ref, key) != LUA_TNONE) return m_main;
+		if (luaembed_rawgetreffield(m_main, m_ref, key) != LUA_TNONE) return m_main;
 	}
 	// Not a table (or no key): the API path, which reports it.
 	lua_State* state = pushTable();
@@ -201,7 +201,7 @@ bool LuaRef::setMetatable(const char* name) const {
 }
 
 void LuaRef::setEnvironment(const LuaRef& env) const {
-	if (m_main == nullptr) throw std::logic_error("luacpp: setEnvironment: the LuaRef is empty");
+	if (m_main == nullptr) throw std::logic_error("luaembed: setEnvironment: the LuaRef is empty");
 	lua_State* state = pushValue();
 	StackGuard guard(state); // pops the function (and _ENV's value) on every exit
 	const char* upvalue = lua_type(state, -1) == LUA_TFUNCTION && !lua_iscfunction(state, -1)
@@ -209,7 +209,7 @@ void LuaRef::setEnvironment(const LuaRef& env) const {
 	                          : nullptr;
 	if (upvalue == nullptr || std::strcmp(upvalue, "_ENV") != 0) {
 		throw std::logic_error(
-		    "luacpp: setEnvironment: not a Lua function whose first upvalue is _ENV");
+		    "luaembed: setEnvironment: not a Lua function whose first upvalue is _ENV");
 	}
 	lua_pop(state, 1);   // the old _ENV value
 	env.push(state);     // throws for another VM or a dead one

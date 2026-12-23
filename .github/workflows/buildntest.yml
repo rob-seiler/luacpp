@@ -18,7 +18,7 @@ jobs:
 
       # Set up a matrix to run the following configurations:
       #   3 compilers (MSVC, GCC, Clang)
-      # x 2 LUACPP_ENABLE_CMODULE_LOADING modes (OFF, ON)
+      # x 2 LUAEMBED_ENABLE_CMODULE_LOADING modes (OFF, ON)
       # = 6 jobs.
       #
       # OFF is the default embedded-friendly configuration (static Lua, single
@@ -26,12 +26,12 @@ jobs:
       # Windows, --export-dynamic on Linux, plus the require()-based UUID
       # plugin smoke test (Linux and Windows; there is no macOS job).
       #
-      # Clang/OFF additionally runs under ASan + UBSan (LUACPP_SANITIZE).
+      # Clang/OFF additionally runs under ASan + UBSan (LUAEMBED_SANITIZE).
       #
       # All of these build against Lua 5.5; two extra jobs cover Lua 5.4
       # (GCC with C module loading, MSVC without).
       #
-      # GCC/OFF and MSVC/ON build with LUACPP_ENABLE_LTO.
+      # GCC/OFF and MSVC/ON build with LUAEMBED_ENABLE_LTO.
       matrix:
         os: [ubuntu-latest, windows-latest]
         build_type: [Release]
@@ -103,11 +103,11 @@ jobs:
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-        -DLUACPP_ENABLE_CMODULE_LOADING=${{ matrix.cmodule_loading }}
-        -DLUACPP_SANITIZE=${{ matrix.sanitize || 'OFF' }}
-        -DLUACPP_ENABLE_LTO=${{ matrix.lto || 'OFF' }}
-        "-DLUACPP_LUA_VERSION=${{ matrix.lua_version }}"
-        -DLUACPP_WARNINGS_AS_ERRORS=ON
+        -DLUAEMBED_ENABLE_CMODULE_LOADING=${{ matrix.cmodule_loading }}
+        -DLUAEMBED_SANITIZE=${{ matrix.sanitize || 'OFF' }}
+        -DLUAEMBED_ENABLE_LTO=${{ matrix.lto || 'OFF' }}
+        "-DLUAEMBED_LUA_VERSION=${{ matrix.lua_version }}"
+        -DLUAEMBED_WARNINGS_AS_ERRORS=ON
         -S ${{ github.workspace }}
 
     - name: Build
@@ -143,8 +143,8 @@ jobs:
       run: >
         cmake -B ${{ github.workspace }}/build
         -DCMAKE_BUILD_TYPE=Release
-        -DLUACPP_BUILD_MODULE=ON
-        -DLUACPP_WARNINGS_AS_ERRORS=ON
+        -DLUAEMBED_BUILD_MODULE=ON
+        -DLUAEMBED_WARNINGS_AS_ERRORS=ON
         -S ${{ github.workspace }}
 
     - name: Build
@@ -154,7 +154,7 @@ jobs:
       working-directory: ${{ github.workspace }}/build
       run: ctest --build-config Release --output-on-failure
 
-  # Tier 2, best effort, not supported: GCC 8 with luacpp as a subproject and
+  # Tier 2, best effort, not supported: GCC 8 with luaembed as a subproject and
   # ghc::filesystem::path injected as Lua::File (ci/file-hook), no stdc++fs,
   # like a QNX 7.1 toolchain whose std::filesystem has no implementation.
   # Warns early when a change breaks old toolchains or the Lua::File hook;
@@ -177,7 +177,7 @@ jobs:
         echo "/opt/cmake-3.28.6-linux-x86_64/bin" >> "$GITHUB_PATH"
 
     - name: Configure CMake
-      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUACPP_WARNINGS_AS_ERRORS=ON -S ci/file-hook
+      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUAEMBED_WARNINGS_AS_ERRORS=ON -S ci/file-hook
 
     - name: Build
       run: cmake --build build -j 4
@@ -186,7 +186,7 @@ jobs:
       working-directory: build
       run: ctest --output-on-failure
 
-  # LUACPP_LUA_PGO end to end: instrumented build, the test suite as the
+  # LUAEMBED_LUA_PGO end to end: instrumented build, the test suite as the
   # training run, then the optimized build, tested again.
   lua_pgo:
     name: Lua PGO (${{ matrix.compiler.cc }})
@@ -205,24 +205,24 @@ jobs:
 
     - name: Configure CMake (GENERATE)
       run: >
-        cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUACPP_BUILD_EXAMPLES=OFF
-        -DLUACPP_WARNINGS_AS_ERRORS=ON -DLUACPP_LUA_PGO=GENERATE
+        cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUAEMBED_BUILD_EXAMPLES=OFF
+        -DLUAEMBED_WARNINGS_AS_ERRORS=ON -DLUAEMBED_LUA_PGO=GENERATE
         -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -S .
 
     - name: Build (GENERATE)
-      run: cmake --build build --target luacpp_test -j 4
+      run: cmake --build build --target luaembed_test -j 4
 
     - name: Training run
-      run: ./build/luacpp_test --gtest_brief=1
+      run: ./build/luaembed_test --gtest_brief=1
 
     - name: Configure CMake (USE)
-      run: cmake -B build -DLUACPP_LUA_PGO=USE -S .
+      run: cmake -B build -DLUAEMBED_LUA_PGO=USE -S .
 
     - name: Build (USE)
-      run: cmake --build build --target luacpp_test -j 4
+      run: cmake --build build --target luaembed_test -j 4
 
     - name: Test
-      run: ./build/luacpp_test --gtest_brief=1
+      run: ./build/luaembed_test --gtest_brief=1
 
   # ThreadSanitizer on the limits tests: interrupt() is the one cross-thread
   # entry point (#51).
@@ -242,18 +242,18 @@ jobs:
 
     - name: Configure CMake
       run: >
-        cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLUACPP_BUILD_EXAMPLES=OFF
+        cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLUAEMBED_BUILD_EXAMPLES=OFF
         -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
         -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread
         -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -S .
 
     - name: Build
-      run: cmake --build build --target luacpp_test -j 4
+      run: cmake --build build --target luaembed_test -j 4
 
     - name: Test
       env:
         TSAN_OPTIONS: halt_on_error=1
-      run: ./build/luacpp_test --gtest_filter='*Limit*:*Interrupt*'
+      run: ./build/luaembed_test --gtest_filter='*Limit*:*Interrupt*'
 
   # Static analysis. Every finding goes into the report (job summary and
   # artifact); the job fails only on findings from checks that are not in
@@ -284,7 +284,7 @@ jobs:
     - name: Report
       run: |
         status=0
-        python3 tools/clang_tidy_report.py clang-tidy.log tools/clang-tidy-baseline.txt clang-tidy.md           --root "$GITHUB_WORKSPACE" --only src/ --only include/luacpp/ || status=$?
+        python3 tools/clang_tidy_report.py clang-tidy.log tools/clang-tidy-baseline.txt clang-tidy.md           --root "$GITHUB_WORKSPACE" --only src/ --only include/luaembed/ || status=$?
         cat clang-tidy.md >> "$GITHUB_STEP_SUMMARY"
         exit $status
 
@@ -297,7 +297,7 @@ jobs:
           clang-tidy.md
           clang-tidy.log
 
-  # Line and branch coverage of src/ and include/luacpp/ (GCC + gcovr):
+  # Line and branch coverage of src/ and include/luaembed/ (GCC + gcovr):
   # summary in the job summary, browsable HTML report as artifact.
   coverage:
     name: Coverage
@@ -315,7 +315,7 @@ jobs:
       run: >
         cmake -B build -DCMAKE_BUILD_TYPE=Debug
         -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-        -DLUACPP_COVERAGE=ON -S .
+        -DLUAEMBED_COVERAGE=ON -S .
 
     - name: Build
       run: cmake --build build -j "$(nproc)"
@@ -328,7 +328,7 @@ jobs:
       run: |
         mkdir -p coverage
         gcovr --root . --object-directory build \
-          --filter 'src/' --filter 'include/luacpp/' \
+          --filter 'src/' --filter 'include/luaembed/' \
           --exclude-unreachable-branches --exclude-throw-branches \
           --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
           --html-details coverage/index.html --cobertura coverage/coverage.xml \

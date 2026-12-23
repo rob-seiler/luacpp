@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <luacpp/State.hpp>
+#include <luaembed/State.hpp>
 
 #include "TestSupport.hpp"
 

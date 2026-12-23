@@ -1,5 +1,5 @@
-#include <luacpp/Metatable.hpp>
-#include <luacpp/State.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/State.hpp>
 
 namespace {
 struct Item { double d = 2.0; };

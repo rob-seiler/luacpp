@@ -1,4 +1,4 @@
-# clang-tidy checks that currently have findings in src/ and include/luacpp/.
+# clang-tidy checks that currently have findings in src/ and include/luaembed/.
 # Their findings only go into the report; every other check enabled in
 # .clang-tidy fails the CI job (tools/clang_tidy_report.py). Remove a check
 # here once its findings are fixed. Count = findings at the time of adding.
