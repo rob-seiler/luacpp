@@ -33,8 +33,8 @@ exception-safe, ready for untrusted scripts.
   opt-in traceback; logger and handler slots.
 - **Build.** CMake package and FetchContent, optional C++20 module
   (`import luaembed;`), LTO and profile-guided optimization of Lua. CI builds
-  GCC, Clang and MSVC with Lua 5.4 and 5.5, under ASan + UBSan, CodeQL and
-  clang-tidy.
+  GCC (GCC 8 included), Clang and MSVC with Lua 5.4 and 5.5, under ASan +
+  UBSan, CodeQL and clang-tidy.
 
 ## Quickstart
 
@@ -114,7 +114,7 @@ bindings for Lua. LuaEmbed makes different trade-offs:
 
 ### Prerequisites
 
-- A C++17 compiler with a complete C++17 standard library: GCC 9 or later, Clang, MSVC. For GCC 8 and QNX 7.1 see [Incomplete toolchains](docs/toolchains.md).
+- A C++17 compiler: GCC 9 or later, Clang, MSVC. GCC 8 and QNX 7.1 need two settings, see [Incomplete toolchains](docs/toolchains.md).
 - CMake 3.10 or later
 - The `googletest` submodule (optional — only needed if you want to build the unit tests)
 

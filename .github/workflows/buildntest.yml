@@ -154,37 +154,43 @@ jobs:
       working-directory: ${{ github.workspace }}/build
       run: ctest --build-config Release --output-on-failure
 
-  # Tier 2, best effort, not supported: GCC 8 with luaembed as a subproject and
+  # GCC 8 (the QNX 7.1 compiler) with luaembed as a subproject and
   # ghc::filesystem::path injected as Lua::File (ci/file-hook), no stdc++fs,
   # like a QNX 7.1 toolchain whose std::filesystem has no implementation.
-  # Warns early when a change breaks old toolchains or the Lua::File hook;
-  # whether to fix it is decided case by case. Debian buster's apt mirrors are
-  # archived, so CMake comes from the release tarball.
+  # Required check. The image is pulled with retries, alternating between the
+  # AWS mirror and Docker Hub (both rate-limit shared runner IPs at times);
+  # a job-level `container:` would fail on the first refused pull. Debian
+  # buster's apt mirrors are archived, so CMake comes from the release tarball.
   build_gcc8:
-    name: GCC 8 + Lua::File hook (best effort)
+    name: GCC 8 + Lua::File hook
     runs-on: ubuntu-latest
-    container: public.ecr.aws/docker/library/gcc:8 # official image via AWS mirror: Docker Hub rate-limits shared runner IPs
-    continue-on-error: true
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
       with:
         submodules: true
 
-    - name: Install CMake
+    - name: Pull GCC 8 image
       run: |
-        curl -sSL https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-x86_64.tar.gz | tar -xz -C /opt
-        echo "/opt/cmake-3.28.6-linux-x86_64/bin" >> "$GITHUB_PATH"
+        for attempt in 1 2 3 4 5 6; do
+          for image in public.ecr.aws/docker/library/gcc:8 docker.io/library/gcc:8; do
+            if docker pull "$image"; then
+              docker tag "$image" gcc8
+              exit 0
+            fi
+          done
+          sleep $((attempt * 15))
+        done
+        exit 1
 
-    - name: Configure CMake
-      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUAEMBED_WARNINGS_AS_ERRORS=ON -S ci/file-hook
-
-    - name: Build
-      run: cmake --build build -j 4
-
-    - name: Test
-      working-directory: build
-      run: ctest --output-on-failure
+    - name: Configure, build and test
+      run: |
+        docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src gcc8 bash -euc '
+          curl -sSL https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-x86_64.tar.gz | tar -xz -C /opt
+          export PATH=/opt/cmake-3.28.6-linux-x86_64/bin:$PATH
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUAEMBED_WARNINGS_AS_ERRORS=ON -S ci/file-hook
+          cmake --build build -j 4
+          cd build && ctest --output-on-failure'
 
   # LUAEMBED_LUA_PGO end to end: instrumented build, the test suite as the
   # training run, then the optimized build, tested again.

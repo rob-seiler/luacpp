@@ -1,8 +1,9 @@
 # Incomplete toolchains
 
-Toolchains whose standard library is not complete C++17 (GCC 8, QNX 7.1)
-are not supported; CI builds GCC 8 as best effort only. Two customization
-points let a consumer adapt LuaEmbed from its own CMake without patching it:
+GCC 8 and QNX 7.1 do not have a complete C++17 standard library. They are
+supported through two customization points that adapt LuaEmbed from the
+consumer's CMake without patching it; CI builds and tests GCC 8 this way on
+every change:
 
 - **`LUAEMBED_HAS_STABLE_TYPENAME=0`** selects the `typeid`-based metatable
   names (chosen automatically on GCC 8, whose `__PRETTY_FUNCTION__` is not

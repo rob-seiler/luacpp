@@ -109,12 +109,14 @@ if(LUAEMBED_LUA_PGO)
 	endif()
 	file(TO_CMAKE_PATH "${LUAEMBED_LUA_PGO_DIR}" LUA_PGO_DIR)
 	if(LUA_PGO_MODE STREQUAL "GENERATE")
-		# Every program linking Lua needs the profiling runtime.
+		# Every program linking Lua needs the profiling runtime. The profile
+		# path is compiled into Lua's objects; an installed package links the
+		# runtime without carrying this machine's build path.
 		target_compile_options(${PROJECT_NAME} PRIVATE "-fprofile-generate=${LUA_PGO_DIR}")
 		if(CMAKE_VERSION VERSION_LESS 3.13)
-			target_link_libraries(${PROJECT_NAME} INTERFACE "-fprofile-generate=${LUA_PGO_DIR}")
+			target_link_libraries(${PROJECT_NAME} INTERFACE "$<BUILD_INTERFACE:-fprofile-generate=${LUA_PGO_DIR}>" "$<INSTALL_INTERFACE:-fprofile-generate>")
 		else()
-			target_link_options(${PROJECT_NAME} INTERFACE "-fprofile-generate=${LUA_PGO_DIR}")
+			target_link_options(${PROJECT_NAME} INTERFACE "$<BUILD_INTERFACE:-fprofile-generate=${LUA_PGO_DIR}>" "$<INSTALL_INTERFACE:-fprofile-generate>")
 		endif()
 	elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 		# Clang reads one merged .profdata: merge whatever the runs left.

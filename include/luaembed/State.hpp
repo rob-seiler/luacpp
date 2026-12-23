@@ -679,9 +679,9 @@ public:
 	 * published via pushExternalString. After this call the original is
 	 * moved-from; do not access it.
 	 *
-	 * @note @p T must be node-address-stable under move (std::map,
-	 *       std::unordered_map, std::list, std::deque, or any
-	 *       container that does not relocate its elements on move).
+	 * @note @p T must not relocate its elements when move-constructed
+	 *       (std::vector, std::map, std::unordered_map, std::list,
+	 *       std::deque; not std::array).
 	 *       std::string is supported as a special case: the SBO/heap branch
 	 *       in pushExternalString and here keeps the contract consistent
 	 *       (SBO strings are copied at push time and need no anchoring;
