@@ -233,6 +233,35 @@ Util.parse("ff", 16)    -- parse(const char*, int)
 
 See [Overloads](class-binding.md#overloads) for the ranking and the error messages.
 
+## Working on the Lua stack yourself: `StackGuard`
+
+Bound functions rarely need the C API. If you do call it, `Lua::StackGuard`
+restores the stack on every way out of the scope, exceptions and Lua errors
+included:
+
+<!-- snippet-prelude
+#include <luaembed/StackGuard.hpp>
+#include <lua/lua.hpp>
+-->
+```c++
+int countFields(lua_State* L, int index) {
+    index = lua_absindex(L, index);
+    int count = 0;
+    lua_pushnil(L);
+    Lua::StackGuard guard(L);          // back to the level below the key
+    while (lua_next(L, index) != 0) {
+        ++count;
+        lua_pop(L, 1);
+    }
+    return count;
+}
+```
+
+The second argument is the number of values on top that the guard removes
+(default 1, 0 to keep the current level). Call `release()` once Lua has
+consumed the values. `DefaultStackGuard` also asserts in debug builds that the
+code in between left the stack balanced.
+
 ## When to use which
 
 | Method | Use when |

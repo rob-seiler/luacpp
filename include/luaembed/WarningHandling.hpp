@@ -14,9 +14,10 @@ namespace Lua {
 // WarningLogger — sink for Lua's warning system (lua_setwarnf).
 //
 // Opt-in: install via State::setWarningLogger to route warnings into your
-// pipeline. Default = no luaembed logger; Lua's native warnfon prints to
-// stderr. Passing nullptr detaches and disables warnings entirely (Lua's
-// native handler can't be restored — no lua_getwarnf in the C API).
+// pipeline. Default = no luaembed logger: warnings are off until the script
+// calls warn("@on"), then go to stderr as "Lua warning: ...". Passing nullptr
+// detaches and disables warnings entirely (the default handler can't be
+// restored: no lua_getwarnf in the C API).
 //
 // Scripts can toggle reporting with `warn("@off")` / `warn("@on")`; control
 // messages are handled internally and never reach the logger. Multi-piece

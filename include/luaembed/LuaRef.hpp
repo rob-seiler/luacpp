@@ -69,9 +69,9 @@ public:
 		assertOwnedRead<T>();
 		if (m_main == nullptr) throw TypeMismatchException(Basics::getTypeFor<T>(), Type::Nil, "LuaRef");
 		lua_State* state = pushValue();
+		const StackGuard guard(state); // pops the value, also if the read throws
 		std::optional<T> value = Stack<T>::tryGet(state, -1);
 		const Type actual = Basics::getType(state, -1);
-		Basics::popStack(state, 1);
 		if (!value) throw TypeMismatchException(Basics::getTypeFor<T>(), actual, "LuaRef");
 		return std::move(*value);
 	}
@@ -82,9 +82,8 @@ public:
 		assertOwnedRead<T>();
 		if (m_main == nullptr) return std::nullopt; // empty: no VM to read nil with
 		lua_State* state = pushValue();
-		std::optional<T> value = Stack<T>::tryGet(state, -1);
-		Basics::popStack(state, 1);
-		return value;
+		const StackGuard guard(state); // pops the value, also if the read throws
+		return Stack<T>::tryGet(state, -1);
 	}
 
 	/// Field @p key of the referenced table, raw. `field<T>(key)` reads it as
@@ -149,10 +148,10 @@ public:
 	 * Sets the chunk's _ENV upvalue. This does not keep runs apart:
 	 * functions the chunk defined in earlier runs share that upvalue and see
 	 * @p env too, and tables put into @p env (libraries) are the real ones.
-	 * Use IsolatedRun to run a chunk repeatedly with runs kept apart. Throws std::logic_error if the value is not
-	 * a Lua function whose first upvalue is _ENV (a C function, a function
-	 * not using globals, a binary chunk stripped of names) or @p env belongs
-	 * to another VM.
+	 * Use IsolatedRun to run a chunk repeatedly with runs kept apart. Throws
+	 * std::logic_error if the value is not a Lua function whose first upvalue
+	 * is _ENV (a C function, a function not using globals, a function other
+	 * than a main chunk stripped of names) or @p env belongs to another VM.
 	 */
 	void setEnvironment(const LuaRef& env) const;
 

@@ -456,5 +456,24 @@ TEST(LimitsTest, PreloadLeavesLibrariesWithExclusionsOut) {
 	EXPECT_EQ(lua.loadAndExecuteScript("assert(require('string').rep('x', 2) == 'xx')"), Status::Ok);
 }
 
+// An abort hooks every instruction of the thread it hit. A coroutine driven
+// by the host inside another call keeps running afterwards: it must get the
+// regular hook back.
+TEST(LimitsTest, CoroutineSurvivingAnAbortGetsTheRegularHookBack) {
+	State lua(State::LibBase);
+	lua.diagnostics.setLogger(nullptr);
+	lua.limits.setInstructionBudget(100000);
+	lua_State* co = lua_newthread(lua.getState());
+	State view(co);
+	lua.registerMethod("nested", [&view](State&) {
+		EXPECT_EQ(view.loadAndExecuteScript("while true do end"), Status::BudgetExceeded);
+		return 0;
+	});
+	EXPECT_EQ(lua.loadAndExecuteScript("nested()"), Status::BudgetExceeded);
+	lua.limits.setInstructionBudget(0);
+	EXPECT_EQ(view.loadAndExecuteScript("for i = 1, 100 do end"), Status::Ok);
+	EXPECT_NE(lua_gethookcount(co), 1);
+}
+
 } // namespace
 } // namespace Lua

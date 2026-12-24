@@ -6,6 +6,8 @@
 
 #include <lua/lua.hpp>
 
+#include <cstddef>
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -301,6 +303,25 @@ TEST(WarningLoggerTest, throwingLoggerDropsTheWarning) {
 	EXPECT_EQ(lua.loadAndExecuteScript("warn('x') warn('y', 'z') ok = true"), LuaError::Status::Ok);
 	EXPECT_EQ(received, (std::vector<std::string>{"x", "yz"}));
 	EXPECT_EQ(lua.variables.read<bool>("ok"), true);
+}
+
+void* plainAlloc(void*, void* ptr, std::size_t, std::size_t nsize) {
+	if (nsize == 0) {
+		std::free(ptr);
+		return nullptr;
+	}
+	return std::realloc(ptr, nsize);
+}
+
+TEST(WarningLoggerTest, defaultIsOffWithAndWithoutACustomAllocator) {
+	const char* const script = "warn('early') warn('@on') warn('late')";
+	State standard(State::LibBase);
+	State custom(State::LibBase, &plainAlloc, nullptr);
+	for (State* lua : {&standard, &custom}) {
+		testing::internal::CaptureStderr();
+		lua->loadAndExecuteScript(script);
+		EXPECT_EQ(testing::internal::GetCapturedStderr(), "Lua warning: late\n");
+	}
 }
 
 } // namespace

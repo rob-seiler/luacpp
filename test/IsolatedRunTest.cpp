@@ -292,5 +292,27 @@ TEST(IsolatedRunTest, NotAChunkThrows) {
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
+TEST(IsolatedRunTest, RunsAChunkStrippedOfDebugInfo) {
+	State lua(State::LibBase | State::LibString);
+	ASSERT_EQ(lua.loadAndExecuteScript(R"(
+		bytes = string.dump(load("x = (x or 0) + 1 return x"), true)
+		inner = string.dump(function() return bytes end, true)
+	)"), Status::Ok);
+	std::optional<LuaRef> chunk = lua.load(readVar<std::string>(lua, "bytes"), "=run", "b");
+	ASSERT_TRUE(chunk.has_value());
+	for (int i = 0; i < 2; ++i) {
+		IsolatedRun run(lua);
+		EXPECT_EQ(run.executeReturning<int>(*chunk), std::optional<int>(1));
+	}
+	EXPECT_TRUE(lua.variables.ref("x").isNil());
+
+	// Not a main chunk: without names its upvalue may be anything.
+	std::optional<LuaRef> inner = lua.load(readVar<std::string>(lua, "inner"), "=run", "b");
+	ASSERT_TRUE(inner.has_value());
+	IsolatedRun run(lua);
+	EXPECT_THROW((void)run.executeReturning<int>(*inner), std::logic_error);
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
 } // namespace
 } // namespace Lua

@@ -103,21 +103,23 @@ public:
 	}
 
 	template <typename Key, typename Value>
-	std::map<Key, Value> readIfMatching() noexcept {
+	std::map<Key, Value> readIfMatching() {
 		assertOwnedRead<Key>();
 		assertOwnedRead<Value>();
 		std::map<Key, Value> result;
 
 		Basics::pushNil(m_state);  // Push a nil key to start the iteration
 		while (getNext() != 0) {
-			if (!matches<Key>(-2) || !matches<Value>(-1)) {
-				Basics::popStack(m_state, 1);  // Pop the value, keep the key for the next iteration
-				continue;
+			try {
+				if (matches<Key>(-2) && matches<Value>(-1)) {
+					Key k = Stack<Key>::get(m_state, -2);
+					Value v = Stack<Value>::get(m_state, -1);
+					result[k] = v;
+				}
+			} catch (...) {
+				Basics::popStack(m_state, 2);  // Pop the key and value from the stack
+				throw;
 			}
-
-			Key k = Stack<Key>::get(m_state, -2);
-			Value v = Stack<Value>::get(m_state, -1);
-			result[k] = v;
 
 			Basics::popStack(m_state, 1);  // Pop the value, keep the key for the next iteration
 		}

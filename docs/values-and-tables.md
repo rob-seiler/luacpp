@@ -203,6 +203,27 @@ Rules:
   closes.
 - Not thread-safe; the same rules as for `State` apply.
 
+## Preloading scripts: `loadScript` / `executeScript`
+
+`loadScript` compiles a script and keeps it in the VM under a key of your
+choice; `executeScript` runs it, as often as you like, without compiling it
+again:
+
+```c++
+lua.loadScript("tick", "count = (count or 0) + 1", "=tick");   // code and chunk name
+lua.loadScript(7, Lua::File("scripts/startup.lua"));           // or from a file
+
+lua.executeScript("tick");
+lua.executeScript(7);
+```
+
+Keys are strings, numbers or booleans. Loading under an existing key replaces
+the script. `executeScript` reports `RegistryKeyNotFound` for a key without a
+script. Scripts cannot reach the stored ones. The runs share the state's globals;
+use `load` with an [`IsolatedRun`](untrusted-scripts.md#isolated-runs) to
+keep them apart, or a `LuaRef` if you would rather hold the script than name
+it.
+
 ## Tables
 
 Tables come in several flavors depending on how much you know about their contents at compile time.

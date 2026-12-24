@@ -544,7 +544,10 @@ public:
 		              "cannot live in a Lua userdata by value; bind them through "
 		              "std::shared_ptr<T> (or std::unique_ptr<T>) instead");
 		void* userData = Basics::allocateUserData(m_state, sizeof(T)); //allocate the userdata on the lua stack
-		return new (userData) T(std::forward<Args>(args)...); //call constructor via placement new
+		StackGuard guard(m_state); // T's constructor throws: drop the empty userdata
+		T* obj = new (userData) T(std::forward<Args>(args)...); //call constructor via placement new
+		guard.release();
+		return obj;
 	}
 
 	/**

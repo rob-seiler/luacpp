@@ -82,7 +82,8 @@ void warnOff(void* ud, const char* message, int tocont) {
 	warnControl(static_cast<lua_State*>(ud), message, tocont);
 }
 
-// luaL_newstate's initial warn function: warnings off until "@on".
+// The warn function of a new VM: warnings off until "@on", as luaL_newstate
+// does in Lua 5.4 (in 5.5 it starts with warnings on).
 // @p L must be the main thread (it is the warn function's ud).
 void setDefaultWarnf(lua_State* L) {
 	lua_setwarnf(L, warnOff, L);
@@ -104,7 +105,7 @@ lua_State* StateRegistry::newVM(void* (*alloc)(void*, void*, std::size_t, std::s
 	lua_State* state = detail::newState(alloc, ud);
 	if (!state) throw std::bad_alloc{};
 	lua_atpanic(state, &panicHandler);
-	lua_setwarnf(state, &warnOn, state);
+	setDefaultWarnf(state);
 	return state;
 }
 
@@ -163,7 +164,7 @@ void StateRegistry::release(StateContext* ctx) noexcept {
 		// undo what refers to the context. None of these calls allocates.
 		lua_State* L = ctx->state;
 		// The VM's previous warn function cannot be restored (there is no
-		// lua_getwarnf): fall back to luaL_newstate's default, off until
+		// lua_getwarnf): fall back to a new VM's default, off until
 		// warn("@on"), rather than leaving none.
 		if (ctx->warning.logger) setDefaultWarnf(L);
 		if (lua_gethook(L) == &masterHook) lua_sethook(L, nullptr, 0, 0);

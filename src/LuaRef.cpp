@@ -4,7 +4,8 @@
 #include <detail/StateRegistry.hpp>
 #include <luaembed_fastpath.h>
 
-#include <cstring>
+#include "MainChunk.hpp"
+
 #include <stdexcept>
 
 namespace Lua {
@@ -203,15 +204,11 @@ bool LuaRef::setMetatable(const char* name) const {
 void LuaRef::setEnvironment(const LuaRef& env) const {
 	if (m_main == nullptr) throw std::logic_error("luaembed: setEnvironment: the LuaRef is empty");
 	lua_State* state = pushValue();
-	StackGuard guard(state); // pops the function (and _ENV's value) on every exit
-	const char* upvalue = lua_type(state, -1) == LUA_TFUNCTION && !lua_iscfunction(state, -1)
-	                          ? lua_getupvalue(state, -1, 1)
-	                          : nullptr;
-	if (upvalue == nullptr || std::strcmp(upvalue, "_ENV") != 0) {
+	StackGuard guard(state); // pops the function on every exit
+	if (!detail::hasEnvironmentUpvalue(state, -1)) {
 		throw std::logic_error(
 		    "luaembed: setEnvironment: not a Lua function whose first upvalue is _ENV");
 	}
-	lua_pop(state, 1);   // the old _ENV value
 	env.push(state);     // throws for another VM or a dead one
 	lua_setupvalue(state, -2, 1);
 }

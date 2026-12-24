@@ -365,5 +365,33 @@ TEST_F(LuaRefTest, ParameterAndResultOfABoundMethod) {
 	EXPECT_TRUE(slot.value.isNil());
 }
 
+// Accepted by type, but reading it always fails.
+struct Unreadable {};
+
+} // namespace
+
+template <>
+struct Stack<Unreadable> {
+	static std::optional<Unreadable> tryGet(lua_State*, int) { throw std::runtime_error("unreadable"); }
+	static Unreadable get(lua_State* state, int index) { return *tryGet(state, index); }
+};
+
+namespace {
+
+TEST_F(LuaRefTest, ThrowingReadLeavesTheStackBalanced) {
+	run("v = {}");
+	const LuaRef v = lua.variables.ref("v");
+	EXPECT_THROW((void)v.tryGet<Unreadable>(), std::runtime_error);
+	EXPECT_EQ(top(), 0);
+}
+
+TEST_F(LuaRefTest, ThrowingReadIfMatchingLeavesTheTableOnTop) {
+	run("v = {1, 2}");
+	lua.variables.ref("v").push(lua.getState());
+	Table table(lua.getState(), -1);
+	EXPECT_THROW((table.readIfMatching<int, Unreadable>()), std::runtime_error);
+	EXPECT_EQ(top(), 1);
+}
+
 } // namespace
 } // namespace Lua

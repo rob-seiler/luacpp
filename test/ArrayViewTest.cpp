@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -341,6 +342,26 @@ TEST_F(ArrayViewTest, BoolBufferReadAsUint8GivesNumbers) {
 	const bool flags[] = {true};
 	ASSERT_EQ(lua.executeFunction("at", AnyArrayView(flags, 1, ElementType::UInt8)), Status::Ok);
 	EXPECT_EQ(readVar<int>(lua, "v"), 1);
+}
+
+// The error message converts the index with __tostring, which can drop the
+// last C++ copy of the view: its size must not be read after that.
+TEST_F(ArrayViewTest, IndexConversionMayDropTheView) {
+	std::array<int, 3> data{1, 2, 3};
+	auto view = std::make_unique<ArrayView<int>>(data.data(), data.size());
+	lua.variables.write("v", *view);
+	lua.registerMethod("drop", [&view](State&) {
+		view.reset();
+		return 0;
+	});
+	run(R"(
+		local key = setmetatable({}, {__tostring = function() drop() return "odd" end})
+		ok, message = pcall(function() v[key] = 1 end)
+	)");
+	EXPECT_EQ(view, nullptr);
+	EXPECT_FALSE(readVar<bool>(lua, "ok"));
+	EXPECT_NE(readVar<std::string>(lua, "message").find("index odd out of range (1..3)"),
+	          std::string::npos) << readVar<std::string>(lua, "message");
 }
 
 } // namespace
