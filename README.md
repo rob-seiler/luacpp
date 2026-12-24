@@ -225,6 +225,7 @@ Runnable end-to-end examples live in [`examples/`](examples/):
 ### v0.6.0 — Coroutines
 
 - **Coroutine creation / resume / yield** from C++.
+- **Memory limit with coroutines** — a refused allocation on the main thread should reach the coroutine that caused it.
 - **Yieldable native functions** via `lua_yieldk` continuations.
 - **Multi-threaded host access** — per-`State` lock guard and/or posting work to the thread that owns the VM.
 

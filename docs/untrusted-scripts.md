@@ -95,13 +95,19 @@ never refused: Lua cannot report a failed allocation outside a protected
 call except by aborting the process. Usage can therefore exceed the limit
 while the host works on the state; the next script call is limited again.
 
-Known limitation: `LuaRef`, table paths starting at one, `std::function`
-parameters and a `State` captured by a bound function work on the VM's main
-thread. If a coroutine calls such a bound function and the limit refuses the
-allocation there, the script cannot catch the error, the whole call fails. If
-the host itself runs the coroutine (a `State` around `lua_newthread`), Lua
-aborts the process. In bound functions a coroutine may call, work on the
-`State&` they receive.
+Coroutines need care with a memory limit. `LuaRef`, table paths starting at
+one, `std::function` parameters and a `State` captured by a bound function
+work on the VM's main thread, also while a coroutine calls the function. If
+the limit refuses an allocation there, the coroutine cannot catch the error:
+
+- In a coroutine the script started, the whole call fails; on Lua 5.4 the
+  script may also see a wrong status or message.
+- In a coroutine the host runs (a `State` around `lua_newthread`), Lua aborts
+  the process.
+
+So with a memory limit, either leave `LibCoroutine` out, the simplest choice
+for untrusted scripts, or let the bound functions a coroutine may call
+allocate only through the `State&` they receive.
 
 A `State` that wraps a coroutine of a VM LuaEmbed does not own installs its
 counting allocator on the first `setMemoryLimit`. When the last wrapper of
@@ -232,7 +238,8 @@ A reasonable starting point:
 - **Libraries:** open only what scripts need. Never `LibDebug` (reaches
   into everything), `LibIO`/`LibOS` (files, processes, exit) or
   `LibPackage` (native modules, files). `LibString`, `LibTable`, `LibMath`,
-  `LibUTF8` and `LibCoroutine` are fine.
+  `LibUTF8` are fine. Leave `LibCoroutine` out when you set a
+  [memory limit](#memory-limit).
 - **Policy:** `binaryChunks = false`, `restrictedBaseLibrary = true`,
   `refuseFinalizers = true`.
 - **Limits:** an instruction budget and a memory limit for every call, and
