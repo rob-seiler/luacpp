@@ -10,7 +10,7 @@ Each standard library is represented by a bit in `Lua::State::Library`:
 |---|---|---|
 | `LibBase` | base | `print`, `pairs`, `ipairs`, `tostring`, ... |
 | `LibPackage` | package | `require`, `package.path`, `package.cpath` |
-| `LibCoroutine` | coroutine | `coroutine.create`, `resume`, `yield` |
+| `LibCoroutine` | coroutine | `coroutine.create`, `resume`, `yield`; see [memory limit](untrusted-scripts.md#memory-limit) |
 | `LibDebug` | debug | `debug.traceback`, hooks |
 | `LibIO` | io | file I/O |
 | `LibMath` | math | `math.sqrt`, `math.pi`, ... |
