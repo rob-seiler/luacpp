@@ -95,6 +95,14 @@ never refused: Lua cannot report a failed allocation outside a protected
 call except by aborting the process. Usage can therefore exceed the limit
 while the host works on the state; the next script call is limited again.
 
+Known limitation: `LuaRef`, table paths starting at one, `std::function`
+parameters and a `State` captured by a bound function work on the VM's main
+thread. If a coroutine calls such a bound function and the limit refuses the
+allocation there, the script cannot catch the error, the whole call fails. If
+the host itself runs the coroutine (a `State` around `lua_newthread`), Lua
+aborts the process. In bound functions a coroutine may call, work on the
+`State&` they receive.
+
 A `State` that wraps a coroutine of a VM LuaEmbed does not own installs its
 counting allocator on the first `setMemoryLimit`. When the last wrapper of
 that VM goes away, the VM keeps running: on Lua 5.4 its own allocator is
@@ -102,7 +110,7 @@ put back; on Lua 5.5 the counting allocator stays in place, without a
 limit, because long strings created meanwhile free their buffers through
 it. It goes away with the VM (`lua_close`). A warning function the host
 had set before a warning logger was installed cannot be restored (Lua has
-no `lua_getwarnf`): the VM gets Lua's default one back, which starts off
+no `lua_getwarnf`): the VM gets the default one back, which starts off
 (`warn("@on")`), and the host has to set its own again.
 
 ### Interrupt
@@ -133,7 +141,8 @@ coroutine created while no hook was active is not limited at all.
 Lua has a single hook per state. LuaEmbed installs one internal hook that
 serves `diagnostics.registerDebugHook`, the instruction budget and the
 interrupt together, and removes it when none is needed — any active hook
-slows down every instruction. A user count hook keeps its interval.
+slows down every instruction. A user count hook keeps its interval. See
+[Debug hooks](error-handling.md#debug-hooks) for how to write one.
 
 ## Policies
 
@@ -195,7 +204,7 @@ Lua::State restricted(Lua::State::LibBase, &poolAlloc, &myPool, policy); // with
 The allocator follows the [`lua_Alloc`](https://www.lua.org/manual/5.5/manual.html#lua_Alloc)
 contract; its user data must stay valid until the state is closed. The
 memory limit works on top of it. A state with a custom allocator gets the
-same panic handler and default warning output as one from `luaL_newstate`.
+same panic handler and default warning output as one without.
 
 ### Pool allocator
 

@@ -63,12 +63,14 @@ int viewNewIndex(lua_State* L) {
 	const ArrayViewBox& box = checkView(L, 1);
 	if (!box.writable) return luaL_error(L, "array view is read-only");
 	const ArrayViewSource& view = *box.source;
+	const auto size = static_cast<lua_Integer>(view.size);
 	int isInteger = 0;
 	const lua_Integer i = lua_type(L, 2) == LUA_TNUMBER ? lua_tointegerx(L, 2, &isInteger) : 0;
 	if (!isInteger || i < 1 || static_cast<lua_Unsigned>(i) > view.size) {
-		// Fixed size: no appending, no other keys.
+		// Fixed size: no appending, no other keys. luaL_tolstring may run a
+		// __tostring that drops the last C++ copy: `view` is not used after it.
 		return luaL_error(L, "array view index %s out of range (1..%I)",
-		                  luaL_tolstring(L, 2, nullptr), static_cast<lua_Integer>(view.size));
+		                  luaL_tolstring(L, 2, nullptr), size);
 	}
 	view.storeAt(L, view.data, static_cast<std::size_t>(i - 1), 3);
 	return 0;

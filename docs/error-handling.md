@@ -99,6 +99,51 @@ becomes a Lua error `C++ exception: <what()>`, like one from a bound
 function; outside a call LuaEmbed protects it is dropped. An exception
 thrown by a warning logger drops that warning: warnings never raise.
 
+## Warnings
+
+Lua's `warn` and errors in finalizers (`__gc`) go to a separate channel that
+never raises. By default it is off until a script calls `warn("@on")`, and
+then writes `Lua warning: <text>` to stderr. A warning logger receives the
+warnings instead, from the start:
+
+```c++
+auto& warnings = lua.diagnostics.installWarningLogger<Lua::MemoryWarningLogger>();
+lua.loadAndExecuteScript("warn('disk ', 'almost full')");
+// warnings.entries() == {"disk almost full"}
+```
+
+`StreamWarningLogger` (any `std::ostream`, default `std::cerr`),
+`MemoryWarningLogger` and `CallbackWarningLogger` mirror the error loggers;
+derive from `WarningLogger` for your own. The pieces of one `warn` call
+arrive as one message. Scripts can still switch the logger off and on with
+`warn("@off")` and `warn("@on")`; these control messages are not logged.
+`setWarningLogger(nullptr)` turns warnings off for good.
+
+## Debug hooks
+
+`diagnostics.registerDebugHook` calls a function on VM events: `MaskLine`,
+`MaskCall` (tail calls included), `MaskReturn`, or `MaskCount` every
+`count` instructions. Combine masks with `|`:
+
+<!-- snippet-prelude
+#include <iostream>
+-->
+```c++
+lua.diagnostics.registerDebugHook([](Lua::State&, const Lua::DebugInfo& info) {
+    if (info.event == static_cast<int>(Lua::EventCodes::Line)) {
+        std::cout << info.short_src << ":" << info.currentline << "\n";
+    }
+}, Lua::MaskLine);
+
+lua.diagnostics.registerDebugHook(nullptr, 0);   // remove it
+```
+
+`DebugInfo` has the fields of Lua's
+[`lua_Debug`](https://www.lua.org/manual/5.5/manual.html#lua_Debug), all
+filled in; `name` is null where Lua knows none. Its pointers are valid only
+during the hook. There is one hook per VM, and only the `State` that created
+the VM can set it. A hook slows down every script, a line or count hook most.
+
 ## Traceback support (opt-in)
 
 By default a failed call reports only Lua's error message. For embedding

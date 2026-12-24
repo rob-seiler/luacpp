@@ -117,6 +117,13 @@ void masterHook(lua_State* L, lua_Debug* ar) {
 		// The thread's own count: an abort may have switched it to 1, and
 		// coroutines keep the count they were created with.
 		const int step = std::max(lua_gethookcount(L), 1);
+		// A coroutine an earlier abort switched to every instruction and that
+		// was not the outermost call's thread (ProtectedCall restores that
+		// one and the main thread): back to the regular hook.
+		if (step == 1 && L != ctx->state && ctx->abortReason == AbortNone &&
+		    lua_gethookcount(ctx->state) != 1) {
+			applyHook(ctx, L);
+		}
 		if (ctx->instructionBudget != 0 && protectedCall) {
 			if (ctx->budgetLeft <= static_cast<std::uint64_t>(step)) {
 				ctx->budgetLeft = 0; // stays exhausted
@@ -139,6 +146,9 @@ void masterHook(lua_State* L, lua_Debug* ar) {
 	}
 	if (callUser) {
 		std::string what;
+		// Lua sets only the event, and the line for a line event: without
+		// this, name, source, ... would be uninitialized pointers.
+		lua_getinfo(L, "nSltur", ar);
 		{
 			State state(ctx, L); // borrowed view (friend access)
 			if (callDebugHook(ctx->debugHook, state, ar, what)) return;

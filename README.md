@@ -167,6 +167,19 @@ Linking `luaembed::luaembed` also compiles your C++ sources with MSVC's `/EHs`
 exceptions, and LuaEmbed's headers call it in your translation units. Without
 CMake, add `/EHs` yourself.
 
+### Checking the version
+
+`<luaembed/Version.hpp>` has LuaEmbed's version as macros
+(`LUAEMBED_VERSION_MAJOR`, `_MINOR`, `_PATCH`) and as `Lua::LuaEmbedVersion`;
+`Lua::Version::getLuaVersion()` returns the version of the bundled Lua:
+
+```c++
+#include <luaembed/Version.hpp>
+
+static_assert(Lua::LuaEmbedVersion.getMajor() == LUAEMBED_VERSION_MAJOR);
+std::string lua_version = Lua::Version::getLuaVersion().asString().data(); // "5.5.1"
+```
+
 ### CMake options
 
 | Option | Default | Effect |
@@ -188,9 +201,9 @@ CMake, add `/EHs` yourself.
 ## Documentation
 
 - [Embedding C++ functions in Lua](docs/embedding-functions.md) — `registerNativeFunction`, upvalues, `registerMethod` for `std::function` callbacks and lambdas with capture, `Options` for option table arguments, Lua functions as `std::function` parameters (callbacks).
-- [Reading and writing values](docs/values-and-tables.md) — `variables.read` / `variables.write`, homogeneous and generic table reads, paths into nested tables (`variables["config"]["window"]["width"].get<int>()`), `variables.withTableDo`, zero-copy `ArrayView` (and `AnyArrayView` for element types known at runtime) for large buffers.
+- [Reading and writing values](docs/values-and-tables.md) — `variables.read` / `variables.write`, homogeneous and generic table reads, paths into nested tables (`variables["config"]["window"]["width"].get<int>()`), `LuaRef`, preloaded scripts, `variables.withTableDo`, zero-copy `ArrayView` (and `AnyArrayView` for element types known at runtime) for large buffers.
 - [Binding C++ classes to Lua](docs/class-binding.md) — `Metatable<T>` auto-detection of operators, `binding.constructor` / `binding.method` / `binding.property`, static fields, overloads (best match by C++ rules), enums, inheritance via `binding.base`, ownership semantics, cross-compiler-stable metatable names.
-- [Error handling and tracebacks](docs/error-handling.md) — `LuaError`, logger/handler slots, `LuaMessage` parsing, opt-in stack tracebacks via `setTracebackEnabled` with per-frame access.
+- [Error handling and tracebacks](docs/error-handling.md) — `LuaError`, logger/handler slots, `LuaMessage` parsing, warnings, debug hooks, opt-in stack tracebacks via `setTracebackEnabled` with per-frame access.
 - [Limits, policies and untrusted scripts](docs/untrusted-scripts.md) — instruction budget, memory limit, cross-thread `interrupt()`, text-only loading, restricted base library, custom and pool allocator, and a checklist for running untrusted scripts.
 - [Lua standard libraries](docs/lua-libraries.md) — Library bits, eager opening vs `require()`-based preloading, extending `package.path` / `package.cpath`.
 - [Loading C modules at runtime](docs/c-modules.md) — `LUAEMBED_ENABLE_CMODULE_LOADING`, POSIX vs Windows deployment, LuaRocks-compatible C-API contract.

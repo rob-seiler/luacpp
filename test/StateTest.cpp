@@ -9,6 +9,8 @@
 #include <array>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <vector>
 #if LUAEMBED_HAS_SPAN
 #include <span>
 #endif
@@ -845,6 +847,40 @@ TEST_F(StateTest, variablesReadStringOutlivesGlobal) {
 	ASSERT_EQ(lua.loadAndExecuteScript("name = nil collectgarbage()"), LuaError::Status::Ok);
 	ASSERT_TRUE(name.has_value());
 	EXPECT_EQ(*name, "a string long enough to be heap allocated");
+}
+
+TEST_F(StateTest, debugHookGetsEveryField) {
+	State script(State::LibNone);
+	std::vector<std::string> lines;
+	std::string calledName;
+	int calledParams = -1;
+	script.diagnostics.registerDebugHook([&](State&, const DebugInfo& info) {
+		if (info.event == static_cast<int>(EventCodes::Line)) {
+			lines.push_back(std::string(info.short_src) + ":" + std::to_string(info.currentline));
+		} else if (info.name != nullptr && std::string(info.what) == "Lua") {
+			calledName = info.name;
+			calledParams = info.nparams;
+			EXPECT_EQ(info.linedefined, 1);
+			EXPECT_EQ(info.source, std::string("=hooked"));
+		}
+	}, MaskLine | MaskCall, 0);
+	ASSERT_EQ(script.loadScript("s", "local function f(a, b) return a end\nlocal x = f(1, 2)", "=hooked"),
+	          LuaError::Status::Ok);
+	ASSERT_EQ(script.executeScript("s"), LuaError::Status::Ok);
+	ASSERT_FALSE(lines.empty());
+	EXPECT_EQ(lines.front(), "hooked:1");
+	EXPECT_EQ(calledName, "f");
+	EXPECT_EQ(calledParams, 2);
+}
+
+struct ThrowingConstructor {
+	ThrowingConstructor() { throw std::runtime_error("no object"); }
+};
+
+TEST_F(StateTest, createUserDataLeavesNothingWhenTheConstructorThrows) {
+	State script(State::LibNone);
+	EXPECT_THROW(script.createUserData<ThrowingConstructor>(), std::runtime_error);
+	EXPECT_EQ(script.getStackSize(), 0);
 }
 
 } // namespace Lua

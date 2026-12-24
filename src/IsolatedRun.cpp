@@ -1,9 +1,9 @@
 #include <IsolatedRun.hpp>
 #include "Limits.hpp"
+#include "MainChunk.hpp"
 #include <lua/lua.hpp>
 
 #include <algorithm>
-#include <cstring>
 #include <stdexcept>
 
 namespace Lua {
@@ -243,15 +243,11 @@ void IsolatedRun::adopt(const LuaRef& chunk) {
 	const int top = lua_gettop(L);
 	chunk.push(L); // throws for another VM or a dead one
 	const int fn = top + 1;
-	const char* upvalue = lua_type(L, fn) == LUA_TFUNCTION && !lua_iscfunction(L, fn)
-	                          ? lua_getupvalue(L, fn, 1)
-	                          : nullptr;
-	if (upvalue == nullptr || std::strcmp(upvalue, "_ENV") != 0) {
+	if (!detail::hasEnvironmentUpvalue(L, fn)) {
 		lua_settop(L, top);
 		throw std::logic_error("luaembed: IsolatedRun: not a chunk (a Lua function whose first "
 		                       "upvalue is _ENV)");
 	}
-	lua_pop(L, 1);
 	try {
 		// The chunk's _ENV upvalue is shared with every closure made in it.
 		// Instead of changing its value, the chunk gets a new upvalue for

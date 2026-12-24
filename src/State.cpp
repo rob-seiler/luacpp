@@ -102,10 +102,10 @@ void State::initOwned(Library libraries, const Policy& policy) {
 	m_context->binaryChunks = policy.binaryChunks;
 	m_context->restrictedBaseLibrary = policy.restrictedBaseLibrary;
 	m_context->refuseFinalizers = policy.refuseFinalizers;
-	m_context->excludedFunctions = policy.excludedFunctions;
 	// Manual release on body-throw: ~State doesn't run when a ctor body
 	// throws and m_context has no RAII handle.
 	try {
+		m_context->excludedFunctions = policy.excludedFunctions;
 		detail::librariesWithExclusions(m_context); // reject unknown names up front
 		detail::trackMemory(m_context); // memoryUsed / setMemoryLimit
 		openLibrary(libraries);

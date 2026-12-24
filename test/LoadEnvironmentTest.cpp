@@ -144,5 +144,17 @@ TEST(LoadPolicy, TextOnlyPolicyWinsOverTheRequestedMode) {
 	EXPECT_TRUE(lua.load("x = 1", "=text", "bt").has_value());
 }
 
+TEST_F(LoadEnvironmentTest, EnvironmentOfAChunkStrippedOfDebugInfo) {
+	ASSERT_EQ(lua.loadAndExecuteScript("bytes = string.dump(load('x = 5'), true)"), Status::Ok);
+	std::optional<LuaRef> chunk = lua.load(readVar<std::string>(lua, "bytes"), "=run", "b");
+	ASSERT_TRUE(chunk.has_value());
+	const LuaRef own = env();
+	chunk->setEnvironment(own);
+	ASSERT_EQ(lua.executeFunction(*chunk), Status::Ok) << lastMessage();
+	EXPECT_EQ(own.field<int>("x"), 5);
+	EXPECT_TRUE(lua.variables.ref("x").isNil());
+	EXPECT_EQ(lua.getStackSize(), 0);
+}
+
 } // namespace
 } // namespace Lua

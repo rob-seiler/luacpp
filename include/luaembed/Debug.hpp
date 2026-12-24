@@ -19,6 +19,10 @@ constexpr static const int srcSize = 60; // LUA_IDSIZE
 // switch to uint8_t/uint16_t even where they're identical on this platform.
 // The layout differs between Lua 5.4 and 5.5; src/Debug.cpp checks every
 // field against lua.h.
+//
+// A debug hook gets every field filled (lua_getinfo "nSltur"); the pointers
+// are valid during the hook only. name is null where Lua knows none;
+// ftransfer / ntransfer are the arguments or results of a call / return event.
 struct DebugInfo {
 	int event;
 	const char* name;
