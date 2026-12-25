@@ -3,8 +3,12 @@
 #include <luaembed/State.hpp>
 #include <luaembed/Table.hpp>
 #include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
+
+#include <memory>
+#include <string>
 
 namespace Lua {
 
@@ -204,6 +208,70 @@ TEST(MetatableTest, DivisionByZero) {
     ASSERT_NE(res, nullptr);
     EXPECT_FLOAT_EQ(res->x, 0.0f);
     EXPECT_FLOAT_EQ(res->y, 0.0f);
+}
+
+// ---- binding classes (DefaultMetatable, binding.add) ------------------------
+
+struct Animal {
+    virtual ~Animal() = default;
+    virtual std::string sound() const { return "?"; }
+    int legs = 4;
+};
+struct Dog : Animal {
+    std::string sound() const override { return "woof"; }
+};
+
+struct AnimalBinding : DefaultMetatable<Animal> {
+    static void registerMetatable(State& lua) {
+        DefaultMetatable::registerMetatable(lua);
+        lua.binding.method<Animal, &Animal::sound>("sound");
+        lua.binding.property<Animal, &Animal::legs>("legs");
+    }
+};
+struct DogBinding : DefaultMetatable<Dog> {
+    static void registerMetatable(State& lua) {
+        DefaultMetatable::registerMetatable(lua);
+        lua.binding.base<Dog, Animal>();
+        lua.binding.sharedConstructor<Dog>("Dog");
+    }
+};
+
+TEST(MetatableTest, BindingClassesAreAdded) {
+    State lua(State::LibBase);
+    lua.binding.add<DefaultMetatable<Vector>, AnimalBinding, DogBinding>();
+    lua.binding.add<AnimalBinding, DogBinding>(); // again: no harm
+    lua.binding.constructor<Vector, float, float>("Vector");
+    ASSERT_EQ(lua.loadAndExecuteScript(R"(
+        dog = Dog()
+        dog.legs = 3
+        sound, legs = dog:sound(), dog.legs
+        sum = Vector(1, 2) + Vector(1, 2)
+    )"), LuaError::Status::Ok);
+    EXPECT_EQ(readVar<std::string>(lua, "sound"), "woof");
+    EXPECT_EQ(readVar<int>(lua, "legs"), 3);
+    EXPECT_FLOAT_EQ(readVar<Vector*>(lua, "sum")->y, 4.0f);
+    EXPECT_EQ(readVar<std::shared_ptr<Dog>>(lua, "dog")->legs, 3);
+}
+
+// A specialization that only names the class keeps everything else.
+struct Named {
+    int value = 7;
+};
+template <>
+struct Metatable<Named> : DefaultMetatable<Named> {
+    static const char* metatableName() { return "test.Named"; }
+};
+
+TEST(MetatableTest, SpecializationWithOnlyAName) {
+    State lua(State::LibBase);
+    Metatable<Named>::registerMetatable(lua);
+    lua.binding.constructor<Named>("Named");
+    lua.binding.property<Named, &Named::value>("value");
+    ASSERT_EQ(lua.loadAndExecuteScript("n = Named() value = n.value text = tostring(n)"),
+              LuaError::Status::Ok);
+    EXPECT_EQ(readVar<int>(lua, "value"), 7);
+    EXPECT_EQ(readVar<std::string>(lua, "text").rfind("test.Named", 0), 0u);
+    EXPECT_EQ(readVar<Named*>(lua, "n")->value, 7);
 }
 
 } // namespace Lua

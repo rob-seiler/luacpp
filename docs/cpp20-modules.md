@@ -45,7 +45,7 @@ The module target is not installed: `LUAEMBED_INSTALL` exports only the static l
 
 ## What is exported
 
-Everything in the `Lua::` namespace that consumers would normally reach through the public headers — `State`, `Table`, `Registry`, `Generic`, `Metatable<T>`, `Bind`, `Stack<T>`, `Version`, `Debug`, `TypeMismatchException`, the event-mask constants, `Type`, `toString(Type)`, the `Basics` helper, the stack guards, `ErrorPolicy`, `operator<<` for `LuaMessage`, and `detail::registerDefaultMetatable` for a custom `Metatable<T>` specialization.
+Everything in the `Lua::` namespace that consumers would normally reach through the public headers — `State`, `Table`, `Registry`, `Generic`, `Metatable<T>`, `DefaultMetatable<T>`, `Bind`, `Stack<T>`, `Version`, `Debug`, `TypeMismatchException`, the event-mask constants, `Type`, `toString(Type)`, the `Basics` helper, the stack guards, `ErrorPolicy`, `operator<<` for `LuaMessage`, and `detail::registerDefaultMetatable` for a custom `Metatable<T>` specialization.
 
 ## Validation
 

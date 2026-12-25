@@ -68,6 +68,7 @@ using ::Lua::TypeMismatchException;
 
 // Class binding
 using ::Lua::Metatable;
+using ::Lua::DefaultMetatable;
 using ::Lua::Bind;
 using ::Lua::EnumCheck;
 using ::Lua::Synchronize;

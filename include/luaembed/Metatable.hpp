@@ -523,25 +523,30 @@ void registerDefaultMetatable(State& state) {
 }
 } // namespace detail
 
+template <typename T>
+struct Metatable;
+
 /**
- * @brief Helper for binding custom C++ classes to Lua.
+ * @brief What LuaEmbed does for a bound class unless told otherwise, and the
+ *        base for a binding class that describes one:
  *
- * Specializations can override @c metatableName() or @c registerMetatable()
- * to customize the integration. By default, common operators are registered
- * if they exist.
+ *     struct VecBinding : Lua::DefaultMetatable<Vec> {
+ *         static void registerMetatable(Lua::State& lua) {
+ *             DefaultMetatable::registerMetatable(lua); // operators, destructor
+ *             lua.binding.constructor<Vec, double, double>("Vec");
+ *             lua.binding.method<Vec, &Vec::length>("length");
+ *         }
+ *     };
+ *     lua.binding.add<VecBinding>();
  *
- * The default metatable name is "luaembed." + the qualified C++ type name
- * (e.g. "luaembed.myns::Grid"), identical across MSVC/GCC/Clang for named,
- * non-template types — so hosts and plugins built with different compilers
- * agree on the registry key. Template instantiations and anonymous-namespace
- * types are deterministic per compiler only; registering two different
- * anonymous-namespace types under the same name in one lua_State throws
- * std::logic_error (give them a Metatable<T> specialization with a name). See docs/class-binding.md.
+ * A binding class is an ordinary class: only the code that registers it has to
+ * see it. Everything else finds the class through the VM.
  */
 template <typename T>
-struct Metatable {
+struct DefaultMetatable {
 	static const char* metatableName() { return detail::metatableNameFor<T>(); }
 
+	/// Create the metatable: the operators T has, toString(), the destructor.
 	static void registerMetatable(State& state) {
 		detail::registerDefaultMetatable<T>(state);
 	}
@@ -552,7 +557,7 @@ struct Metatable {
 	static T* create(State& state, Args&&... args) {
 		// Metatable first: an object that exists has its __gc (#73).
 		const int base = state.getStackSize();
-		detail::pushMetatableForNew(state.getState(), detail::typeKey<T>(), metatableName());
+		detail::pushMetatableForNew(state.getState(), detail::typeKey<T>(), Metatable<T>::metatableName());
 		T* obj = nullptr;
 		try {
 			obj = state.createUserData<T>(std::forward<Args>(args)...);
@@ -565,6 +570,26 @@ struct Metatable {
 		return obj;
 	}
 };
+
+/**
+ * @brief Customization point of a bound class: its metatable name.
+ *
+ * Specialize it, deriving from DefaultMetatable<T>, to give the class another
+ * @c metatableName(). LuaEmbed consults it wherever a T goes to or comes from
+ * Lua, so the specialization must be visible in every translation unit that
+ * does so. To add members to a class, write a binding class instead (see
+ * DefaultMetatable).
+ *
+ * The default metatable name is "luaembed." + the qualified C++ type name
+ * (e.g. "luaembed.myns::Grid"), identical across MSVC/GCC/Clang for named,
+ * non-template types — so hosts and plugins built with different compilers
+ * agree on the registry key. Template instantiations and anonymous-namespace
+ * types are deterministic per compiler only; registering two different
+ * anonymous-namespace types under the same name in one lua_State throws
+ * std::logic_error (give them a Metatable<T> specialization with a name). See docs/class-binding.md.
+ */
+template <typename T>
+struct Metatable : DefaultMetatable<T> {};
 
 namespace detail {
 

@@ -148,6 +148,49 @@ to it could dangle. Tuples cannot nest or sit inside an optional, and a
 property or static field cannot be a tuple, since each holds exactly one Lua
 value.
 
+## Binding classes: one place per class
+
+With more than a few classes, or several states, put everything about one
+class into a binding class. It derives from `Lua::DefaultMetatable<T>`, whose
+`registerMetatable` sets up the operators and the destructor, and adds the
+members:
+
+<!-- snippet-prelude
+#include <memory>
+#include <string>
+struct Entity { virtual ~Entity() = default; std::string name; };
+struct Enemy : Entity { explicit Enemy(int s) : strength(s) {} int strength; };
+-->
+```c++
+struct EntityBinding : Lua::DefaultMetatable<Entity> {
+    static void registerMetatable(Lua::State& lua) {
+        DefaultMetatable::registerMetatable(lua);
+        lua.binding.property<Entity, &Entity::name>("name");
+    }
+};
+
+struct EnemyBinding : Lua::DefaultMetatable<Enemy> {
+    static void registerMetatable(Lua::State& lua) {
+        DefaultMetatable::registerMetatable(lua);
+        lua.binding.base<Enemy, Entity>();
+        lua.binding.sharedConstructor<Enemy, int>("Enemy");
+        lua.binding.property<Enemy, &Enemy::strength>("strength");
+    }
+};
+```
+
+Then one line per state, base classes first:
+
+<!-- snippet: skip -->
+```c++
+lua.binding.add<EntityBinding, EnemyBinding>();
+```
+
+A binding class is an ordinary class, and only the file calling `add` has to
+include it. Other files can pass an `Enemy` to and from Lua without it: they
+find the metatable through the VM. A class that needs no members of its own is
+added as `Lua::DefaultMetatable<T>`.
+
 ## Static fields and free functions
 
 `binding.staticField` and `binding.staticFunction` attach values or free functions to the constructor table, so calls like `Vec.EPSILON` or `Vec.fromAngle(pi)` work as well:
@@ -453,21 +496,13 @@ namespace myns { struct Grid {}; }
 -->
 ```c++
 template <>
-struct Lua::Metatable<myns::Grid> {
+struct Lua::Metatable<myns::Grid> : Lua::DefaultMetatable<myns::Grid> {
 	static const char* metatableName() { return "luaembed.Grid"; }
-
-	static void registerMetatable(Lua::State& state) {
-		Lua::detail::registerDefaultMetatable<myns::Grid>(state);
-	}
-
-	template <typename... Args>
-	static myns::Grid* create(Lua::State& state, Args&&... args) {
-		myns::Grid* obj = state.createUserData<myns::Grid>(std::forward<Args>(args)...);
-		state.assignMetaTable(metatableName());
-		return obj;
-	}
 };
 ```
+
+Put the specialization next to the class: every .cpp file that passes the
+class to or from Lua must see it.
 
 **GCC 8: bound classes in anonymous namespaces.** GCC 8 gives the wrappers
 LuaEmbed instantiates for members of an anonymous-namespace class (getters,
@@ -530,10 +565,9 @@ Assigning to a class-typed property (`b.pos = other.pos`) copies the value
 into the member, as `operator=` would. Hosts reading a reference via
 `variables.read<T*>` get the address of the referenced object.
 
-If you specialize `Metatable<T>` with your own `registerMetatable` and install
-your own `__gc`, skip destruction for references:
-`if (!Lua::detail::ownsObject<T>(L, 1)) return 0;`. Specializations that call
-`registerDefaultMetatable<T>` need no change.
+If your own `registerMetatable` installs its own `__gc`, skip destruction for
+references: `if (!Lua::detail::ownsObject<T>(L, 1)) return 0;`. The `__gc` that
+`DefaultMetatable<T>` registers does so already.
 
 ## Smart pointers
 
