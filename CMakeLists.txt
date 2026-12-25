@@ -484,8 +484,6 @@ if(LUAEMBED_BUILD_EXAMPLES)
 	SET (EXAMPLEDIR ${CMAKE_CURRENT_SOURCE_DIR}/examples)
 	find_package(Threads REQUIRED) # examples/untrusted
 
-	set(_luaembed_example_args_gameoflife --plain) # no animation under ctest
-
 	# Get a list of all subdirectories
 	file(GLOB children RELATIVE ${EXAMPLEDIR} ${EXAMPLEDIR}/*)
 	foreach(child ${children})
@@ -503,7 +501,7 @@ if(LUAEMBED_BUILD_EXAMPLES)
 				)
 				# Each one returns 0 only if it did what it shows.
 				if(LUAEMBED_BUILD_TESTS)
-					add_test(NAME Example.${child} COMMAND ${EXENAME} ${_luaembed_example_args_${child}})
+					add_test(NAME Example.${child} COMMAND ${EXENAME})
 				endif()
 				file(GLOB lua_files "${EXAMPLEDIR}/${child}/*.lua")
 				foreach(lf ${lua_files})
