@@ -2,9 +2,9 @@
 -- C++ side: Grid class handles cells, evolution, neighbor counting.
 -- Lua side: pattern placement, simulation loop, rendering.
 
-GENERATIONS = 40
+local GENERATIONS = 40
 
-grid = Grid(40, 15)
+local grid = Grid(40, 15)
 
 -- Glider (moves diagonally down-right)
 local function placeGlider(g, ox, oy)
@@ -42,7 +42,7 @@ end
 
 beginFrame()
 render(grid)
-for gen = 1, GENERATIONS do
+for _ = 1, GENERATIONS do
     grid:step()
     beginFrame()
     render(grid)

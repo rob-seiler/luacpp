@@ -1,28 +1,30 @@
-#include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
+// Conway's Game of Life: the C++ class Grid holds the cells and computes the
+// generations, simulation.lua places the patterns and runs the loop.
+//
+//   LuaExample_gameoflife [--plain]    --plain: print the frames one after
+//                                      another instead of animating them
+
 #include <luaembed/Bind.hpp>
+#include <luaembed/File.hpp>
+#include <luaembed/Metatable.hpp>
+#include <luaembed/State.hpp>
+
 #include "Grid.hpp"
 
 #include <chrono>
-#include <fstream>
+#include <cstring>
 #include <iostream>
-#include <sstream>
-#include <string>
 #include <thread>
 
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
-// Render mode: 1 = ANSI clear-screen + delay (animated), 0 = sequential printout
-#ifndef LUAEMBED_GOL_ANIMATE
-#define LUAEMBED_GOL_ANIMATE 1
-#endif
+namespace {
 
-using namespace Lua;
-
-static void enableAnsi() {
-#if defined(_WIN32) && LUAEMBED_GOL_ANIMATE
+// Lets the Windows console interpret the escape sequences of beginFrame.
+void enableAnsi() {
+#ifdef _WIN32
 	HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
 	DWORD mode = 0;
 	if (h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode)) {
@@ -31,56 +33,38 @@ static void enableAnsi() {
 #endif
 }
 
-static int luaBeginFrame(lua_State*) {
-#if LUAEMBED_GOL_ANIMATE
-	std::this_thread::sleep_for(std::chrono::milliseconds(150));
-	std::cout << "\033[2J\033[H" << std::flush;
-#else
-	std::cout << '\n';
-#endif
-	return 0;
-}
+} // namespace
 
-static std::string loadScript(const char* filename) {
-	std::ifstream file(filename);
-	if (!file.is_open()) {
-		std::cerr << "Failed to open " << filename << std::endl;
-		return "";
-	}
-	std::stringstream buf;
-	buf << file.rdbuf();
-	return buf.str();
-}
+int main(int argc, char** argv) {
+	const bool animate = argc < 2 || std::strcmp(argv[1], "--plain") != 0;
+	if (animate) enableAnsi();
 
-int main() {
-	enableAnsi();
+	Lua::State lua(Lua::State::LibBase | Lua::State::LibIO);
 
-	State lua(State::LibBase | State::LibIO);
-	auto& errorLog = lua.diagnostics.installLogger<MemoryLogger>();
-
-	Metatable<Grid>::registerMetatable(lua);
+	// The class. tostring(grid) uses Grid::toString without further ado.
+	Lua::Metatable<Grid>::registerMetatable(lua);
 	lua.binding.constructor<Grid, int, int>("Grid");
 	lua.binding.method<Grid, &Grid::set>("set");
 	lua.binding.method<Grid, &Grid::get>("get");
 	lua.binding.method<Grid, &Grid::clear>("clear");
 	lua.binding.method<Grid, &Grid::countAlive>("countAlive");
 	lua.binding.method<Grid, &Grid::step>("step");
-	lua.binding.property<Grid, &Grid::width>("width");
-	lua.binding.property<Grid, &Grid::height>("height");
-	lua.binding.property<Grid, &Grid::generation>("generation");
+	lua.binding.readOnlyProperty<Grid, &Grid::width>("width");
+	lua.binding.readOnlyProperty<Grid, &Grid::height>("height");
+	lua.binding.readOnlyProperty<Grid, &Grid::generation>("generation");
 
-	lua.registerNativeFunction("beginFrame", luaBeginFrame);
+	lua.registerMethod("beginFrame", [animate](Lua::State&) {
+		if (animate) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(150));
+			std::cout << "\033[2J\033[H" << std::flush;
+		} else {
+			std::cout << std::endl;
+		}
+		return 0;
+	});
 
-	std::string script = loadScript("simulation.lua");
-	if (script.empty()) {
-		return 1;
-	}
-
-	lua.loadAndExecuteScript(script.c_str());
-	if (!errorLog.entries().empty()) {
-		std::cerr << "Script error" << std::endl;
-		for (const auto& e : errorLog.entries()) std::cerr << "  " << e.message << std::endl;
-		return 1;
-	}
-	return 0;
+	// The build copies the script next to the executable. An error, a missing
+	// file included, is logged to std::cerr with its position in the file.
+	const Lua::File script = Lua::File(argv[0]).parent_path() / "simulation.lua";
+	return lua.loadAndExecuteScript(script) == Lua::LuaError::Status::Ok ? 0 : 1;
 }

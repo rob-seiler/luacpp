@@ -2,7 +2,9 @@
 #define LUAEMBED_EXAMPLES_GOL_GRID_HPP
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 class Grid {
