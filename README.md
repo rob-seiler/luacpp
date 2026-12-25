@@ -216,9 +216,11 @@ std::string lua_version = Lua::Version::getLuaVersion().asString().data(); // "5
 
 Runnable end-to-end examples live in [`examples/`](examples/):
 
-- [`examples/basics/`](examples/basics/) — minimal embedding setup.
-- [`examples/gameoflife/`](examples/gameoflife/) — a small simulation driven by a Lua script, demonstrating class binding and script-driven application logic.
+- [`examples/basics/`](examples/basics/) — run a script, exchange values, call functions in both directions, handle an error.
+- [`examples/classes/`](examples/classes/) — a small game world in C++ with its rules in Lua: operators, inheritance, an enum, overloads, shared objects and event handlers.
+- [`examples/evaluation/`](examples/evaluation/) — a script checks measurement curves: buffers without copying, isolated runs, several return values, an instruction budget.
 - [`examples/traceback/`](examples/traceback/) — a mini "script editor console" rendering error text, jump-to-line target, and the parsed Lua call stack from a failed script.
+- [`examples/untrusted/`](examples/untrusted/) — restricted state, instruction budget, memory limit and `interrupt()` against scripts that misbehave.
 
 ## Roadmap
 

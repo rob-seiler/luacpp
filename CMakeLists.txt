@@ -482,6 +482,7 @@ endif()
 option(LUAEMBED_BUILD_EXAMPLES "Build examples" ${_luaembed_examples_default})
 if(LUAEMBED_BUILD_EXAMPLES)
 	SET (EXAMPLEDIR ${CMAKE_CURRENT_SOURCE_DIR}/examples)
+	find_package(Threads REQUIRED) # examples/untrusted
 
 	# Get a list of all subdirectories
 	file(GLOB children RELATIVE ${EXAMPLEDIR} ${EXAMPLEDIR}/*)
@@ -496,7 +497,12 @@ if(LUAEMBED_BUILD_EXAMPLES)
 					PRIVATE
 					${PROJECT_NAME}
 					${LUAEMBED_OWN_PROGRAM_LIBS}
+					Threads::Threads
 				)
+				# Each one returns 0 only if it did what it shows.
+				if(LUAEMBED_BUILD_TESTS)
+					add_test(NAME Example.${child} COMMAND ${EXENAME})
+				endif()
 				file(GLOB lua_files "${EXAMPLEDIR}/${child}/*.lua")
 				foreach(lf ${lua_files})
 					add_custom_command(TARGET ${EXENAME} POST_BUILD

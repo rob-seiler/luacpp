@@ -1,37 +1,59 @@
+// The core of embedding: run a script, exchange values with it, let it call
+// C++ and call it from C++, handle its errors.
+
 #include <luaembed/State.hpp>
+
 #include <cmath>
+#include <iostream>
+#include <optional>
+#include <string>
 
-class LuaExample {
-public:
-	LuaExample() {
-		m_state.registerMethod("pythagoras", [](Lua::State& state) {
-			double a = state.getArgument<double>(1);
-			double b = state.getArgument<double>(2);
-			return state.setReturnValue(std::sqrt(a * a + b * b));
-		});
-		m_state.registerMethod("store", [this](Lua::State& state) {
-			m_result = state.getArgument<double>(1);
-			return 0;
-		});
+int main() {
+	// No standard library is open by default; this script needs print.
+	Lua::State lua(Lua::State::LibBase);
+
+	// C++ -> Lua: globals, and functions the script can call. A capture keeps
+	// state on the C++ side.
+	int calls = 0;
+	lua.variables.write("user", std::string("Ada"));
+	lua.registerMethod("hypot", [&calls](Lua::State& s) {
+		++calls;
+		return s.setReturnValue(std::hypot(s.getArgument<double>(1), s.getArgument<double>(2)));
+	});
+
+	const auto status = lua.loadAndExecuteScript(R"(
+		print("Hello from Lua, " .. user)
+		distance = hypot(3, 4)
+
+		config = { window = { width = 800, title = "Demo" } }
+
+		function greet(name, times)
+			return name .. " x" .. times
+		end
+	)");
+	if (status != Lua::LuaError::Status::Ok) return 1; // already logged to std::cerr
+
+	// Lua -> C++: reads are typed; a missing or different value is nullopt.
+	const std::optional<double> distance = lua.variables.read<double>("distance");
+	std::cout << "distance = " << distance.value_or(-1) << " after " << calls << " call(s)\n";
+	std::cout << "a missing global: "
+	          << (lua.variables.read<int>("missing") ? "found" : "nullopt") << '\n';
+
+	// Paths into nested tables, to read and to write.
+	lua.variables["config"]["window"]["width"] = 1024;
+	std::cout << lua.variables["config"]["window"]["title"].get<std::string>() << ": "
+	          << lua.variables["config"]["window"]["width"].get<int>() << " wide\n";
+
+	// Call a Lua function and read its result.
+	if (const auto greeting = lua.executeFunctionReturning<std::string>("greet", "Bob", 3)) {
+		std::cout << "greet returned \"" << *greeting << "\"\n";
 	}
 
-	int run() {
-		const char* script = R"(
-			result = pythagoras(3, 4)
-			store(result)
-		)";
+	// A failing script returns its status; the message goes to the logger,
+	// std::cerr by default. The state stays usable.
+	std::cout << "Now a script with an error:\n" << std::flush;
+	const auto failed = lua.loadAndExecuteScript("local t = nil; print(t.field)");
+	std::cout << "status: " << Lua::describe(failed) << '\n';
 
-		m_state.loadAndExecuteScript(script);
-		auto result = m_state.variables.read<double>("result");
-		return (result && *result == m_result) ? 0 : 1;
-	}
-
-private:
-	Lua::State m_state;
-	double m_result;
-};
-
-int main(int argc, char** argv) {
-	LuaExample example;
-	return example.run();
-}
+	return distance == 5.0 && failed == Lua::LuaError::Status::RuntimeError ? 0 : 1;
+}
