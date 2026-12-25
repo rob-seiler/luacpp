@@ -34,13 +34,6 @@ public:
 	Binding(Binding&&) = delete;
 	Binding& operator=(Binding&&) = delete;
 
-	/// Register binding classes (see DefaultMetatable), in the given order: a
-	/// base class before the classes derived from it.
-	template <typename... Bindings>
-	void add() {
-		(Bindings::registerMetatable(m_state), ...);
-	}
-
 	/// Bind a C++ constructor for T as a callable Lua function named @p name;
 	/// several, each as Lua::Args<...>, are overloads.
 	template <typename T, typename... Args>
