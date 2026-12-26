@@ -32,7 +32,7 @@ const ArrayViewBox& checkView(lua_State* L, int index) {
 		ok = lua_rawequal(L, -1, -2);
 		lua_pop(L, 2);
 	}
-	if (!ok) luaL_typeerror(L, index, "luaembed.arrayview");
+	if (!ok) raiseArgumentType(L, index, "luaembed.arrayview");
 	const ArrayViewBox& view = *static_cast<ArrayViewBox*>(box);
 	if (view.source == nullptr || view.alive.expired()) {
 		luaL_error(L, "the data of this array view is no longer available");

@@ -196,7 +196,9 @@ mt.property<&Account::doubled>("doubled");        // computed, read-only
 ```
 
 Writing a read-only property raises `property 'id' is read-only`; writing an
-unknown key raises `attempt to set unknown property`. A getter returning a
+unknown key raises `attempt to set unknown property`. A value of the wrong
+type raises `bad value for property 'balance' (number expected, got string)`,
+each with the script's line. A getter returning a
 class reference aliases like a class-typed field (see
 [Ownership and references](#ownership-and-references)).
 

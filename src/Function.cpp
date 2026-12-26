@@ -1,4 +1,5 @@
 #include <Function.hpp>
+#include <detail/UserDataRef.hpp>
 #include <lua/lua.hpp>
 
 #include <cstdlib>
@@ -45,7 +46,7 @@ void CallbackCall::throwResultMismatch(int position, int count, Basics::NativeFu
 }
 
 void raiseNotAFunction(lua_State* L, int index) {
-	if (index > 0) luaL_typeerror(L, index, "function");
+	if (index > 0) raiseArgumentType(L, index, "function");
 	luaL_error(L, "function expected, got %s", luaL_typename(L, index));
 	std::abort(); // not reached: both raise
 }

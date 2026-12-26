@@ -143,8 +143,7 @@ bool referenceOwnerAlive(lua_State* L, int index) noexcept {
 }
 
 void raiseOwnerFinalized(lua_State* L, int index) {
-	luaL_argerror(L, index, "object was already destroyed (its owner was finalized)");
-	std::abort();
+	raiseArgument(L, index, "object was already destroyed (its owner was finalized)");
 }
 
 void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize,
@@ -415,7 +414,7 @@ void* castUserDataTo(lua_State* L, int index, const char* targetName,
 		lua_pushliteral(L, "__name");
 		lua_rawget(L, mt);
 		const char* from = lua_isstring(L, -1) ? lua_tostring(L, -1) : "?";
-		luaL_argerror(L, index, lua_pushfstring(L,
+		raiseArgument(L, index, lua_pushfstring(L,
 			"ambiguous conversion from %s to %s (non-virtual diamond)", from, targetName));
 	}
 	lua_settop(L, mt - 1);
@@ -511,7 +510,52 @@ void pushCallerPosition(lua_State* L) {
 	std::abort();
 }
 
+// Whether the running function was called by a property dispatcher; pushes the
+// key the script used then: 'name' or [5]. Nothing pushed otherwise.
+bool pushAccessedKey(lua_State* L) {
+	lua_Debug caller;
+	if (lua_getstack(L, 1, &caller) == 0) return false;
+	lua_getinfo(L, "f", &caller);
+	const lua_CFunction f = lua_tocfunction(L, -1);
+	lua_pop(L, 1);
+	if (f == nullptr || !isLuaEmbedDispatcher(f)) return false;
+	if (lua_getlocal(L, &caller, 2) == nullptr) return false; // its key argument
+	if (lua_type(L, -1) == LUA_TSTRING) {
+		lua_pushfstring(L, "'%s'", lua_tostring(L, -1));
+	} else {
+		lua_pushfstring(L, "[%s]", luaL_tolstring(L, -1, nullptr));
+		lua_remove(L, -2);
+	}
+	lua_remove(L, -2);
+	return true;
+}
+
 } // namespace
+
+void raiseArgument(lua_State* L, int index, const char* message) {
+	luaL_checkstack(L, 8, nullptr);
+	if (pushAccessedKey(L)) {
+		// Argument 1 is the object, the last one the value.
+		const char* key = lua_tostring(L, -1);
+		raiseWithPosition(L, "", lua_pushfstring(L, index == 1 ? "cannot access property %s (%s)"
+		                                                       : "bad value for property %s (%s)",
+		                                         key, message));
+	}
+	luaL_argerror(L, index, message);
+	std::abort(); // not reached: luaL_argerror raises
+}
+
+void raiseArgumentType(lua_State* L, int index, const char* expected) {
+	luaL_checkstack(L, 8, nullptr);
+	// What luaL_typeerror says.
+	const char* actual = luaL_typename(L, index);
+	if (luaL_getmetafield(L, index, "__name") == LUA_TSTRING) {
+		actual = lua_tostring(L, -1);
+	} else if (lua_type(L, index) == LUA_TLIGHTUSERDATA) {
+		actual = "light userdata";
+	}
+	raiseArgument(L, index, lua_pushfstring(L, "%s expected, got %s", expected, actual));
+}
 
 void raiseCppException(lua_State* L, const char* what) {
 	raiseWithPosition(L, "C++ exception: ", (what != nullptr && what[0] != 0) ? what : "(no message)");
@@ -534,11 +578,9 @@ void raiseNotOwning(lua_State* L) {
 }
 
 void raiseNotShared(lua_State* L, int index, const char* typeName) {
-	luaL_argerror(L, index, lua_pushfstring(L,
+	raiseArgument(L, index, lua_pushfstring(L,
 		"%s is not shared-owned (expected an object from std::shared_ptr, "
-		"std::unique_ptr or binding.sharedConstructor)", typeName));
-	// luaL_argerror never returns (lua_error throws / longjmps).
-	std::abort();
+		"std::unique_ptr or sharedConstructor)", typeName));
 }
 
 namespace {
@@ -595,7 +637,7 @@ LockGuardBox* checkLockGuard(lua_State* L, int index) {
 		ok = lua_rawequal(L, -1, -2);
 		lua_pop(L, 2);
 	}
-	if (!ok) luaL_typeerror(L, index, "luaembed.lockguard");
+	if (!ok) raiseArgumentType(L, index, "luaembed.lockguard");
 	return static_cast<LockGuardBox*>(box);
 }
 

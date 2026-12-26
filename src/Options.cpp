@@ -1,4 +1,5 @@
 #include <Options.hpp>
+#include <detail/UserDataRef.hpp>
 #include <lua/lua.hpp>
 
 #include <cstdlib>
@@ -10,7 +11,7 @@ Options::Options(lua_State* L, int index) : m_state(L), m_index(0) {
 	if (type == LUA_TTABLE) {
 		m_index = lua_absindex(L, index);
 	} else if (type != LUA_TNIL && type != LUA_TNONE) {
-		if (index > 0) luaL_typeerror(L, index, "table");
+		if (index > 0) detail::raiseArgumentType(L, index, "table");
 		luaL_error(L, "option table expected, got %s", luaL_typename(L, index));
 	}
 }

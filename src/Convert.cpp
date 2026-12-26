@@ -1,4 +1,5 @@
 #include <detail/Convert.hpp>
+#include <detail/UserDataRef.hpp>
 
 #include <lua/lua.hpp>
 
@@ -13,7 +14,7 @@ namespace {
 // Argument error for a stack index, a plain error for pseudo-indices
 // (upvalues), where "bad argument #-1001002" would mislead.
 [[noreturn]] void raise(lua_State* L, int index, const char* message) {
-	if (index > 0) luaL_argerror(L, index, message);
+	if (index > 0) raiseArgument(L, index, message);
 	luaL_error(L, "%s", message);
 	std::abort(); // not reached: both raise
 }
@@ -35,7 +36,7 @@ bool doubleToInteger(double value, IntegerRange range, std::int64_t& out) noexce
 
 std::int64_t checkInteger(lua_State* L, int index, IntegerRange range) {
 	if (lua_type(L, index) != LUA_TNUMBER) {
-		if (index > 0) luaL_typeerror(L, index, "number");
+		if (index > 0) raiseArgumentType(L, index, "number");
 		luaL_error(L, "number expected, got %s", luaL_typename(L, index));
 	}
 	int isInteger = 0;
@@ -66,7 +67,7 @@ bool testInteger(lua_State* L, int index, IntegerRange range, std::int64_t& out)
 
 double checkNumber(lua_State* L, int index, double limit) {
 	if (lua_type(L, index) != LUA_TNUMBER) {
-		if (index > 0) luaL_typeerror(L, index, "number");
+		if (index > 0) raiseArgumentType(L, index, "number");
 		luaL_error(L, "number expected, got %s", luaL_typename(L, index));
 	}
 	const double value = static_cast<double>(lua_tonumber(L, index));
@@ -86,7 +87,7 @@ bool testNumber(lua_State* L, int index, double limit, double& out) noexcept {
 
 bool checkBoolean(lua_State* L, int index) {
 	if (lua_type(L, index) != LUA_TBOOLEAN) {
-		if (index > 0) luaL_typeerror(L, index, "boolean");
+		if (index > 0) raiseArgumentType(L, index, "boolean");
 		luaL_error(L, "boolean expected, got %s", luaL_typename(L, index));
 	}
 	return lua_toboolean(L, index) != 0;
@@ -94,7 +95,7 @@ bool checkBoolean(lua_State* L, int index) {
 
 const char* checkString(lua_State* L, int index, std::size_t* len) {
 	if (lua_type(L, index) != LUA_TSTRING) {
-		if (index > 0) luaL_typeerror(L, index, "string");
+		if (index > 0) raiseArgumentType(L, index, "string");
 		luaL_error(L, "string expected, got %s", luaL_typename(L, index));
 	}
 	return lua_tolstring(L, index, len);
