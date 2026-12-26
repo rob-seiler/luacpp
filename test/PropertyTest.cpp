@@ -5,6 +5,10 @@
 
 #include "TestSupport.hpp"
 
+#include <cstdint>
+#include <optional>
+#include <string>
+
 #include <string>
 
 // Read-only properties (const fields, readOnlyProperty) and computed
@@ -175,6 +179,72 @@ TEST_F(PropertyTest, ReadOnlyOwnPropertyShadowsWritableBaseProperty) {
 	run(lua, "d = Derived(); v = d.level");
 	EXPECT_EQ(readVar<int>(lua, "v"), 99);
 	EXPECT_NE(runError(lua, "d.level = 1").find("read-only"), std::string::npos);
+}
+
+// The setter is called by the library, not by the script: the message has to
+// name the property and the line all the same.
+struct Spot {
+	float x = 0;
+};
+enum class Pace { Slow, Fast };
+struct Rover {
+	Spot pos;
+	std::int8_t gear = 0;
+	std::string name;
+	Pace pace = Pace::Slow;
+	double level = 0;
+	double getLevel() const { return level; }
+	void setLevel(double l) { level = l; }
+	void put(int key, const Spot& value) { gear = static_cast<std::int8_t>(key + static_cast<int>(value.x)); }
+	void drive(const Spot& to) { pos = to; }
+};
+struct FastRover : Rover {};
+
+TEST_F(PropertyTest, BadValueNamesPropertyAndLine) {
+	State lua(State::LibBase);
+	lua.binding.type<Spot>("Spot").constructor();
+	lua.binding.enumeration<Pace>("Pace", {{"Slow", Pace::Slow}, {"Fast", Pace::Fast}});
+	auto mt = lua.binding.type<Rover>("Rover");
+	mt.constructor();
+	mt.property<&Rover::pos>("pos");
+	mt.property<&Rover::gear>("gear");
+	mt.property<&Rover::name>("name");
+	mt.property<&Rover::pace>("pace");
+	mt.property<&Rover::getLevel, &Rover::setLevel>("level");
+	mt.newIndexer<&Rover::put>();
+	mt.method<&Rover::drive>("drive");
+	auto fast = lua.binding.type<FastRover>("FastRover");
+	fast.base<Rover>();
+	fast.constructor();
+
+	const auto message = [&lua](const char* statement) {
+		const std::string source = std::string("r = Rover() f = FastRover()\nok, err = pcall(function()\n") +
+		                           statement + "\nend)";
+		const std::optional<LuaRef> chunk = lua.load(source.c_str(), "=script");
+		if (!chunk) return std::string("does not compile: ") + statement;
+		EXPECT_EQ(lua.executeFunction(*chunk), LuaError::Status::Ok);
+		EXPECT_FALSE(readVar<bool>(lua, "ok")) << statement;
+		return readVar<std::string>(lua, "err");
+	};
+	const auto endsWith = [](const std::string& text, const std::string& end) {
+		return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+	};
+	std::string text = message("r.pos = 5");
+	EXPECT_EQ(text.find("script:3: bad value for property 'pos' (luaembed."), 0u) << text;
+	EXPECT_TRUE(endsWith(text, "Spot expected, got number)")) << text;
+	text = message("r.pos = r"); // another bound class, by its name
+	EXPECT_TRUE(endsWith(text, "Rover)")) << text;
+	EXPECT_EQ(message("r.name = {}"), "script:3: bad value for property 'name' (string expected, got table)");
+	EXPECT_EQ(message("f.name = {}"), "script:3: bad value for property 'name' (string expected, got table)");
+	EXPECT_EQ(message("r.gear = 300"), "script:3: bad value for property 'gear' (value 300 out of range (-128..127))");
+	EXPECT_EQ(message("r.pace = 9"), "script:3: bad value for property 'pace' (invalid Pace value 9)");
+	EXPECT_EQ(message("r.level = 'x'"), "script:3: bad value for property 'level' (number expected, got string)");
+	text = message("r[7] = 'x'");
+	EXPECT_EQ(text.find("script:3: bad value for property [7] (luaembed."), 0u) << text;
+	// A method argument reads as before.
+	text = message("r:drive(5)");
+	EXPECT_EQ(text.find("script:3: bad argument #1 to 'drive' (luaembed."), 0u) << text;
+	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
 } // namespace

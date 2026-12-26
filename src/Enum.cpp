@@ -1,4 +1,5 @@
 #include <detail/Enum.hpp>
+#include <detail/UserDataRef.hpp>
 #include <Basics.hpp>
 
 #include <lua/lua.hpp>
@@ -85,15 +86,15 @@ std::int64_t checkEnumValue(lua_State* L, int index, const void* key,
 	lua_Integer value = 0;
 	if (!readInteger(L, index, value)) {
 		const char* name = pushEnumName(L, key, fallbackName);
-		luaL_typeerror(L, index, name);
+		raiseArgumentType(L, index, name);
 	}
 	if (value < range.min || value > range.max) {
 		const char* name = pushEnumName(L, key, fallbackName);
-		luaL_argerror(L, index, lua_pushfstring(L, "%I is out of range for %s", value, name));
+		raiseArgument(L, index, lua_pushfstring(L, "%I is out of range for %s", value, name));
 	}
 	if (!isAllowed(L, key, value)) {
 		const char* name = pushEnumName(L, key, fallbackName);
-		luaL_argerror(L, index, lua_pushfstring(L, "invalid %s value %I", name, value));
+		raiseArgument(L, index, lua_pushfstring(L, "invalid %s value %I", name, value));
 	}
 	return value;
 }

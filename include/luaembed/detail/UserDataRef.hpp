@@ -65,6 +65,14 @@ bool pushMetatable(lua_State* state, const void* key, const char* name);
 // metatable is registered. Defined in src/UserDataRef.cpp.
 bool assignMetatable(lua_State* state, const void* key, const char* name);
 
+// Raise a Lua error for the argument at @p index (> 0) of the running bound
+// function, like luaL_argerror / luaL_typeerror: "bad argument #1 to 'f' (...)".
+// A property setter or getter, called by luaembed's dispatcher instead of the
+// script, names the property and the script's line: "bad value for property
+// 'pos' (...)". Defined in src/UserDataRef.cpp.
+[[noreturn]] void raiseArgument(lua_State* state, int index, const char* message);
+[[noreturn]] void raiseArgumentType(lua_State* state, int index, const char* expected);
+
 // Throws std::logic_error: the class with this metatable is not registered.
 // Defined in src/UserDataRef.cpp.
 [[noreturn]] void throwNotRegistered(const char* metatableName);
@@ -180,8 +188,8 @@ T* testUserDataAs(lua_State* state, int index, const char* metatableName) {
 	return static_cast<T*>(castUserDataTo(state, index, metatableName, typeKey<T>(), false));
 }
 
-/// Raising typed access: like testUserDataAs, but a mismatch raises Lua's
-/// standard "bad argument (X expected, got Y)" error, and an ambiguous base
+/// Raising typed access: like testUserDataAs, but a mismatch raises
+/// "bad argument (X expected, got Y)" (raiseArgumentType), and an ambiguous base
 /// conversion raises a dedicated message.
 template <typename T>
 T* checkUserDataAs(lua_State* state, int index, const char* metatableName) {
@@ -193,10 +201,7 @@ T* checkUserDataAs(lua_State* state, int index, const char* metatableName) {
 	if (void* obj = castUserDataTo(state, index, metatableName, typeKey<T>(), true)) {
 		return static_cast<T*>(obj);
 	}
-	// Not a T and not derived from one: let luaL_checkudata raise its
-	// standard error message. It never returns here.
-	Basics::checkUserData(state, index, metatableName);
-	return nullptr;
+	raiseArgumentType(state, index, metatableName);
 }
 
 // Pushes a reference userdata for @p object carrying the metatable
