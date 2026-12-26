@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
@@ -51,9 +50,9 @@ struct Plain { int v = 0; }; // no operators: no metamethods
 class BitwiseOperatorTest : public ::testing::Test {
 protected:
 	static void bind(State& lua) {
-		Metatable<Flags>::registerMetatable(lua);
-		lua.binding.constructor<Flags, std::uint32_t>("Flags");
-		lua.binding.method<Flags, &Flags::get>("get");
+		auto mt = lua.binding.type<Flags>("Flags");
+		mt.constructor<std::uint32_t>();
+		mt.method<&Flags::get>("get");
 	}
 	static void run(State& lua, const char* src) {
 		ASSERT_EQ(lua.loadAndExecuteScript(src), LuaError::Status::Ok) << src;
@@ -112,9 +111,9 @@ TEST_F(BitwiseOperatorTest, ErrorsForUnsupportedOperands) {
 // being narrowed (0x100000001 would otherwise shift by 1).
 TEST_F(BitwiseOperatorTest, NarrowIntegralParameterIsRangeChecked) {
 	State lua(State::LibBase);
-	Metatable<NarrowFlags>::registerMetatable(lua);
-	lua.binding.constructor<NarrowFlags, std::uint32_t>("NarrowFlags");
-	lua.binding.method<NarrowFlags, &NarrowFlags::get>("get");
+	auto mt = lua.binding.type<NarrowFlags>("NarrowFlags");
+	mt.constructor<std::uint32_t>();
+	mt.method<&NarrowFlags::get>("get");
 	run(lua, R"(
 		a = NarrowFlags(3)
 		shl = (a << 2):get()
@@ -137,8 +136,8 @@ TEST_F(BitwiseOperatorTest, NarrowIntegralParameterIsRangeChecked) {
 
 TEST_F(BitwiseOperatorTest, TypesWithoutOperatorsGetNoMetamethods) {
 	State lua(State::LibBase | State::LibDebug);
-	Metatable<Plain>::registerMetatable(lua);
-	lua.binding.constructor<Plain>("Plain");
+	auto mt = lua.binding.type<Plain>("Plain");
+	mt.constructor();
 	run(lua, R"(
 		mt = debug.getmetatable(Plain())
 		none = mt.__band == nil and mt.__bor == nil and mt.__bxor == nil
@@ -159,9 +158,9 @@ struct IntScaled {
 
 TEST(ArithmeticIntegerOperandTest, FloatOperandIsNotTruncated) {
 	State lua(State::LibBase);
-	Metatable<IntScaled>::registerMetatable(lua);
-	lua.binding.constructor<IntScaled, int>("IntScaled");
-	lua.binding.method<IntScaled, &IntScaled::get>("get");
+	auto mt = lua.binding.type<IntScaled>("IntScaled");
+	mt.constructor<int>();
+	mt.method<&IntScaled::get>("get");
 	ASSERT_EQ(lua.loadAndExecuteScript(R"(
 		a = IntScaled(5)
 		r1 = (a * 2):get()
@@ -177,8 +176,8 @@ TEST(ArithmeticIntegerOperandTest, FloatOperandIsNotTruncated) {
 // An integer beyond the operator's int parameter raises instead of wrapping.
 TEST(ArithmeticIntegerOperandTest, OutOfRangeIntegerRaises) {
 	State lua(State::LibBase);
-	Metatable<IntScaled>::registerMetatable(lua);
-	lua.binding.constructor<IntScaled, int>("IntScaled");
+	auto mt = lua.binding.type<IntScaled>("IntScaled");
+	mt.constructor<int>();
 	ASSERT_EQ(lua.loadAndExecuteScript(R"(
 		a = IntScaled(1)
 		ok = pcall(function() return a * 4294967296 end)
@@ -198,9 +197,9 @@ struct MixedScaled {
 
 TEST(ArithmeticIntegerOperandTest, FloatAndDoubleOverloadsAreBound) {
 	State lua(State::LibBase);
-	Metatable<MixedScaled>::registerMetatable(lua);
-	lua.binding.constructor<MixedScaled, double>("MixedScaled");
-	lua.binding.method<MixedScaled, &MixedScaled::get>("get");
+	auto mt = lua.binding.type<MixedScaled>("MixedScaled");
+	mt.constructor<double>();
+	mt.method<&MixedScaled::get>("get");
 	ASSERT_EQ(lua.loadAndExecuteScript("r = (MixedScaled(1.5) * 2):get()"), LuaError::Status::Ok);
 	EXPECT_EQ(readVar<double>(lua, "r"), 3.0);
 }

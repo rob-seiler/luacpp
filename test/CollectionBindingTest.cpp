@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-// Collections with dynamic lookup: Bind::indexer / newIndexer / keys /
+// Collections with dynamic lookup: indexer / newIndexer / keys /
 // length, and Lua::Validity (#104).
 
 namespace Lua {
@@ -109,15 +109,15 @@ struct CollectionBindingTest : ::testing::Test {
 	void run(const char* src) { ASSERT_EQ(lua.loadAndExecuteScript(src), Status::Ok) << lastMessage(); }
 
 	void bindModules(Modules& modules) {
-		Metatable<Module>::registerMetatable(lua);
-		lua.binding.property<Module, &Module::id>("id");
-		lua.binding.property<Module, &Module::address>("address");
-		Metatable<Modules>::registerMetatable(lua);
-		lua.binding.method<Modules, &Modules::describe>("describe");
-		lua.binding.indexer<Modules, &Modules::byId>();
-		lua.binding.indexer<Modules, &Modules::byAddress>();
-		lua.binding.keys<Modules, &Modules::ids>();
-		lua.binding.length<Modules, &Modules::count>();
+		auto moduleMt = lua.binding.type<Module>("Module");
+		moduleMt.property<&Module::id>("id");
+		moduleMt.property<&Module::address>("address");
+		auto modulesMt = lua.binding.type<Modules>("Modules");
+		modulesMt.method<&Modules::describe>("describe");
+		modulesMt.indexer<&Modules::byId>();
+		modulesMt.indexer<&Modules::byAddress>();
+		modulesMt.keys<&Modules::ids>();
+		modulesMt.length<&Modules::count>();
 		lua.variables.write("modules", std::ref(modules));
 	}
 };
@@ -178,9 +178,9 @@ TEST_F(CollectionBindingTest, PairsSkipsKeysGoneDuringTheLoop) {
 TEST_F(CollectionBindingTest, LengthAndIpairs) {
 	Modules modules;
 	bindModules(modules);
-	Metatable<Program>::registerMetatable(lua);
-	lua.binding.indexer<Program, &Program::current>();
-	lua.binding.length<Program, &Program::size>();
+	auto mt = lua.binding.type<Program>("Program");
+	mt.indexer<&Program::current>();
+	mt.length<&Program::size>();
 	Program program;
 	lua.variables.write("program", std::ref(program));
 	run(R"(
@@ -193,10 +193,10 @@ TEST_F(CollectionBindingTest, LengthAndIpairs) {
 }
 
 TEST_F(CollectionBindingTest, NewIndexerAndGenericFallback) {
-	Metatable<Variables>::registerMetatable(lua);
-	lua.binding.indexer<Variables, &Variables::get>();
-	lua.binding.indexer<Variables, &Variables::other>();
-	lua.binding.newIndexer<Variables, &Variables::set>();
+	auto mt = lua.binding.type<Variables>("Variables");
+	mt.indexer<&Variables::get>();
+	mt.indexer<&Variables::other>();
+	mt.newIndexer<&Variables::set>();
 	Variables vars;
 	lua.variables.write("vars", std::ref(vars));
 	run(R"(
@@ -217,22 +217,22 @@ TEST_F(CollectionBindingTest, NewIndexerAndGenericFallback) {
 }
 
 TEST_F(CollectionBindingTest, IndexerIsInherited) {
-	Metatable<Base>::registerMetatable(lua);
-	Metatable<Derived>::registerMetatable(lua);
-	lua.binding.base<Derived, Base>();
-	lua.binding.indexer<Base, &Base::lookup>();
+	auto baseMt = lua.binding.type<Base>("Base");
+	auto derivedMt = lua.binding.type<Derived>("Derived");
+	derivedMt.base<Base>();
+	baseMt.indexer<&Base::lookup>();
 	Derived d;
 	lua.variables.write("d", std::ref(d));
 	run(R"(assert(d.anything == "base:anything"))");
 }
 
 TEST_F(CollectionBindingTest, InvalidObjectRefusesEveryAccessWithTheHostMessage) {
-	Metatable<Program>::registerMetatable(lua);
-	lua.binding.method<Program, &Program::run>("run");
-	lua.binding.property<Program, &Program::step>("step");
-	lua.binding.indexer<Program, &Program::current>();
-	lua.binding.keys<Program, &Program::steps>();
-	lua.binding.length<Program, &Program::size>();
+	auto mt = lua.binding.type<Program>("Program");
+	mt.method<&Program::run>("run");
+	mt.property<&Program::step>("step");
+	mt.indexer<&Program::current>();
+	mt.keys<&Program::steps>();
+	mt.length<&Program::size>();
 	Program program;
 	lua.variables.write("loadedProgram", std::ref(program));
 	run("assert(loadedProgram:run() == 3 and loadedProgram.step == 3 and loadedProgram[2] == 6)");
@@ -256,11 +256,6 @@ TEST_F(CollectionBindingTest, InvalidObjectRefusesEveryAccessWithTheHostMessage)
 	EXPECT_NE(lastMessage().find("no longer loaded"), std::string::npos) << lastMessage();
 	EXPECT_EQ(program.step, 3);
 	EXPECT_EQ(lua.getStackSize(), 0);
-}
-
-TEST_F(CollectionBindingTest, UnregisteredClassThrows) {
-	EXPECT_THROW((lua.binding.indexer<Modules, &Modules::byId>()), std::runtime_error);
-	EXPECT_THROW((lua.binding.length<Modules, &Modules::count>()), std::runtime_error);
 }
 
 } // namespace

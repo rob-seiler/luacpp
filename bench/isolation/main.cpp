@@ -11,7 +11,6 @@
 
 #include <luaembed/Bind.hpp>
 #include <luaembed/IsolatedRun.hpp>
-#include <luaembed/Metatable.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -38,8 +37,8 @@ struct Station {
 };
 
 void bind(State& lua) {
-	Metatable<Station>::registerMetatable(lua);
-	lua.binding.method<Station, &Station::factor>("factor");
+	auto mt = lua.binding.type<Station>("Station");
+	mt.method<&Station::factor>("factor");
 }
 
 const char* g_filter = nullptr;

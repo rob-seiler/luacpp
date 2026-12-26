@@ -154,8 +154,8 @@ struct Curve {
 };
 -->
 ```c++
-Lua::Metatable<Curve>::registerMetatable(lua);
-lua.binding.method<Curve, &Curve::count>("count");
+auto mt = lua.binding.type<Curve>("Curve");
+mt.method<&Curve::count>("count");
 ```
 
 ```lua
@@ -177,8 +177,8 @@ struct Events {
 };
 -->
 ```c++
-Lua::Metatable<Events>::registerMetatable(lua);
-lua.binding.method<Events, &Events::onLimitExceeded>("onLimitExceeded");
+auto mt = lua.binding.type<Events>("Events");
+mt.method<&Events::onLimitExceeded>("onLimitExceeded");
 ```
 
 ```lua
@@ -214,16 +214,15 @@ Calls follow the same thread rule as the State itself: invoke the `std::function
 
 ## Several signatures under one name
 
-The callbacks above read their arguments by hand, so one function can already accept different argument types. For typed C++ functions, `binding.staticFunction`, `binding.method` and `binding.constructor` take several signatures under one Lua name; each call picks the best match by C++'s overload rules, or raises an error listing the candidates:
+The callbacks above read their arguments by hand, so one function can already accept different argument types. For typed C++ functions, `binding.function` and the `method`, `staticFunction` and `constructor` of a bound class take several signatures under one Lua name; each call picks the best match by C++'s overload rules, or raises an error listing the candidates:
 
 <!-- snippet-prelude
 int parse(const char* text);
 int parse(const char* text, int base);
 -->
 ```c++
-lua.createTable("Util", [](Lua::Table&) {});
-lua.binding.staticFunction<Lua::resolve<int(const char*)>(&parse),
-                           Lua::resolve<int(const char*, int)>(&parse)>("Util", "parse");
+lua.binding.function<Lua::resolve<int(const char*)>(&parse),
+                     Lua::resolve<int(const char*, int)>(&parse)>("Util", "parse");
 ```
 
 ```lua
@@ -270,4 +269,4 @@ code in between left the stack balanced.
 | `registerNativeFunctionWithUpvalues` | Function needs a fixed C++ object (passed by pointer) |
 | `registerMethod` | Function needs a lambda capture, member binding, or any `std::function` |
 | `std::function` parameter | A script passes a function for C++ to call now or later (callbacks, handlers) |
-| Overloads (`staticFunction<&f, &g>`) | One Lua name for several typed C++ signatures |
+| Overloads (`binding.function<&f, &g>`) | One Lua name for several typed C++ signatures |

@@ -92,7 +92,7 @@ TEST_F(ResultTypeMismatchTest, ArgsArrayCall) {
 }
 
 TEST_F(ResultTypeMismatchTest, BoundClassNamesTheClass) {
-	Metatable<Widget>::registerMetatable(lua);
+	lua.binding.type<Widget>("Widget");
 	run("function f() return 'not a widget' end");
 	EXPECT_EQ(lua.executeFunctionReturning<Widget*>("f"), std::nullopt);
 	EXPECT_EQ(lastStatus(), Status::ResultTypeMismatch);

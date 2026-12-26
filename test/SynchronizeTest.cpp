@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
@@ -88,12 +87,12 @@ protected:
 	void SetUp() override { Counter::alive = 0; }
 
 	static void bind(State& lua) {
-		Metatable<Counter>::registerMetatable(lua);
-		lua.binding.constructor<Counter>("Counter");
-		lua.binding.method<Counter, &Counter::inc>("inc");
-		lua.binding.method<Counter, &Counter::get>("get");
-		lua.binding.property<Counter, &Counter::value>("value");
-		lua.binding.lockGuard<Counter>("locked");
+		auto mt = lua.binding.type<Counter>("Counter");
+		mt.constructor();
+		mt.method<&Counter::inc>("inc");
+		mt.method<&Counter::get>("get");
+		mt.property<&Counter::value>("value");
+		mt.lockGuard("locked");
 	}
 	static void run(State& lua, const char* src) {
 		ASSERT_EQ(lua.loadAndExecuteScript(src), LuaError::Status::Ok) << src;
@@ -237,9 +236,9 @@ TEST(SynchronizeFinalizerTest, GuardDoesNotUnlockADestroyedObject) {
 	ProbeMutex::live.clear();
 	ProbeMutex::unlocksAfterDestruction = 0;
 	State lua(State::LibBase);
-	Metatable<Account>::registerMetatable(lua);
-	lua.binding.constructor<Account>("Account");
-	lua.binding.lockGuard<Account>("locked");
+	auto mt = lua.binding.type<Account>("Account");
+	mt.constructor();
+	mt.lockGuard("locked");
 	ASSERT_EQ(lua.loadAndExecuteScript(R"(
 		local o = Account()
 		local h = setmetatable({ o = o }, { __gc = function(h) keep = h.o:locked() end })
@@ -264,10 +263,10 @@ TEST(SynchronizeFinalizerTest, GuardKeepsASharedObjectAliveThroughFinalizers) {
 	ProbeMutex::live.clear();
 	ProbeMutex::unlocksAfterDestruction = 0;
 	State lua(State::LibBase);
-	Metatable<Account>::registerMetatable(lua);
-	lua.binding.constructor<Account>("Account");
-	lua.binding.staticFunction<&makeSharedAccount>("Account", "make");
-	lua.binding.lockGuard<Account>("locked");
+	auto mt = lua.binding.type<Account>("Account");
+	mt.constructor();
+	mt.staticFunction<&makeSharedAccount>("make");
+	mt.lockGuard("locked");
 	ASSERT_EQ(lua.loadAndExecuteScript(R"(
 		local o = Account.make()
 		local h = setmetatable({ o = o }, { __gc = function(h) keep = h.o:locked() end })

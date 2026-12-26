@@ -2,7 +2,6 @@
 
 #include <luaembed/Bind.hpp>
 #include <luaembed/IsolatedRun.hpp>
-#include <luaembed/Metatable.hpp>
 #include <lua/lua.hpp>
 
 #include "TestSupport.hpp"
@@ -138,9 +137,9 @@ struct Counter {
 
 TEST(IsolatedRunTest, ClassTablesStayUsable) {
 	State lua(State::LibBase);
-	Metatable<Counter>::registerMetatable(lua);
-	lua.binding.constructor<Counter>("Counter");
-	lua.binding.staticFunction<&Counter::twice>("Counter", "twice");
+	auto mt = lua.binding.type<Counter>("Counter");
+	mt.constructor();
+	mt.staticFunction<&Counter::twice>("twice");
 	IsolatedRun run(lua);
 	EXPECT_EQ(run.executeReturning<int>(compile(lua, R"(
 		local c = Counter()

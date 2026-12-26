@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/Bind.hpp> // binding.constructor bodies live here
-#include <luaembed/Metatable.hpp>
 #include <luaembed/State.hpp>
 #include <luaembed/detail/TypeName.hpp>
 
@@ -60,17 +59,8 @@ struct Box {
 
 namespace Lua {
 template <>
-struct Metatable<LuaTypeNameTest::Tagged> {
-	static const char* metatableName() { return "custom.Tagged"; }
-	static void registerMetatable(State& state) {
-		state.createMetaTable(metatableName(), [](Table&) {});
-	}
-	template <typename... Args>
-	static LuaTypeNameTest::Tagged* create(State& state, Args&&... args) {
-		auto* obj = state.createUserData<LuaTypeNameTest::Tagged>(std::forward<Args>(args)...);
-		state.assignMetaTable(metatableName());
-		return obj;
-	}
+struct TypeName<LuaTypeNameTest::Tagged> {
+	static constexpr const char* value = "custom.Tagged";
 };
 } // namespace Lua
 
@@ -116,13 +106,13 @@ TEST(TypeNameTest, nestedTypeAndNamespaceAreQualified) {
 TEST(TypeNameTest, metatableNameIsPrefixedAndNulTerminated) {
 	// EXPECT_STREQ walks up to the terminator — validates both the prefix
 	// and the compile-time NUL termination of the storage.
-	EXPECT_STREQ(Metatable<LuaTypeNameTest::Widget>::metatableName(),
+	EXPECT_STREQ(detail::metatableName<LuaTypeNameTest::Widget>(),
 	             "luaembed.LuaTypeNameTest::Widget");
 }
 
 TEST(TypeNameTest, registryKeyMatchesExpectedName) {
 	State lua(State::LibBase);
-	Metatable<LuaTypeNameTest::Widget>::registerMetatable(lua);
+	lua.binding.type<LuaTypeNameTest::Widget>("Widget");
 
 	// The documented, cross-compiler-stable registry key must actually be
 	// the one under which the metatable was registered.
@@ -137,23 +127,23 @@ TEST(TypeNameTest, templateInstantiationsAreDeterministicPerCompiler) {
 	// Documented non-guarantee: template names differ across compilers
 	// (default arguments, spacing) but must be non-empty, self-consistent
 	// and distinct from other instantiations.
-	const char* a = Metatable<LuaTypeNameTest::Box<int>>::metatableName();
-	const char* b = Metatable<LuaTypeNameTest::Box<float>>::metatableName();
+	const char* a = detail::metatableName<LuaTypeNameTest::Box<int>>();
+	const char* b = detail::metatableName<LuaTypeNameTest::Box<float>>();
 	ASSERT_NE(a, nullptr);
 	EXPECT_NE(std::string_view(a), std::string_view(b));
 	EXPECT_NE(std::string_view(a).find("Box"), std::string_view::npos);
-	EXPECT_STREQ(a, Metatable<LuaTypeNameTest::Box<int>>::metatableName());
+	EXPECT_STREQ(a, detail::metatableName<LuaTypeNameTest::Box<int>>());
 }
 
 TEST(TypeNameTest, distinctTypesGetDistinctNames) {
-	EXPECT_NE(std::string_view(Metatable<LuaTypeNameTest::Widget>::metatableName()),
-	          std::string_view(Metatable<LuaTypeNameTest::Gadget>::metatableName()));
+	EXPECT_NE(std::string_view(detail::metatableName<LuaTypeNameTest::Widget>()),
+	          std::string_view(detail::metatableName<LuaTypeNameTest::Gadget>()));
 }
 
 TEST(TypeNameTest, tostringUsesTheStableName) {
 	State lua(State::LibBase);
-	Metatable<LuaTypeNameTest::Widget>::registerMetatable(lua);
-	lua.binding.constructor<LuaTypeNameTest::Widget>("Widget");
+	auto mt = lua.binding.type<LuaTypeNameTest::Widget>("Widget");
+	mt.constructor();
 
 	// Widget has no toString(), so Lua's default "<__name>: <address>"
 	// fallback surfaces the registered metatable name.
@@ -173,10 +163,10 @@ TEST(TypeNameTest, typeKeysAreDistinctPerType) {
 
 TEST(TypeNameTest, customMetatableNameWorksOnTypedPaths) {
 	State lua(State::LibBase | State::LibDebug);
-	Metatable<LuaTypeNameTest::Tagged>::registerMetatable(lua);
-	lua.binding.constructor<LuaTypeNameTest::Tagged>("Tagged");
-	lua.binding.method<LuaTypeNameTest::Tagged, &LuaTypeNameTest::Tagged::get>("get");
-	lua.binding.staticFunction<&LuaTypeNameTest::readTagged>("Tagged", "read");
+	auto mt = lua.binding.type<LuaTypeNameTest::Tagged>("Tagged");
+	mt.constructor();
+	mt.method<&LuaTypeNameTest::Tagged::get>("get");
+	mt.staticFunction<&LuaTypeNameTest::readTagged>("read");
 	ASSERT_EQ(lua.loadAndExecuteScript(
 		"t = Tagged(); a = t:get(); b = Tagged.read(t); n = debug.getmetatable(t).__name"),
 		LuaError::Status::Ok);

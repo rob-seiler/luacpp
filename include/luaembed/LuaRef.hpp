@@ -136,7 +136,7 @@ public:
 	}
 
 	/// Give the referenced table the metatable registered under @p name
-	/// (luaL_newmetatable / Metatable<T>); false, and nothing changed, if
+	/// (luaL_newmetatable, a bound class); false, and nothing changed, if
 	/// there is none. Throws TypeMismatchException if the value is not a
 	/// table: a bound userdata keeps the metatable its type checks rely on.
 	bool setMetatable(const char* name) const;

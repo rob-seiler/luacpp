@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 #include <luaembed/ArrayView.hpp>
 
@@ -84,20 +83,20 @@ protected:
 	}
 
 	static void bind(State& lua) {
-		Metatable<Victim>::registerMetatable(lua);
-		Metatable<Heir>::registerMetatable(lua);
-		lua.binding.base<Heir, Victim>();
-		lua.binding.constructor<Victim>("Victim");
-		lua.binding.method<Victim, &Victim::inc>("inc");
-		lua.binding.method<Victim, &Victim::get>("get");
-		lua.binding.property<Victim, &Victim::value>("value");
-		lua.binding.lockGuard<Victim>("locked");
-		lua.binding.staticFunction<&staticRef>("Victim", "ref");
-		lua.binding.constructor<Heir>("Heir");
-		lua.binding.method<Heir, &Heir::getExtra>("getExtra");
-		lua.binding.property<Heir, &Heir::extra>("extra");
+		auto victimMt = lua.binding.type<Victim>("Victim");
+		auto heirMt = lua.binding.type<Heir>("Heir");
+		heirMt.base<Victim>();
+		victimMt.constructor();
+		victimMt.method<&Victim::inc>("inc");
+		victimMt.method<&Victim::get>("get");
+		victimMt.property<&Victim::value>("value");
+		victimMt.lockGuard("locked");
+		victimMt.staticFunction<&staticRef>("ref");
+		heirMt.constructor();
+		heirMt.method<&Heir::getExtra>("getExtra");
+		heirMt.property<&Heir::extra>("extra");
 		lua.binding.enumeration<Mode>("Mode", {{"A", Mode::A}, {"B", Mode::B}});
-		lua.binding.staticFunction<&modeValue>("Mode", "value");
+		lua.binding.function<&modeValue>("Mode", "value");
 	}
 };
 

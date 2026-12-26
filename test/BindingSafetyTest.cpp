@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 #include <lua/lua.hpp>
 
@@ -63,6 +62,8 @@ struct Unregistered {
 	~Unregistered() { --live; }
 };
 
+Unregistered makeUnregistered() { return {}; }
+
 struct ThrowingCtor {
 	ThrowingCtor() { throw std::runtime_error("ctor failed"); }
 	~ThrowingCtor() {}
@@ -90,14 +91,14 @@ protected:
 // The cast cache must store the path that found the base, not the last one
 // the ambiguity search walked.
 TEST_F(BindingSafetyTest, CachedUpcastWithTwoNonEmptyBases) {
-	Metatable<MA>::registerMetatable(lua);
-	Metatable<MB>::registerMetatable(lua);
-	Metatable<MD>::registerMetatable(lua);
-	lua.binding.base<MD, MA>();
-	lua.binding.base<MD, MB>();
-	lua.binding.method<MA, &MA::getA>("getA");
-	lua.binding.method<MB, &MB::getB>("getB");
-	lua.binding.constructor<MD>("MD");
+	auto mAMt = lua.binding.type<MA>("MA");
+	auto mBMt = lua.binding.type<MB>("MB");
+	auto mDMt = lua.binding.type<MD>("MD");
+	mDMt.base<MA>();
+	mDMt.base<MB>();
+	mAMt.method<&MA::getA>("getA");
+	mBMt.method<&MB::getB>("getB");
+	mDMt.constructor();
 	run(R"(
 		local d = MD()
 		a1 = d:getA(); a2 = d:getA()
@@ -114,9 +115,9 @@ TEST_F(BindingSafetyTest, CachedUpcastWithTwoNonEmptyBases) {
 // not a call on a destroyed object.
 TEST_F(BindingSafetyTest, DestroyedObjectIsNotUsableFromALaterFinalizer) {
 	Tracked::live.clear();
-	Metatable<Tracked>::registerMetatable(lua);
-	lua.binding.constructor<Tracked>("Tracked");
-	lua.binding.method<Tracked, &Tracked::alive>("alive");
+	auto mt = lua.binding.type<Tracked>("Tracked");
+	mt.constructor();
+	mt.method<&Tracked::alive>("alive");
 	run(R"(
 		local h = setmetatable({}, { __gc = function(h) result = h.t:alive() end })
 		h.t = Tracked()
@@ -142,12 +143,12 @@ std::shared_ptr<FinOwner> makeSharedFinOwner() { return std::make_shared<FinOwne
 // A reference userdata must not outlive its owner's finalization: the later
 // finalizer gets a Lua error, not a read through a dangling pointer.
 TEST_F(BindingSafetyTest, ReferenceToFinalizedOwnerIsNotUsableFromALaterFinalizer) {
-	Metatable<FinChild>::registerMetatable(lua);
-	Metatable<FinOwner>::registerMetatable(lua);
-	lua.binding.constructor<FinChild>("FinChild");
-	lua.binding.method<FinChild, &FinChild::getX>("getX");
-	lua.binding.constructor<FinOwner>("FinOwner");
-	lua.binding.method<FinOwner, &FinOwner::childRef>("childRef");
+	auto finChildMt = lua.binding.type<FinChild>("FinChild");
+	auto finOwnerMt = lua.binding.type<FinOwner>("FinOwner");
+	finChildMt.constructor();
+	finChildMt.method<&FinChild::getX>("getX");
+	finOwnerMt.constructor();
+	finOwnerMt.method<&FinOwner::childRef>("childRef");
 	run(R"(
 		local h = setmetatable({}, { __gc = function(h)
 			ok, err = pcall(function() return h.ref:getX() end)
@@ -164,12 +165,12 @@ TEST_F(BindingSafetyTest, ReferenceToFinalizedOwnerIsNotUsableFromALaterFinalize
 
 // Same through a shared_ptr box finalized before the script finalizer.
 TEST_F(BindingSafetyTest, SharedBoxFinalizedBeforeLaterFinalizer) {
-	Metatable<FinOwner>::registerMetatable(lua);
-	lua.binding.method<FinOwner, &FinOwner::childRef>("childRef");
-	Metatable<FinChild>::registerMetatable(lua);
-	lua.binding.method<FinChild, &FinChild::getX>("getX");
-	lua.binding.constructor<FinOwner>("FinOwner");
-	lua.binding.staticFunction<&makeSharedFinOwner>("FinOwner", "make");
+	auto finOwnerMt = lua.binding.type<FinOwner>("FinOwner");
+	finOwnerMt.method<&FinOwner::childRef>("childRef");
+	auto finChildMt = lua.binding.type<FinChild>("FinChild");
+	finChildMt.method<&FinChild::getX>("getX");
+	finOwnerMt.constructor();
+	finOwnerMt.staticFunction<&makeSharedFinOwner>("make");
 	run(R"(
 		local h = setmetatable({}, { __gc = function(h)
 			ok, err = pcall(function() return h.child:getX() end)
@@ -187,20 +188,20 @@ TEST_F(BindingSafetyTest, SharedBoxFinalizedBeforeLaterFinalizer) {
 
 // While the owner lives, references keep working.
 TEST_F(BindingSafetyTest, ReferenceToLiveOwnerStillWorks) {
-	Metatable<FinChild>::registerMetatable(lua);
-	Metatable<FinOwner>::registerMetatable(lua);
-	lua.binding.method<FinChild, &FinChild::getX>("getX");
-	lua.binding.constructor<FinOwner>("FinOwner");
-	lua.binding.method<FinOwner, &FinOwner::childRef>("childRef");
+	auto finChildMt = lua.binding.type<FinChild>("FinChild");
+	auto finOwnerMt = lua.binding.type<FinOwner>("FinOwner");
+	finChildMt.method<&FinChild::getX>("getX");
+	finOwnerMt.constructor();
+	finOwnerMt.method<&FinOwner::childRef>("childRef");
 	run("local o = FinOwner() local r = o:childRef() collectgarbage() x = r:getX()");
 	EXPECT_EQ(lua.variables.read<int>("x"), std::optional<int>(7));
 }
 
 // A C++ exception from a bound function is a Lua error with its message.
 TEST_F(BindingSafetyTest, CppExceptionBecomesALuaError) {
-	Metatable<Thrower>::registerMetatable(lua);
-	lua.binding.constructor<Thrower>("Thrower");
-	lua.binding.method<Thrower, &Thrower::fail>("fail");
+	auto mt = lua.binding.type<Thrower>("Thrower");
+	mt.constructor();
+	mt.method<&Thrower::fail>("fail");
 	run(R"(
 		local t = Thrower()
 		ok, msg = pcall(t.fail, t, 5)
@@ -242,10 +243,10 @@ TEST_F(BindingSafetyTest, ScriptErrorIsRaisedWithoutPrefix) {
 // Any other C++ exception is a Lua error too (Lua itself would map it to a
 // message-less status -1); Lua's own errors keep their message.
 TEST_F(BindingSafetyTest, NonStdExceptionBecomesALuaError) {
-	Metatable<Thrower>::registerMetatable(lua);
-	lua.binding.constructor<Thrower>("Thrower");
-	lua.binding.method<Thrower, &Thrower::failInt>("failInt");
-	lua.binding.method<Thrower, &Thrower::failLua>("failLua");
+	auto mt = lua.binding.type<Thrower>("Thrower");
+	mt.constructor();
+	mt.method<&Thrower::failInt>("failInt");
+	mt.method<&Thrower::failLua>("failLua");
 	Thrower::lastState = lua.getState();
 	run(R"(
 		local t = Thrower()
@@ -267,10 +268,10 @@ TEST_F(BindingSafetyTest, NonStdExceptionBecomesALuaError) {
 
 // Lua 5.5 calls the first operand's __eq for any two userdata.
 TEST_F(BindingSafetyTest, EqualityWithAnotherBoundClassIsFalse) {
-	Metatable<EqA>::registerMetatable(lua);
-	Metatable<EqB>::registerMetatable(lua);
-	lua.binding.constructor<EqA>("EqA");
-	lua.binding.constructor<EqB>("EqB");
+	auto eqAMt = lua.binding.type<EqA>("EqA");
+	auto eqBMt = lua.binding.type<EqB>("EqB");
+	eqAMt.constructor();
+	eqBMt.constructor();
 	run(R"(
 		same = EqA() == EqA()
 		mixed = EqA() == EqB()
@@ -281,25 +282,26 @@ TEST_F(BindingSafetyTest, EqualityWithAnotherBoundClassIsFalse) {
 	EXPECT_EQ(lua.variables.read<bool>("mixed2"), false);
 }
 
-// A constructor of an unregistered class must fail before the object exists:
-// an object without its metatable would never be destroyed (#73).
-TEST_F(BindingSafetyTest, ConstructorOfAnUnregisteredClassBuildsNothing) {
-	lua.binding.constructor<Unregistered>("Unregistered");
-	EXPECT_EQ(lua.loadAndExecuteScript("u = Unregistered()"), Status::RuntimeError);
-	EXPECT_NE(lastMessage(log).find("no metatable registered"), std::string::npos) << lastMessage(log);
+// A result of an unregistered class must fail before Lua holds an object: one
+// without its metatable would never be destroyed (#73).
+TEST_F(BindingSafetyTest, AResultOfAnUnregisteredClassNamesTheClass) {
+	lua.binding.function<&makeUnregistered>("Util", "make");
+	EXPECT_EQ(lua.loadAndExecuteScript("u = Util.make()"), Status::RuntimeError);
+	EXPECT_NE(lastMessage(log).find("Unregistered' is not registered; call lua.binding.add<"), std::string::npos)
+	    << lastMessage(log);
 	EXPECT_EQ(Unregistered::live, 0);
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
 TEST_F(BindingSafetyTest, CreateOfAnUnregisteredClassThrowsAndBuildsNothing) {
-	EXPECT_THROW(Metatable<Unregistered>::create(lua), std::logic_error);
+	EXPECT_THROW(lua.createObject<Unregistered>(), std::logic_error);
 	EXPECT_EQ(Unregistered::live, 0);
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
 TEST_F(BindingSafetyTest, CreateWithAThrowingConstructorLeavesTheStack) {
-	Metatable<ThrowingCtor>::registerMetatable(lua);
-	EXPECT_THROW(Metatable<ThrowingCtor>::create(lua), std::runtime_error);
+	lua.binding.type<ThrowingCtor>("ThrowingCtor");
+	EXPECT_THROW(lua.createObject<ThrowingCtor>(), std::runtime_error);
 	EXPECT_EQ(lua.getStackSize(), 0);
 }
 

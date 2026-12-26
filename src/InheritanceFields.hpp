@@ -2,7 +2,7 @@
 #define LUAEMBED_SRC_INHERITANCE_FIELDS_HPP
 
 // Private to src/: fields describing declared base classes
-// (Bind::base<Derived, Base>). Shared by the cast path (UserDataRef.cpp) and
+// (Metatable::base). Shared by the cast path (UserDataRef.cpp) and
 // the member lookup (Bind.cpp).
 //
 // These fields live in the class's private record (pushClassRecord), not in
@@ -60,7 +60,7 @@ struct CastBlock {
 		return nullptr;
 	}
 	void store(const void* target, const UpcastFn* path, int length) noexcept;
-	/// Bind::base on the class and on every class deriving from it
+	/// Metatable::base on the class and on every class deriving from it
 	/// (kDerivedField): a new base can add a path, or an ambiguity.
 	void clear() noexcept { count = next = 0; }
 };

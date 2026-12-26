@@ -2,7 +2,7 @@
 #define LUAEMBED_DETAIL_ARGUMENT_EXTRACTOR_HPP
 
 #include "../State.hpp"
-#include "../Metatable.hpp"
+#include "Operators.hpp"
 #include "../Basics.hpp"
 #include "TypeTraits.hpp"
 

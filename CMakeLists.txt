@@ -333,22 +333,28 @@ if(LUAEMBED_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/googletest
 
 	# Compile-fail checks: each variant is a target outside the default build;
 	# its test builds it and passes when the build fails with the expected
-	# static_assert. The std::string control must build.
+	# static_assert. The controls must build.
+	# (name|source|definition|expected message; none: a control that must build)
 	set(LUAEMBED_COMPILE_FAIL_VARIANTS
-		"const_char_ptr|const char*|keep a pointer into a Lua string"
-		"char_ptr|char*|keep a pointer into a Lua string"
-		"string_view|std::string_view|keep a pointer into a Lua string"
-		"string_control|std::string|")
+		"const_char_ptr|WritableStringMember|LUAEMBED_MEMBER_TYPE=const char*|keep a pointer into a Lua string"
+		"char_ptr|WritableStringMember|LUAEMBED_MEMBER_TYPE=char*|keep a pointer into a Lua string"
+		"string_view|WritableStringMember|LUAEMBED_MEMBER_TYPE=std::string_view|keep a pointer into a Lua string"
+		"string_control|WritableStringMember|LUAEMBED_MEMBER_TYPE=std::string|"
+		"describe_missing|Describe|LUAEMBED_CASE=NO_DESCRIPTION|no Lua::Describe<T>"
+		"describe_members|Describe|LUAEMBED_CASE=MISSPELLED_MEMBERS|static void members"
+		"describe_base_member|Describe|LUAEMBED_CASE=MEMBER_OF_A_BASE|not a member of the bound class itself"
+		"describe_control|Describe|LUAEMBED_CASE=CONTROL|")
 	foreach(variant ${LUAEMBED_COMPILE_FAIL_VARIANTS})
 		string(REPLACE "|" ";" parts "${variant}")
 		list(GET parts 0 cf_name)
-		list(GET parts 1 cf_type)
-		list(GET parts 2 cf_expect)
+		list(GET parts 1 cf_source)
+		list(GET parts 2 cf_definition)
+		list(GET parts 3 cf_expect)
 		set(cf_target ${PROJECT_NAME}_compile_fail_${cf_name})
 		add_library(${cf_target} OBJECT EXCLUDE_FROM_ALL
-			${PROJECT_SOURCE_DIR}/test/compile_fail/WritableStringMember.cpp)
+			${PROJECT_SOURCE_DIR}/test/compile_fail/${cf_source}.cpp)
 		target_link_libraries(${cf_target} PRIVATE ${PROJECT_NAME})
-		target_compile_definitions(${cf_target} PRIVATE "LUAEMBED_MEMBER_TYPE=${cf_type}")
+		target_compile_definitions(${cf_target} PRIVATE "${cf_definition}")
 		add_test(NAME ${cf_target}
 			COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${cf_target} --config $<CONFIG>)
 		# One build at a time in the shared build tree.

@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 #include <lua/lua.hpp>
 
@@ -411,12 +410,12 @@ struct MDerived : MBase, MOther {};
 // from the host must not trust it, nor run a metatable the script attached.
 TEST(HostSafetyTest, ScriptEditedClassMetatablesDoNotBreakLaterBindings) {
 	State lua(State::LibBase | State::LibDebug);
-	Metatable<MBase>::registerMetatable(lua);
-	Metatable<MOther>::registerMetatable(lua);
-	Metatable<MDerived>::registerMetatable(lua);
-	lua.binding.base<MDerived, MBase>();
-	lua.binding.constructor<MBase>("MBase");
-	lua.binding.constructor<MDerived>("MDerived");
+	auto mBaseMt = lua.binding.type<MBase>("MBase");
+	auto mOtherMt = lua.binding.type<MOther>("MOther");
+	auto mDerivedMt = lua.binding.type<MDerived>("MDerived");
+	mDerivedMt.base<MBase>();
+	mBaseMt.constructor();
+	mDerivedMt.constructor();
 	ASSERT_EQ(lua.loadAndExecuteScript(
 	              "local trap = function() error('trap') end "
 	              "local mt = debug.getmetatable(MBase()) "
@@ -427,9 +426,9 @@ TEST(HostSafetyTest, ScriptEditedClassMetatablesDoNotBreakLaterBindings) {
 	              "setmetatable(mt, { __index = trap, __newindex = trap }) "
 	              "debug.getmetatable(MDerived()).__luaembed_baseorder = { 'nope', {} }"),
 	          Status::Ok);
-	lua.binding.property<MBase, &MBase::v>("v");
-	lua.binding.base<MDerived, MOther>();
-	lua.binding.property<MOther, &MOther::w>("w");
+	mBaseMt.property<&MBase::v>("v");
+	mDerivedMt.base<MOther>();
+	mOtherMt.property<&MOther::w>("w");
 	EXPECT_EQ(lua.loadAndExecuteScript("local d = MDerived() assert(d.v == 1 and d.w == 2)"),
 	          Status::Ok);
 	EXPECT_EQ(lua.getStackSize(), 0);

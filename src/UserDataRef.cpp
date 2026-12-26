@@ -1,4 +1,5 @@
 #include <detail/UserDataRef.hpp>
+#include <detail/TypeName.hpp>
 #include <detail/CallGuard.hpp>
 #include "InheritanceFields.hpp"
 
@@ -92,11 +93,19 @@ bool assignMetatable(lua_State* state, const void* key, const char* name) {
 	return true;
 }
 
+void throwNotRegistered(const char* metatableName) {
+	std::string name(metatableName);
+	if (name.compare(0, MetatableNamePrefix.size(), MetatableNamePrefix) == 0) {
+		name.erase(0, MetatableNamePrefix.size());
+	}
+	throw std::logic_error("luaembed: class '" + name + "' is not registered; call lua.binding.add<" +
+	                       name + ">() first");
+}
+
 void pushMetatableForNew(lua_State* state, const void* key, const char* name) {
 	if (!pushMetatable(state, key, name)) {
 		lua_pop(state, 1);
-		throw std::logic_error(std::string("luaembed: no metatable registered as '") + name +
-		                       "'; call Metatable<T>::registerMetatable first");
+		throwNotRegistered(name);
 	}
 }
 
@@ -143,14 +152,10 @@ void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize
 	// Resolve before pushing: a relative anchor index would shift.
 	const int anchor = anchorIndex == kNoAnchor ? kNoAnchor : lua_absindex(state, anchorIndex);
 
+	pushMetatableForNew(state, key, metatableName);
 	void** slot = static_cast<void**>(lua_newuserdatauv(state, blockSize, 2));
 	*slot = object;
-
-	if (pushMetatable(state, key, metatableName)) {
-		lua_setmetatable(state, -2);
-	} else {
-		lua_pop(state, 1);
-	}
+	attachPushedMetatable(state);
 
 	if (anchor != kNoAnchor) {
 		lua_pushvalue(state, anchor);
@@ -434,6 +439,11 @@ void pushSharedReference(lua_State* L, void* object, std::shared_ptr<void> owner
 	if (lua_rawgetp(L, cache, object) == LUA_TUSERDATA) {
 		lua_remove(L, cache); // the cached userdata stays
 		return;
+	}
+	lua_pop(L, 1);
+	if (!pushMetatable(L, key, metatableName)) {
+		lua_settop(L, cache - 1);
+		throwNotRegistered(metatableName);
 	}
 	lua_pop(L, 1);
 

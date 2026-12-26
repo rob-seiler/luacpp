@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
@@ -70,31 +69,31 @@ protected:
 	}
 
 	static void bindAll(State& lua) {
-		Metatable<RVec>::registerMetatable(lua);
-		Metatable<Tracked>::registerMetatable(lua);
-		Metatable<RBody>::registerMetatable(lua);
-		Metatable<ROuter>::registerMetatable(lua);
+		auto rVecMt = lua.binding.type<RVec>("Vec");
+		auto trackedMt = lua.binding.type<Tracked>("Tracked");
+		auto rBodyMt = lua.binding.type<RBody>("Body");
+		auto rOuterMt = lua.binding.type<ROuter>("Outer");
 
-		lua.binding.constructor<RVec, float, float>("Vec");
-		lua.binding.property<RVec, &RVec::x>("x");
-		lua.binding.property<RVec, &RVec::y>("y");
-		lua.binding.property<Tracked, &Tracked::v>("v");
+		rVecMt.constructor<float, float>();
+		rVecMt.property<&RVec::x>("x");
+		rVecMt.property<&RVec::y>("y");
+		trackedMt.property<&Tracked::v>("v");
 
-		lua.binding.constructor<RBody>("Body");
-		lua.binding.property<RBody, &RBody::pos>("pos");
-		lua.binding.property<RBody, &RBody::tracked>("tracked");
-		lua.binding.method<RBody, &RBody::posRef>("posRef");
-		lua.binding.method<RBody, &RBody::posConstRef>("posConstRef");
-		lua.binding.method<RBody, &RBody::posPtr>("posPtr");
-		lua.binding.method<RBody, &RBody::self>("self");
-		lua.binding.method<RBody, &RBody::posX>("posX");
-		lua.binding.method<RBody, &RBody::setPosRef>("setPosRef");
-		lua.binding.method<RBody, &RBody::setPosPtr>("setPosPtr");
-		lua.binding.method<RBody, &RBody::setPosVal>("setPosVal");
-		lua.binding.staticFunction<&freeVecRef>("Body", "freeVec");
+		rBodyMt.constructor();
+		rBodyMt.property<&RBody::pos>("pos");
+		rBodyMt.property<&RBody::tracked>("tracked");
+		rBodyMt.method<&RBody::posRef>("posRef");
+		rBodyMt.method<&RBody::posConstRef>("posConstRef");
+		rBodyMt.method<&RBody::posPtr>("posPtr");
+		rBodyMt.method<&RBody::self>("self");
+		rBodyMt.method<&RBody::posX>("posX");
+		rBodyMt.method<&RBody::setPosRef>("setPosRef");
+		rBodyMt.method<&RBody::setPosPtr>("setPosPtr");
+		rBodyMt.method<&RBody::setPosVal>("setPosVal");
+		rBodyMt.staticFunction<&freeVecRef>("freeVec");
 
-		lua.binding.constructor<ROuter>("Outer");
-		lua.binding.property<ROuter, &ROuter::body>("body");
+		rOuterMt.constructor();
+		rOuterMt.property<&ROuter::body>("body");
 	}
 };
 

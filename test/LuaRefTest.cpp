@@ -334,9 +334,9 @@ TEST_F(LuaRefTest, BorrowedWrapperSharesTheVm) {
 // from the finalizer during lua_close must be safe.
 TEST(LuaRefLifetime, RefHeldByAUserdataIsReleasedDuringClose) {
 	auto lua = std::make_unique<State>(State::LibBase);
-	Metatable<Holder>::registerMetatable(*lua);
+	lua->binding.type<Holder>("Holder");
 	ASSERT_EQ(lua->loadAndExecuteScript("t = {}"), Status::Ok);
-	Holder* holder = Metatable<Holder>::create(*lua);
+	Holder* holder = lua->createObject<Holder>();
 	holder->ref = lua->variables.ref("t");
 	lua->popStack(1); // the userdata is garbage now, collected at the latest by lua_close
 	lua.reset(); // runs Holder's destructor inside lua_close
@@ -351,9 +351,9 @@ struct Slot {
 };
 
 TEST_F(LuaRefTest, ParameterAndResultOfABoundMethod) {
-	Metatable<Slot>::registerMetatable(lua);
-	lua.binding.method<Slot, &Slot::store>("store");
-	lua.binding.method<Slot, &Slot::load>("load");
+	auto mt = lua.binding.type<Slot>("Slot");
+	mt.method<&Slot::store>("store");
+	mt.method<&Slot::load>("load");
 	Slot slot;
 	lua.variables.write("slot", std::ref(slot));
 	run("slot:store(42)");

@@ -9,7 +9,6 @@
 #include <luaembed/Bind.hpp>
 #include <luaembed/File.hpp>
 #include <luaembed/IsolatedRun.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/State.hpp>
 
 #include <cmath>
@@ -72,10 +71,10 @@ Curve simulate(double endForce, double bump) {
 
 int main(int, char** argv) {
 	Lua::State lua(Lua::State::LibBase | Lua::State::LibString);
-	Lua::Metatable<Curve>::registerMetatable(lua);
-	lua.binding.property<Curve, &Curve::positions>("positions");
-	lua.binding.property<Curve, &Curve::forces>("forces");
-	lua.binding.method<Curve, &Curve::peak>("peak");
+	auto mt = lua.binding.type<Curve>("Curve");
+	mt.property<&Curve::positions>("positions");
+	mt.property<&Curve::forces>("forces");
+	mt.method<&Curve::peak>("peak");
 	lua.binding.enumeration<Verdict>("Verdict", {{"Ok", Verdict::Ok}, {"Rejected", Verdict::Rejected}});
 	lua.limits.setInstructionBudget(1'000'000); // per run: a script must not stall the line
 

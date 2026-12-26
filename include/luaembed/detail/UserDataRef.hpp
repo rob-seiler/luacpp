@@ -4,7 +4,7 @@
 // Internal header — two layouts share one metatable per bound class T:
 //
 //   owned      block of exactly sizeof(T) bytes holding the T itself
-//              (State::createUserData / Metatable<T>::create). __gc runs ~T.
+//              (State::createObject). __gc runs ~T.
 //   reference  block holding a single T* to an object owned elsewhere, plus
 //              one user value that anchors the owner (the parent userdata),
 //              so the owner cannot be collected while the reference lives.
@@ -36,7 +36,7 @@ namespace detail {
 // limit (40 chars); a by-name registry lookup then hashes and compares the
 // whole name on every typed access. The hot paths look the metatable up by a
 // per-type light-userdata key instead (lua_rawgetp). The keyed entry is filled
-// from the by-name entry on first use, so custom Metatable<T>::metatableName()
+// from the by-name entry on first use, so custom Lua::TypeName<T>
 // specializations work unchanged, and each binary (host, plugin DLL) that
 // instantiates its own key simply fills its own entry. luaL_newmetatable never
 // replaces an existing metatable, so the keyed entry cannot go stale.
@@ -64,6 +64,10 @@ bool pushMetatable(lua_State* state, const void* key, const char* name);
 // value at the top of the stack. Returns false, changing nothing, if no such
 // metatable is registered. Defined in src/UserDataRef.cpp.
 bool assignMetatable(lua_State* state, const void* key, const char* name);
+
+// Throws std::logic_error: the class with this metatable is not registered.
+// Defined in src/UserDataRef.cpp.
+[[noreturn]] void throwNotRegistered(const char* metatableName);
 
 // First half of constructing a bound object: pushes the metatable for
 // (@p key, @p name) before the object exists, so a missing registration (or a
@@ -133,7 +137,7 @@ bool ownsObject(lua_State* state, int index) noexcept {
 // ---------------------------------------------------------------------------
 // Inheritance: converting a userdata of a derived class to a base pointer.
 // ---------------------------------------------------------------------------
-// A derived metatable (Bind::base<Derived, Base>) carries
+// A derived metatable (Metatable::base) carries
 //   __luaembed_resolve  light C function: block -> Derived* (both layouts)
 //   __luaembed_bases    { [base metatable name] = light C function Derived* -> Base* }
 // castUserDataTo walks that graph (depth-first, transitively) from the value's
@@ -211,7 +215,7 @@ void pushUserDataReference(lua_State* state, void* object, std::size_t blockSize
 // A shared object is pushed as a reference userdata (layout above) whose
 // anchor is an internal "owner box": a small userdata holding a
 // std::shared_ptr<void> with its own __gc. So the class metatable needs no
-// extra __gc (custom Metatable specializations work unchanged), and the
+// extra __gc, and the
 // original control block can be recovered for C++ (aliasing constructor).
 // Pushing the same object (same type, same address) again yields the same
 // Lua userdata while it is alive, so it works as a Lua table key.
@@ -226,7 +230,7 @@ void pushSharedReference(lua_State* state, void* object, std::shared_ptr<void> o
 // anything else (owned objects, plain references, non-userdata).
 std::shared_ptr<void> sharedOwnerAt(lua_State* state, int index);
 
-// Pushes a lock guard for @p object (see Bind::lockGuard): locks it with
+// Pushes a lock guard for @p object (see Metatable::lockGuard): locks it with
 // @p lock now, unlocks with @p unlock on __close, guard:unlock() or __gc. The
 // guard anchors the value at @p anchorIndex so the object outlives the lock.
 // Defined in src/UserDataRef.cpp.

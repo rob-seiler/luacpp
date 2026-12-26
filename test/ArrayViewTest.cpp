@@ -248,8 +248,8 @@ struct Recorder {
 };
 
 TEST_F(ArrayViewTest, ReturnedFromABoundMethod) {
-	Metatable<Recorder>::registerMetatable(lua);
-	lua.binding.method<Recorder, &Recorder::getView>("samples");
+	auto mt = lua.binding.type<Recorder>("Recorder");
+	mt.method<&Recorder::getView>("samples");
 	Recorder recorder;
 	lua.variables.write("rec", std::ref(recorder));
 	run("s = rec:samples() n = #s x = s[3]");

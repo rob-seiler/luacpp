@@ -31,6 +31,7 @@
 #include <array>
 #include <cstddef>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #if !LUAEMBED_HAS_STABLE_TYPENAME
 #	include <string>
@@ -42,6 +43,31 @@
 #endif
 
 namespace Lua {
+
+/**
+ * @brief Gives a bound class another metatable name than the default.
+ *
+ * The default is "luaembed." + the qualified C++ type name (e.g.
+ * "luaembed.myns::Grid"), identical across MSVC/GCC/Clang for named,
+ * non-template types, so hosts and plugins built with different compilers
+ * agree on it. Template instantiations and types in anonymous namespaces are
+ * named per compiler only; binding two different anonymous-namespace types of
+ * the same name in one lua_State throws std::logic_error. Name such types:
+ *
+ * @code
+ * template <>
+ * struct Lua::TypeName<myns::Grid> {
+ *     static constexpr const char* value = "luaembed.Grid";
+ * };
+ * @endcode
+ *
+ * LuaEmbed asks for the name wherever a T goes to or comes from Lua: put the
+ * specialization next to the class, visible in every translation unit that
+ * does so. See docs/class-binding.md.
+ */
+template <typename T>
+struct TypeName {};
+
 namespace detail {
 
 // Guards the shared Lua registry namespace against collisions with metatables
@@ -178,6 +204,22 @@ const char* metatableNameFor() {
 }
 
 #endif // LUAEMBED_HAS_STABLE_TYPENAME
+
+template <typename T, typename = void>
+struct has_type_name : std::false_type {};
+template <typename T>
+struct has_type_name<T, std::void_t<decltype(TypeName<T>::value)>> : std::true_type {};
+
+/// Metatable registry key of the bound class T: TypeName<T>::value if given,
+/// else the default name.
+template <typename T>
+const char* metatableName() {
+	if constexpr (has_type_name<T>::value) {
+		return TypeName<T>::value;
+	} else {
+		return metatableNameFor<T>();
+	}
+}
 
 } // namespace detail
 } // namespace Lua

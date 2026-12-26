@@ -77,8 +77,8 @@ TEST_F(TableBuilderTest, BuildingOnANamedRef) {
 }
 
 TEST_F(TableBuilderTest, BoundUserdataAsValue) {
-	Metatable<Measurement>::registerMetatable(lua);
-	lua.binding.property<Measurement, &Measurement::value>("value");
+	auto mt = lua.binding.type<Measurement>("Measurement");
+	mt.property<&Measurement::value>("value");
 	auto m = std::make_shared<Measurement>();
 	m->value = 3.5;
 	lua.variables.write("cycle", lua.newTable().set("Fmax", m));
@@ -111,7 +111,7 @@ TEST_F(TableBuilderTest, SetMetatableByName) {
 }
 
 TEST_F(TableBuilderTest, SetMetatableRefusesNonTables) {
-	Metatable<Measurement>::registerMetatable(lua);
+	lua.binding.type<Measurement>("Measurement");
 	lua.variables.write("m", std::make_shared<Measurement>());
 	LuaRef m = lua.variables.ref("m");
 	EXPECT_THROW((void)m.setMetatable("rx.CommandResult"), TypeMismatchException);

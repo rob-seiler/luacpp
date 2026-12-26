@@ -2,7 +2,7 @@
 
 #include <luaembed/State.hpp>
 #include <luaembed/Table.hpp>
-#include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
 
@@ -30,12 +30,12 @@ struct IntBox {
 
 TEST(MetatableTest, VectorUsage) {
     State lua(State::LibBase);
-    Metatable<Vector>::registerMetatable(lua);
+    lua.binding.type<Vector>("Vector");
     lua.registerNativeFunction("createVector", [](lua_State* lvm) -> int {
         State L(lvm);
         float x = static_cast<float>(L.getArgument<double>(1));
         float y = static_cast<float>(L.getArgument<double>(2));
-        Metatable<Vector>::create(L, x, y);
+        L.createObject<Vector>(x, y);
         return 1;
     });
     const char* src = "v1 = createVector(1,2); v2 = createVector(3,4); result = v1 + v2";
@@ -48,11 +48,11 @@ TEST(MetatableTest, VectorUsage) {
 
 TEST(MetatableTest, IntBoxUsage) {
     State lua(State::LibBase);
-    Metatable<IntBox>::registerMetatable(lua);
+    lua.binding.type<IntBox>("IntBox");
     lua.registerNativeFunction("createBox", [](lua_State* lvm) -> int {
         State L(lvm);
         int val = static_cast<int>(L.getArgument<int>(1));
-        Metatable<IntBox>::create(L, val);
+        L.createObject<IntBox>(val);
         return 1;
     });
     const char* src = "b1 = createBox(5); b2 = createBox(7); result = b1 + b2";
@@ -64,12 +64,12 @@ TEST(MetatableTest, IntBoxUsage) {
 
 TEST(MetatableTest, VectorOtherOps) {
     State lua(State::LibBase);
-    Metatable<Vector>::registerMetatable(lua);
+    lua.binding.type<Vector>("Vector");
     lua.registerNativeFunction("createVector", [](lua_State* lvm) -> int {
         State L(lvm);
         float x = static_cast<float>(L.getArgument<double>(1));
         float y = static_cast<float>(L.getArgument<double>(2));
-        Metatable<Vector>::create(L, x, y);
+        L.createObject<Vector>(x, y);
         return 1;
     });
 
@@ -101,12 +101,12 @@ TEST(MetatableTest, VectorOtherOps) {
 
 TEST(MetatableTest, ErrorHandling_NilOperand) {
     State lua(State::LibBase);
-    Metatable<Vector>::registerMetatable(lua);
+    lua.binding.type<Vector>("Vector");
     lua.registerNativeFunction("createVector", [](lua_State* lvm) -> int {
         State L(lvm);
         float x = static_cast<float>(L.getArgument<double>(1));
         float y = static_cast<float>(L.getArgument<double>(2));
-        Metatable<Vector>::create(L, x, y);
+        L.createObject<Vector>(x, y);
         return 1;
     });
 
@@ -118,12 +118,12 @@ TEST(MetatableTest, ErrorHandling_NilOperand) {
 
 TEST(MetatableTest, ErrorHandling_WrongType) {
     State lua(State::LibBase);
-    Metatable<Vector>::registerMetatable(lua);
+    lua.binding.type<Vector>("Vector");
     lua.registerNativeFunction("createVector", [](lua_State* lvm) -> int {
         State L(lvm);
         float x = static_cast<float>(L.getArgument<double>(1));
         float y = static_cast<float>(L.getArgument<double>(2));
-        Metatable<Vector>::create(L, x, y);
+        L.createObject<Vector>(x, y);
         return 1;
     });
 
@@ -142,12 +142,12 @@ TEST(MetatableTest, ErrorHandling_WrongType) {
 
 TEST(MetatableTest, ErrorHandling_StringOperand) {
     State lua(State::LibBase);
-    Metatable<Vector>::registerMetatable(lua);
+    lua.binding.type<Vector>("Vector");
     lua.registerNativeFunction("createVector", [](lua_State* lvm) -> int {
         State L(lvm);
         float x = static_cast<float>(L.getArgument<double>(1));
         float y = static_cast<float>(L.getArgument<double>(2));
-        Metatable<Vector>::create(L, x, y);
+        L.createObject<Vector>(x, y);
         return 1;
     });
 
@@ -159,21 +159,21 @@ TEST(MetatableTest, ErrorHandling_StringOperand) {
 
 TEST(MetatableTest, ErrorHandling_TypeConfusion) {
     State lua(State::LibBase);
-    Metatable<Vector>::registerMetatable(lua);
-    Metatable<IntBox>::registerMetatable(lua);
+    lua.binding.type<Vector>("Vector");
+    lua.binding.type<IntBox>("IntBox");
 
     lua.registerNativeFunction("createVector", [](lua_State* lvm) -> int {
         State L(lvm);
         float x = static_cast<float>(L.getArgument<double>(1));
         float y = static_cast<float>(L.getArgument<double>(2));
-        Metatable<Vector>::create(L, x, y);
+        L.createObject<Vector>(x, y);
         return 1;
     });
 
     lua.registerNativeFunction("createBox", [](lua_State* lvm) -> int {
         State L(lvm);
         int val = static_cast<int>(L.getArgument<int>(1));
-        Metatable<IntBox>::create(L, val);
+        L.createObject<IntBox>(val);
         return 1;
     });
 
@@ -185,12 +185,12 @@ TEST(MetatableTest, ErrorHandling_TypeConfusion) {
 
 TEST(MetatableTest, DivisionByZero) {
     State lua(State::LibBase);
-    Metatable<Vector>::registerMetatable(lua);
+    lua.binding.type<Vector>("Vector");
     lua.registerNativeFunction("createVector", [](lua_State* lvm) -> int {
         State L(lvm);
         float x = static_cast<float>(L.getArgument<double>(1));
         float y = static_cast<float>(L.getArgument<double>(2));
-        Metatable<Vector>::create(L, x, y);
+        L.createObject<Vector>(x, y);
         return 1;
     });
 

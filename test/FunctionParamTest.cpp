@@ -66,14 +66,14 @@ struct FunctionParamTest : ::testing::Test {
 	Scheduler sched;
 
 	FunctionParamTest() {
-		Metatable<Scheduler>::registerMetatable(lua);
-		lua.binding.method<Scheduler, &Scheduler::integrate>("integrate");
-		lua.binding.method<Scheduler, &Scheduler::forEach>("forEach");
-		lua.binding.method<Scheduler, &Scheduler::every>("every");
-		lua.binding.method<Scheduler, &Scheduler::keep>("keep");
-		lua.binding.method<Scheduler, &Scheduler::tryCall>("tryCall");
-		lua.binding.method<Scheduler, &Scheduler::runTicks>("runTicks");
-		lua.binding.method<Scheduler, &Scheduler::hasHandler>("hasHandler");
+		auto mt = lua.binding.type<Scheduler>("Scheduler");
+		mt.method<&Scheduler::integrate>("integrate");
+		mt.method<&Scheduler::forEach>("forEach");
+		mt.method<&Scheduler::every>("every");
+		mt.method<&Scheduler::keep>("keep");
+		mt.method<&Scheduler::tryCall>("tryCall");
+		mt.method<&Scheduler::runTicks>("runTicks");
+		mt.method<&Scheduler::hasHandler>("hasHandler");
 		lua.variables.write("sched", std::ref(sched));
 	}
 
@@ -194,8 +194,8 @@ TEST_F(FunctionParamTest, CalledAfterTheStateIsGone) {
 	std::function<void()> tick;
 	{
 		State other{State::LibBase};
-		Metatable<Scheduler>::registerMetatable(other);
-		other.binding.method<Scheduler, &Scheduler::every>("every");
+		auto mt = other.binding.type<Scheduler>("Scheduler");
+		mt.method<&Scheduler::every>("every");
 		Scheduler s;
 		other.variables.write("sched", std::ref(s));
 		ASSERT_EQ(other.loadAndExecuteScript("sched:every(function() end)"), Status::Ok);

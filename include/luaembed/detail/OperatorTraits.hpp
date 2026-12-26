@@ -7,9 +7,9 @@
 
 namespace Lua {
 
-// Single-operand and toString traits used by Metatable.hpp.
+// Single-operand and toString traits used by Operators.hpp.
 // Binary/comparison operator detection now lives in detail::can_apply
-// (see Metatable.hpp) parameterised on operator tag types, so the old
+// (see Operators.hpp) parameterised on operator tag types, so the old
 // per-operator has_* traits have been removed.
 
 template <typename, typename = void>

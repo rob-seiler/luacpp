@@ -157,5 +157,22 @@ void registerEnum(lua_State* L, const void* key, const char* luaName,
 	lua_pop(L, 1); // valueNames
 }
 
+bool isEnumDescribed(lua_State* L, const void* key) {
+	bool described = false;
+	if (lua_rawgetp(L, LUA_REGISTRYINDEX, key) == LUA_TTABLE) {
+		described = lua_getfield(L, -1, "described") == LUA_TBOOLEAN;
+		lua_pop(L, 1);
+	}
+	lua_pop(L, 1);
+	return described;
+}
+
+void markEnumDescribed(lua_State* L, const void* key) {
+	lua_rawgetp(L, LUA_REGISTRYINDEX, key); // the entry registerEnum made
+	lua_pushboolean(L, 1);
+	lua_setfield(L, -2, "described");
+	lua_pop(L, 1);
+}
+
 } // namespace detail
 } // namespace Lua

@@ -1,14 +1,18 @@
-#ifndef LUAEMBED_METATABLE_HPP
-#define LUAEMBED_METATABLE_HPP
+#ifndef LUAEMBED_DETAIL_OPERATORS_HPP
+#define LUAEMBED_DETAIL_OPERATORS_HPP
 
-#include "State.hpp"
-#include "Table.hpp"
-#include "Basics.hpp"
-#include "detail/CallGuard.hpp"
-#include "detail/PushResult.hpp"
-#include "detail/TypeName.hpp"
-#include "detail/UserDataRef.hpp"
-#include "Synchronize.hpp"
+// Internal header: the metatable every bound class starts with — the operators
+// the class has, toString() and the destructor.
+
+#include "../State.hpp"
+#include "../Table.hpp"
+#include "../Basics.hpp"
+#include "../Synchronize.hpp"
+#include "CallGuard.hpp"
+#include "CreateObject.hpp"
+#include "PushResult.hpp"
+#include "TypeName.hpp"
+#include "UserDataRef.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -18,7 +22,7 @@
 #include <string>
 #include <string_view>
 #include <stdexcept>
-#include "detail/OperatorTraits.hpp"
+#include "OperatorTraits.hpp"
 
 namespace Lua {
 
@@ -33,7 +37,7 @@ namespace detail {
  *
  * @note This function does a keyed lookup of T's type (not a name-based
  *       luaL_checkudata), then accepts registered derived types via the
- *       inheritance cast (Bind::base):
+ *       inheritance cast (Metatable::base):
  *       - Validates the value is userdata of T or of a type derived from T
  *       - On success: returns a valid pointer (NEVER nullptr)
  *       - On failure: raises a Lua error via longjmp (NEVER returns)
@@ -64,13 +68,13 @@ namespace detail {
  */
 template <typename T>
 T* checkUserData(lua_State* lvm, int index) {
-	// Exact type first, then registered derived types (Bind::base). Resolves
+	// Exact type first, then registered derived types (Metatable::base). Resolves
 	// owned and reference layouts alike; never nullptr (raises instead).
-	return checkUserDataAs<T>(lvm, index, Metatable<T>::metatableName());
+	return checkUserDataAs<T>(lvm, index, metatableName<T>());
 }
 
 // pushResult lives in detail/PushResult.hpp — included above so the operator
-// wrappers below can use it without a Metatable<T>-self-include cycle.
+// wrappers below can use it.
 
 // ----------------------------------------------------------------------------
 // Binary arithmetic operator dispatch
@@ -283,7 +287,6 @@ void registerBinaryOp(Table& mt) {
 	if constexpr (can_apply<T, T, Op>::value || hasRhs || hasLhs) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			return detail::callCatching(lvm, [lvm]() -> int {
-				detail::CallState L(lvm);
 				Type t1 = Basics::getType(lvm, 1);
 				Type t2 = Basics::getType(lvm, 2);
 				if constexpr (can_apply<T, T, Op>::value) {
@@ -291,7 +294,7 @@ void registerBinaryOp(Table& mt) {
 						T* a = checkUserData<T>(lvm, 1);
 						T* b = checkUserData<T>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObjects(*a, *b);
-						pushResult(L, Op::apply(*a, *b));
+						pushResult(lvm, Op::apply(*a, *b));
 						return 1;
 					}
 				}
@@ -301,7 +304,7 @@ void registerBinaryOp(Table& mt) {
 						T* a = checkUserData<T>(lvm, 1);
 						Scalar b = readScalarOperand<Scalar>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*a);
-						pushResult(L, Op::apply(*a, wrapScalarOperand<Op, T, true>(b)));
+						pushResult(lvm, Op::apply(*a, wrapScalarOperand<Op, T, true>(b)));
 						return 1;
 					}
 				}
@@ -311,7 +314,7 @@ void registerBinaryOp(Table& mt) {
 						Scalar a = readScalarOperand<Scalar>(lvm, 1);
 						T* b = checkUserData<T>(lvm, 2);
 						[[maybe_unused]] auto lock = lockObject(*b);
-						pushResult(L, Op::apply(wrapScalarOperand<Op, T, false>(a), *b));
+						pushResult(lvm, Op::apply(wrapScalarOperand<Op, T, false>(a), *b));
 						return 1;
 					}
 				}
@@ -329,8 +332,7 @@ void registerBitwiseNot(Table& mt) {
 			return detail::callCatching(lvm, [lvm]() -> int {
 				T* obj = checkUserData<T>(lvm, 1);
 				[[maybe_unused]] auto lock = lockObject(*obj);
-				detail::CallState L(lvm);
-				pushResult(L, ~(*obj));
+				pushResult(lvm, ~(*obj));
 				return 1;
 			});
 		};
@@ -343,11 +345,10 @@ void registerUnaryMinus(Table& mt) {
 	if constexpr (has_unary_minus_operator<T>::value) {
 		int (*func)(lua_State*) = [](lua_State* lvm) -> int {
 			return detail::callCatching(lvm, [lvm]() -> int {
-				State L(lvm);
 				T* obj = checkUserData<T>(lvm, 1);
 				[[maybe_unused]] auto lock = lockObject(*obj);
 				T result = -(*obj);
-				Metatable<T>::create(L, result);
+				createObject<T>(lvm, result);
 				return 1;
 			});
 		};
@@ -393,7 +394,7 @@ void registerComparison(Table& mt) {
 				if constexpr (std::is_same_v<Op, EqOp>) {
 					// Lua calls __eq for any two userdata (the first operand's,
 					// else the second's): another class is simply not equal.
-					const char* name = Metatable<T>::metatableName();
+					const char* name = metatableName<T>();
 					if (testUserDataAs<T>(lvm, 1, name) == nullptr ||
 					    testUserDataAs<T>(lvm, 2, name) == nullptr) {
 						Basics::pushBoolean(lvm, false);
@@ -447,7 +448,7 @@ void registerGC(Table& mt) {
 			// finalizes a userdata of this type. Reference userdata share
 			// this metatable but own nothing — only the owned layout runs the
 			// destructor.
-			if (!calledAsFinalizer(lvm) || !hasMetatable(lvm, 1, Metatable<T>::metatableName()) ||
+			if (!calledAsFinalizer(lvm) || !hasMetatable(lvm, 1, metatableName<T>()) ||
 			    !ownsObject<T>(lvm, 1)) {
 				return 0;
 			}
@@ -500,20 +501,26 @@ inline bool namesAnonymousNamespace(std::string_view name) noexcept {
 	});
 }
 
+// Types in anonymous namespaces of different translation units get the same
+// default name; a shared metatable would mix up their userdata and
+// destructors. (Other same-name/different-key cases are the same type in host
+// and plugin binaries and are fine.)
 template <typename T>
-void registerDefaultMetatable(State& state) {
-	// Types in anonymous namespaces of different translation units get the
-	// same default name; a shared metatable would mix up their userdata and
-	// destructors. (Other same-name/different-key cases are the same type in
-	// host and plugin binaries and are fine.)
-	if (namesAnonymousNamespace(Metatable<T>::metatableName()) &&
-	    !claimMetatableName(state.getState(), Metatable<T>::metatableName(), typeKey<T>())) {
+void claimClassName(State& state) {
+	const char* name = metatableName<T>();
+	if (namesAnonymousNamespace(name) && !claimMetatableName(state.getState(), name, typeKey<T>())) {
 		throw std::logic_error(
-			std::string("luaembed: metatable name '") + Metatable<T>::metatableName() +
+			std::string("luaembed: metatable name '") + name +
 			"' is already registered for a different type (types in anonymous namespaces "
-			"share a name). Specialize Lua::Metatable<T> with an explicit metatableName().");
+			"share a name). Give the type a name with a Lua::TypeName<T> specialization.");
 	}
-	state.createMetaTable(Metatable<T>::metatableName(), [](Table& mt) {
+}
+
+/// Creates T's metatable; again for a registered T: the entries are renewed.
+template <typename T>
+void registerClassMetatable(State& state) {
+	claimClassName<T>(state);
+	state.createMetaTable(metatableName<T>(), [](Table& mt) {
 		registerOperators<T>(mt);
 		registerGC<T>(mt);
 		// getmetatable(obj) returns false: a script cannot edit the class's
@@ -521,63 +528,8 @@ void registerDefaultMetatable(State& state) {
 		mt.setElement("__metatable", false);
 	});
 }
-} // namespace detail
-
-/**
- * @brief Helper for binding custom C++ classes to Lua.
- *
- * Specializations can override @c metatableName() or @c registerMetatable()
- * to customize the integration. By default, common operators are registered
- * if they exist.
- *
- * The default metatable name is "luaembed." + the qualified C++ type name
- * (e.g. "luaembed.myns::Grid"), identical across MSVC/GCC/Clang for named,
- * non-template types — so hosts and plugins built with different compilers
- * agree on the registry key. Template instantiations and anonymous-namespace
- * types are deterministic per compiler only; registering two different
- * anonymous-namespace types under the same name in one lua_State throws
- * std::logic_error (give them a Metatable<T> specialization with a name). See docs/class-binding.md.
- */
-template <typename T>
-struct Metatable {
-	static const char* metatableName() { return detail::metatableNameFor<T>(); }
-
-	static void registerMetatable(State& state) {
-		detail::registerDefaultMetatable<T>(state);
-	}
-
-	/// Construct a T in a new userdata on the stack, with its metatable.
-	/// Throws std::logic_error if T's metatable is not registered.
-	template <typename... Args>
-	static T* create(State& state, Args&&... args) {
-		// Metatable first: an object that exists has its __gc (#73).
-		const int base = state.getStackSize();
-		detail::pushMetatableForNew(state.getState(), detail::typeKey<T>(), metatableName());
-		T* obj = nullptr;
-		try {
-			obj = state.createUserData<T>(std::forward<Args>(args)...);
-		} catch (...) {
-			// T's constructor threw: drop the metatable and the empty userdata.
-			state.popStack(state.getStackSize() - base);
-			throw;
-		}
-		detail::attachPushedMetatable(state.getState());
-		return obj;
-	}
-};
-
-namespace detail {
-
-// Specialization that satisfies the marker trait declared in Stack.hpp.
-// Visible only in translation units that have included Metatable.hpp, so
-// the static_assert in Stack<T*>::get fires with a precise message when
-// the include is missing.
-template <typename T>
-struct metatable_visible<T, std::void_t<decltype(Metatable<T>::metatableName())>>
-	: std::true_type {};
 
 } // namespace detail
-
 } // namespace Lua
 
-#endif // LUAEMBED_METATABLE_HPP
+#endif // LUAEMBED_DETAIL_OPERATORS_HPP

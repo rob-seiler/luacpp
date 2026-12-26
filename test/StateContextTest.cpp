@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 #include <lua/lua.hpp>
 
@@ -137,10 +136,10 @@ TEST(StateContextTest, SeparateVMsOnSeparateThreads) {
 		threads.emplace_back([&failures] {
 			for (int s = 0; s < kStatesPerThread; ++s) {
 				State lua(State::LibBase);
-				Metatable<CtxCounter>::registerMetatable(lua);
-				lua.binding.constructor<CtxCounter>("Counter");
-				lua.binding.method<CtxCounter, &CtxCounter::inc>("inc");
-				lua.binding.method<CtxCounter, &CtxCounter::get>("get");
+				auto mt = lua.binding.type<CtxCounter>("Counter");
+				mt.constructor();
+				mt.method<&CtxCounter::inc>("inc");
+				mt.method<&CtxCounter::get>("get");
 
 				const auto rc = lua.loadAndExecuteScript(
 					"c = Counter() for i = 1, 500 do c:inc() end result = c:get()");

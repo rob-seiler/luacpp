@@ -13,8 +13,8 @@
 #include "StackGuard.hpp"
 #include "ErrorHandling.hpp"
 #include "WarningHandling.hpp"
-#include "detail/Bind.hpp"
 #include "detail/CallGuard.hpp"
+#include "detail/CreateObject.hpp"
 #include "detail/CString.hpp"
 #include "detail/Config.hpp"
 #include "detail/StateRegistry.hpp"
@@ -534,20 +534,19 @@ public:
 	*/
 	template <class T, typename... Args>
 	T* createUserData(Args&&... args) {
-		// Lua aligns userdata memory only for LUAI_MAXALIGN (lua_Number,
-		// double, void*, lua_Integer, long): 8 bytes, less than
-		// std::max_align_t on most 64-bit ABIs. Placement new of a more
-		// strictly aligned T there would be misaligned.
-		union LuaMaxAlign { double n; void* p; long long i; long l; };
-		static_assert(alignof(T) <= alignof(LuaMaxAlign),
-		              "luaembed: over-aligned types (alignment beyond Lua's userdata alignment, 8 bytes) "
-		              "cannot live in a Lua userdata by value; bind them through "
-		              "std::shared_ptr<T> (or std::unique_ptr<T>) instead");
-		void* userData = Basics::allocateUserData(m_state, sizeof(T)); //allocate the userdata on the lua stack
-		StackGuard guard(m_state); // T's constructor throws: drop the empty userdata
-		T* obj = new (userData) T(std::forward<Args>(args)...); //call constructor via placement new
-		guard.release();
-		return obj;
+		return detail::constructUserData<T>(m_state, std::forward<Args>(args)...);
+	}
+
+	/**
+	 * @brief Construct an object of a bound class in a new userdata on top of
+	 *        the stack, with the class's metatable; Lua owns it.
+	 *
+	 * @throws std::logic_error if the class is not registered
+	 *         (@ref Binding::add, @ref Binding::type).
+	*/
+	template <class T, typename... Args>
+	T* createObject(Args&&... args) {
+		return detail::createObject<T>(m_state, std::forward<Args>(args)...);
 	}
 
 	/**
@@ -730,10 +729,9 @@ public:
 	Registry& getRegistry() { return m_registry; }
 
 	/**
-	 * @brief Class binding — register constructors, methods, properties, statics.
-	 *
-	 * Reach via the @ref binding member: `state.binding.constructor<Vec, ...>(...)`,
-	 * `state.binding.method<Vec, &Vec::f>(...)`. See detail/StateBinding.hpp.
+	 * @brief Class binding — reach via the @ref binding member:
+	 *        `state.binding.add<Vec>()` registers a class by its
+	 *        Lua::Describe<Vec>. See detail/StateBinding.hpp.
 	 */
 
 	/**
@@ -972,11 +970,9 @@ public:
 
 } // namespace Lua
 
-// NOTE: the Bind template implementations are intentionally NOT included here.
-// State.hpp stays free of binding implementation; the binding facade members
-// (state.binding.*) are dependent forwarders that only need Bind's declaration.
-// Translation units that actually register classes include <luaembed/Bind.hpp>,
-// which pulls in this header and then defines the Bind templates against a
-// complete State.
+// NOTE: the class binding implementation is intentionally NOT included here:
+// state.binding.* only declares it. Translation units that register classes
+// include <luaembed/Bind.hpp>, which defines the templates against a complete
+// State.
 
 #endif // LUAEMBED_STATE_HPP

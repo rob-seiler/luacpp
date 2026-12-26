@@ -1,4 +1,3 @@
-#include <detail/Bind.hpp>
 #include <detail/UserDataRef.hpp>
 #include <Basics.hpp>
 #include "InheritanceFields.hpp"
@@ -18,7 +17,7 @@ namespace {
 // Metatable layout of a bound class (all created by ensureDispatchersInstalled):
 //   __methods / __getters / __setters  own members, raw.
 //   __indexers / __newindexers  {string|integer|any = trampoline}: the
-//       Bind::indexer / newIndexer functions by key kind, chained like the
+//       Metatable::indexer / newIndexer functions by key kind, chained like the
 //       other sub-tables.
 //       Each sub-table has a metatable whose __index chains to the same
 //       sub-table of the declared bases (a table for one base, a closure over
@@ -28,7 +27,7 @@ namespace {
 //              property (method calls never enter C), otherwise
 //              propertyIndexDispatcher (also for indexers).
 //   __newindex propertyNewindexDispatcher.
-//   __len / __pairs  Bind::length / Bind::keys, on the class's own metatable.
+//   __len / __pairs  Metatable::length / Metatable::keys, on the class's own metatable.
 // The class's private record (pushClassRecord) holds what the host reads back
 // later: the upcasts (resolve and the cast cache: CastBlock), the reverse edges
 // (kDerivedField) and the base order (kBaseOrderField). Scripts reach the
@@ -38,7 +37,7 @@ namespace {
 //   kDerivedField  {derivedName = true}: reverse edges, used to switch derived
 //                  classes to the dispatcher when an ancestor gains a property
 //                  and to drop cast caches when the base graph changes.
-//   kBaseOrderField  {baseName, ...} in Bind::base declaration order.
+//   kBaseOrderField  {baseName, ...} in Metatable::base declaration order.
 constexpr const char* kBaseOrderField = "baseorder";
 constexpr const char* kSubTables[] = {"__methods", "__getters", "__setters",
                                       "__indexers", "__newindexers"};
@@ -287,7 +286,7 @@ void ensureDispatchersInstalled(lua_State* L) {
 // the base order table of a class record, written by the host only).
 void pushBaseSubTable(lua_State* L, int order, lua_Integer i, const char* sub) {
 	lua_rawgeti(L, order, i);
-	luaL_getmetatable(L, lua_tostring(L, -1)); // registered by Bind::base
+	luaL_getmetatable(L, lua_tostring(L, -1)); // registered by Metatable::base
 	getOrCreateTable(L, -1, sub);
 	lua_replace(L, -3);
 	lua_pop(L, 1);
@@ -324,7 +323,7 @@ void rebuildChains(lua_State* L, int mt, int record) {
 	lua_pop(L, 1); // order
 }
 
-// pairs over a Bind::keys class. Upvalues: the key list, the position
+// pairs over a Metatable::keys class. Upvalues: the key list, the position
 // reached. Returns the next key whose value (obj[key]) is not nil.
 int pairsIterator(lua_State* L) {
 	// Stack: [self, previousKey]
@@ -346,15 +345,45 @@ int pairsIterator(lua_State* L) {
 	return 1;
 }
 
-[[noreturn]] void throwNotRegistered(const char* what, const char* metatableName) {
-	throw std::runtime_error(std::string(what) + ": metatable '" + metatableName +
-	                         "' not found. Call Metatable<T>::registerMetatable(state) first.");
+// Pushes the global table @p name, created if the global is nil; throws,
+// nothing pushed, if it is something else.
+void pushGlobalTable(lua_State* L, const char* name) {
+	const Type type = Basics::pushGlobal(L, name);
+	if (type == Type::Table) return;
+	lua_pop(L, 1);
+	if (type != Type::Nil) {
+		throw std::runtime_error(std::string("luaembed: cannot bind to '") + name +
+		                         "': the global of this name is not a table");
+	}
+	lua_newtable(L);
+	lua_pushvalue(L, -1);
+	Basics::setGlobal(L, name);
 }
+
+/// Record field, boolean: Binding::add has completed for the class.
+constexpr const char* kDescribedField = "described";
 
 } // anonymous namespace
 
 bool isLuaEmbedDispatcher(int (*f)(lua_State*)) noexcept {
 	return f == propertyIndexDispatcher || f == propertyNewindexDispatcher || f == pairsIterator;
+}
+
+bool isClassDescribed(lua_State* L, const char* metatableName) {
+	const int top = lua_gettop(L);
+	const bool described = luaL_getmetatable(L, metatableName) == LUA_TTABLE &&
+	                       pushClassRecord(L, -1, false) &&
+	                       rawGetField(L, -1, kDescribedField) == LUA_TBOOLEAN;
+	lua_settop(L, top);
+	return described;
+}
+
+void markClassDescribed(lua_State* L, const char* metatableName) {
+	luaL_getmetatable(L, metatableName); // registered by Binding::add
+	pushClassRecord(L, -1, true);
+	lua_pushboolean(L, 1);
+	rawSetField(L, -2, kDescribedField);
+	lua_pop(L, 2);
 }
 
 void addIndexerToMetatable(lua_State* L,
@@ -365,7 +394,7 @@ void addIndexerToMetatable(lua_State* L,
 	const bool reading = std::strcmp(table, "__indexers") == 0;
 	if (luaL_getmetatable(L, metatableName) != LUA_TTABLE) {
 		lua_pop(L, 1);
-		throwNotRegistered(reading ? "Bind::indexer" : "Bind::newIndexer", metatableName);
+		throwNotRegistered(metatableName);
 	}
 	ensureDispatchersInstalled(L);
 	getOrCreateTable(L, -1, table);
@@ -384,8 +413,7 @@ void addMetamethodToMetatable(lua_State* L,
                               Basics::NativeFunction func) {
 	if (luaL_getmetatable(L, metatableName) != LUA_TTABLE) {
 		lua_pop(L, 1);
-		throwNotRegistered(std::strcmp(event, "__len") == 0 ? "Bind::length" : "Bind::keys",
-		                   metatableName);
+		throwNotRegistered(metatableName);
 	}
 	lua_pushcfunction(L, func);
 	rawSetField(L, -2, event);
@@ -415,10 +443,7 @@ void addMethodToMetatable(lua_State* L,
                           Basics::NativeFunction func) {
 	if (luaL_getmetatable(L, metatableName) != LUA_TTABLE) {
 		lua_pop(L, 1);
-		throw std::runtime_error(
-			std::string("Bind::method('") + methodName +
-			"'): metatable '" + metatableName +
-			"' not found. Call Metatable<T>::registerMetatable(state) first.");
+		throwNotRegistered(metatableName);
 	}
 	ensureDispatchersInstalled(L);
 
@@ -435,10 +460,7 @@ void addPropertyToMetatable(lua_State* L,
                             Basics::NativeFunction setter) {
 	if (luaL_getmetatable(L, metatableName) != LUA_TTABLE) {
 		lua_pop(L, 1);
-		throw std::runtime_error(
-			std::string("Bind::property('") + propertyName +
-			"'): metatable '" + metatableName +
-			"' not found. Call Metatable<T>::registerMetatable(state) first.");
+		throwNotRegistered(metatableName);
 	}
 	ensureDispatchersInstalled(L);
 
@@ -471,9 +493,7 @@ void addBaseToMetatable(lua_State* L,
                         UpcastFn upcast) {
 	if (luaL_getmetatable(L, baseName) != LUA_TTABLE) {
 		lua_pop(L, 1);
-		throw std::runtime_error(
-			std::string("Bind::base: base metatable '") + baseName +
-			"' not found. Call Metatable<Base>::registerMetatable(state) first.");
+		throwNotRegistered(baseName);
 	}
 	// Both ends need the sub-tables: the derived chain points into the base's.
 	ensureDispatchersInstalled(L);
@@ -481,9 +501,7 @@ void addBaseToMetatable(lua_State* L,
 
 	if (luaL_getmetatable(L, derivedName) != LUA_TTABLE) {
 		lua_pop(L, 2);
-		throw std::runtime_error(
-			std::string("Bind::base: metatable '") + derivedName +
-			"' not found. Call Metatable<Derived>::registerMetatable(state) first.");
+		throwNotRegistered(derivedName);
 	}
 	ensureDispatchersInstalled(L);
 	const int derivedMt = lua_gettop(L);
@@ -525,13 +543,11 @@ void assignTopToTableField(lua_State* L,
                            const char* tableName,
                            const char* fieldName) {
 	// Stack on entry: [..., value]
-	if (Basics::pushGlobal(L, tableName) != Type::Table) {
-		lua_pop(L, 2); // discard non-table and the value
-		throw std::runtime_error(
-			std::string("Bind: cannot assign field '") + fieldName +
-			"' — global '" + tableName +
-			"' is not a table. Call Bind::constructor<T,...>(state, \"" +
-			tableName + "\") first.");
+	try {
+		pushGlobalTable(L, tableName);
+	} catch (...) {
+		lua_pop(L, 1); // the value
+		throw;
 	}
 	// Stack: [..., value, table]
 	// Raw: a binding from C++ may add to a table that refuses new keys from
@@ -546,12 +562,7 @@ void assignTopToTableField(lua_State* L,
 void setCallMetatableOnGlobal(lua_State* L,
                               const char* tableName,
                               Basics::NativeFunction callFn) {
-	if (Basics::pushGlobal(L, tableName) != Type::Table) {
-		lua_pop(L, 1);
-		throw std::runtime_error(
-			std::string("Bind: cannot attach __call metatable — global '") +
-			tableName + "' is not a table.");
-	}
+	pushGlobalTable(L, tableName);
 	// Stack: [..., table]
 	lua_newtable(L); // anonymous metatable, not registered by name
 	lua_pushcfunction(L, callFn);

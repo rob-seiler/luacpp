@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 #include <luaembed/Basics.hpp>
 #include <lua/lua.hpp>
@@ -40,8 +39,8 @@ struct Counter {
 
 TEST(TypeSafetyTest, CheckUserData_CorrectType) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     // Create a valid Point
     const char* src = "p = Point(3, 4)";
@@ -56,10 +55,10 @@ TEST(TypeSafetyTest, CheckUserData_CorrectType) {
 
 TEST(TypeSafetyTest, CheckUserData_WrongType_ThrowsError) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    Metatable<Counter>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
-    lua.binding.constructor<Counter, int>("Counter");
+    auto pointMt = lua.binding.type<Point>("Point");
+    auto counterMt = lua.binding.type<Counter>("Counter");
+    pointMt.constructor<float, float>();
+    counterMt.constructor<int>();
 
     // Register a function that tries to use Counter as Point
     lua.registerNativeFunction("testWrongType", [](lua_State* lvm) -> int {
@@ -80,8 +79,8 @@ TEST(TypeSafetyTest, CheckUserData_WrongType_ThrowsError) {
 
 TEST(TypeSafetyTest, CheckUserData_NilValue_ThrowsError) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     lua.registerNativeFunction("testNil", [](lua_State* lvm) -> int {
         State L(lvm);
@@ -100,8 +99,8 @@ TEST(TypeSafetyTest, CheckUserData_NilValue_ThrowsError) {
 
 TEST(TypeSafetyTest, CheckUserData_NumberValue_ThrowsError) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     lua.registerNativeFunction("testNumber", [](lua_State* lvm) -> int {
         State L(lvm);
@@ -120,8 +119,8 @@ TEST(TypeSafetyTest, CheckUserData_NumberValue_ThrowsError) {
 
 TEST(TypeSafetyTest, CheckUserData_StringValue_ThrowsError) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     lua.registerNativeFunction("testString", [](lua_State* lvm) -> int {
         State L(lvm);
@@ -139,10 +138,10 @@ TEST(TypeSafetyTest, CheckUserData_StringValue_ThrowsError) {
 
 TEST(TypeSafetyTest, CheckUserData_MultipleTypes) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    Metatable<Counter>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
-    lua.binding.constructor<Counter, int>("Counter");
+    auto pointMt = lua.binding.type<Point>("Point");
+    auto counterMt = lua.binding.type<Counter>("Counter");
+    pointMt.constructor<float, float>();
+    counterMt.constructor<int>();
 
     // Function that accepts Point
     lua.registerNativeFunction("getX", [](lua_State* lvm) -> int {
@@ -186,8 +185,8 @@ TEST(TypeSafetyTest, CheckUserData_MultipleTypes) {
 
 TEST(TypeSafetyTest, Basics_CheckUserData_Behavior) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     // Create a Point and push to stack
     const char* src = "p = Point(5, 6); return p";
@@ -197,7 +196,7 @@ TEST(TypeSafetyTest, Basics_CheckUserData_Behavior) {
     lua_getglobal(L, "p");
 
     // Direct check with correct type name should work
-    const char* correctName = Metatable<Point>::metatableName();
+    const char* correctName = detail::metatableName<Point>();
     void* result = Basics::checkUserData(L, -1, correctName);
     EXPECT_NE(result, nullptr);
 
@@ -210,8 +209,8 @@ TEST(TypeSafetyTest, Basics_CheckUserData_Behavior) {
 
 TEST(TypeSafetyTest, Basics_AsUserData_vs_CheckUserData) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     const char* src = "p = Point(7, 8); n = 42";
     lua.loadAndExecuteScript(src);
@@ -223,7 +222,7 @@ TEST(TypeSafetyTest, Basics_AsUserData_vs_CheckUserData) {
     void* as1 = Basics::asUserData(L, -1);
     EXPECT_NE(as1, nullptr); // asUserData returns the userdata
 
-    void* check1 = Basics::checkUserData(L, -1, Metatable<Point>::metatableName());
+    void* check1 = Basics::checkUserData(L, -1, detail::metatableName<Point>());
     EXPECT_NE(check1, nullptr); // checkUserData validates and returns
     EXPECT_EQ(as1, check1); // Should be same pointer
 
@@ -257,8 +256,8 @@ TEST(TypeSafetyTest, Documentation_CheckUserDataNeverReturnsNull) {
     // - The error will propagate through Lua's error handling
 
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     lua.registerNativeFunction("safeFunction", [](lua_State* lvm) -> int {
         State L(lvm);

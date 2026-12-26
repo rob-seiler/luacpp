@@ -21,10 +21,6 @@ struct lua_State;
 
 namespace Lua {
 
-// Forward declaration for Metatable
-template <typename T>
-struct Metatable;
-
 namespace detail {
 
 // Lua-facing name of an unbound enum in error messages: the qualified C++ name.
@@ -39,15 +35,6 @@ template <typename E>
 constexpr EnumRange enumRange() noexcept {
 	return integerRange<std::underlying_type_t<E>>();
 }
-
-// Marker trait: detects whether <luaembed/Metatable.hpp> is included at the
-// point where Stack<T*> is instantiated for a class type. The primary
-// template is `false`; Metatable.hpp adds a partial specialization that
-// matches once Metatable<T> is fully defined. The static_assert in
-// Stack<T*>::get below uses this to produce a precise diagnostic instead
-// of an "incomplete type" cascade when the user forgets the include.
-template <typename T, typename = void>
-struct metatable_visible : std::false_type {};
 
 } // namespace detail
 
@@ -97,12 +84,8 @@ struct Stack {
 			using PointeeType = std::remove_cv_t<std::remove_pointer_t<T>>;
 			// For class types, use type-safe checkUserData
 			if constexpr (std::is_class_v<PointeeType>) {
-				static_assert(detail::metatable_visible<PointeeType>::value,
-					"Stack<T*>::get for a class type reads a bound object and requires "
-					"<luaembed/Metatable.hpp> (or <luaembed/Bind.hpp>). A raw pointer "
-					"pushed as light userdata reads back as void*.");
 				return detail::checkUserDataAs<PointeeType>(
-					state, index, Metatable<PointeeType>::metatableName());
+					state, index, detail::metatableName<PointeeType>());
 			} else {
 				// For non-class pointers (e.g., void*), use asUserData
 				return static_cast<T>(Basics::asUserData(state, index));
@@ -115,7 +98,7 @@ struct Stack {
 			return static_cast<T>(detail::checkInteger(state, index, detail::integerRange<T>()));
 		} else if constexpr (std::is_enum_v<T>) {
 			// An integer, and one of the bound values if the enum is bound
-			// with value checking (Bind::enumeration); raises otherwise.
+			// with value checking (Binding::enumeration); raises otherwise.
 			return static_cast<T>(static_cast<std::underlying_type_t<T>>(
 				detail::checkEnumValue(state, index, detail::typeKey<T>(),
 				                       detail::enumFallbackName<T>(), detail::enumRange<T>())));
@@ -157,12 +140,8 @@ struct Stack {
 		} else if constexpr (std::is_pointer_v<T>) {
 			using PointeeType = std::remove_cv_t<std::remove_pointer_t<T>>;
 			if constexpr (std::is_class_v<PointeeType>) {
-				static_assert(detail::metatable_visible<PointeeType>::value,
-					"Stack<T*>::tryGet for a class type reads a bound object and requires "
-					"<luaembed/Metatable.hpp> (or <luaembed/Bind.hpp>). A raw pointer "
-					"pushed as light userdata reads back as void*.");
 				T obj = detail::testUserDataAs<PointeeType>(
-					state, index, Metatable<PointeeType>::metatableName());
+					state, index, detail::metatableName<PointeeType>());
 				if (obj == nullptr) return std::nullopt;
 				return obj;
 			} else {
@@ -284,13 +263,13 @@ struct Stack<std::shared_ptr<T>> {
 		Class* raw = object.get();
 		detail::pushSharedReference(state, raw, std::shared_ptr<void>(std::move(object)),
 		                            detail::referenceBlockSize<Class>(),
-		                            detail::typeKey<Class>(), Metatable<Class>::metatableName());
+		                            detail::typeKey<Class>(), detail::metatableName<Class>());
 	}
 
 	static std::shared_ptr<T> get(lua_State* state, int index) {
 		assertBound();
 		if (detail::isNilOrNone(state, index)) return nullptr;
-		const char* name = Metatable<Class>::metatableName();
+		const char* name = detail::metatableName<Class>();
 		Class* object = detail::checkUserDataAs<Class>(state, index, name);
 		std::shared_ptr<void> owner = detail::sharedOwnerAt(state, index);
 		if (!owner) detail::raiseNotShared(state, index, name);
@@ -301,7 +280,7 @@ struct Stack<std::shared_ptr<T>> {
 		assertBound();
 		if (detail::isNilOrNone(state, index)) return std::shared_ptr<T>();
 		Class* object = detail::testUserDataAs<Class>(
-			state, index, Metatable<Class>::metatableName());
+			state, index, detail::metatableName<Class>());
 		if (object == nullptr) return std::nullopt;
 		std::shared_ptr<void> owner = detail::sharedOwnerAt(state, index);
 		if (!owner) return std::nullopt;
@@ -317,8 +296,6 @@ private:
 	static constexpr void assertBound() {
 		static_assert(detail::is_bound_class_v<Class>,
 		              "luaembed: std::shared_ptr<T> needs a bound class T");
-		static_assert(detail::metatable_visible<Class>::value,
-		              "luaembed: std::shared_ptr<T> requires <luaembed/Metatable.hpp>");
 	}
 };
 
@@ -391,18 +368,18 @@ struct Stack<std::reference_wrapper<T>> {
 		assertBound();
 		detail::pushUserDataReference(state, const_cast<Class*>(&value.get()),
 		                              detail::referenceBlockSize<Class>(), detail::typeKey<Class>(),
-		                              Metatable<Class>::metatableName(), detail::kNoAnchor);
+		                              detail::metatableName<Class>(), detail::kNoAnchor);
 	}
 
 	static std::reference_wrapper<T> get(lua_State* state, int index) {
 		assertBound();
 		return std::ref(*static_cast<T*>(detail::checkUserDataAs<Class>(
-			state, index, Metatable<Class>::metatableName())));
+			state, index, detail::metatableName<Class>())));
 	}
 
 	static std::optional<std::reference_wrapper<T>> tryGet(lua_State* state, int index) {
 		assertBound();
-		Class* object = detail::testUserDataAs<Class>(state, index, Metatable<Class>::metatableName());
+		Class* object = detail::testUserDataAs<Class>(state, index, detail::metatableName<Class>());
 		if (object == nullptr) return std::nullopt;
 		return std::ref(*static_cast<T*>(object));
 	}
@@ -411,8 +388,6 @@ private:
 	static constexpr void assertBound() {
 		static_assert(detail::is_bound_class_v<Class>,
 		              "luaembed: std::reference_wrapper<T> needs a bound class T");
-		static_assert(detail::metatable_visible<Class>::value,
-		              "luaembed: std::reference_wrapper<T> requires <luaembed/Metatable.hpp>");
 	}
 };
 

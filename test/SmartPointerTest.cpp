@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
@@ -75,36 +74,36 @@ protected:
 	void TearDown() override { g_kept.reset(); }
 
 	static void bind(State& lua) {
-		Metatable<Enemy>::registerMetatable(lua);
-		Metatable<Boss>::registerMetatable(lua);
-		Metatable<Engine>::registerMetatable(lua);
-		Metatable<Ship>::registerMetatable(lua);
-		lua.binding.base<Boss, Enemy>();
+		auto enemyMt = lua.binding.type<Enemy>("Enemy");
+		auto bossMt = lua.binding.type<Boss>("Boss");
+		auto engineMt = lua.binding.type<Engine>("Engine");
+		auto shipMt = lua.binding.type<Ship>("Ship");
+		bossMt.base<Enemy>();
 
-		lua.binding.sharedConstructor<Enemy, std::string>("Enemy");
-		lua.binding.method<Enemy, &Enemy::hit>("hit");
-		lua.binding.method<Enemy, &Enemy::self>("self");
-		lua.binding.property<Enemy, &Enemy::hp>("hp");
-		lua.binding.property<Enemy, &Enemy::name>("name");
-		lua.binding.property<Boss, &Boss::rage>("rage");
+		enemyMt.sharedConstructor<std::string>();
+		enemyMt.method<&Enemy::hit>("hit");
+		enemyMt.method<&Enemy::self>("self");
+		enemyMt.property<&Enemy::hp>("hp");
+		enemyMt.property<&Enemy::name>("name");
+		bossMt.property<&Boss::rage>("rage");
 
-		lua.binding.constructor<Engine>("Engine");
-		lua.binding.property<Engine, &Engine::power>("power");
-		lua.binding.constructor<Ship>("Ship");
-		lua.binding.property<Ship, &Ship::engine>("engine");
-		lua.binding.property<Ship, &Ship::target>("target");
-		lua.binding.method<Ship, &Ship::getEngine>("getEngine");
+		engineMt.constructor();
+		engineMt.property<&Engine::power>("power");
+		shipMt.constructor();
+		shipMt.property<&Ship::engine>("engine");
+		shipMt.property<&Ship::target>("target");
+		shipMt.method<&Ship::getEngine>("getEngine");
 
-		lua.binding.staticFunction<&spawn>("Enemy", "spawn");
-		lua.binding.staticFunction<&kept>("Enemy", "kept");
-		lua.binding.staticFunction<&spawnBoss>("Enemy", "spawnBoss");
-		lua.binding.staticFunction<&craft>("Enemy", "craft");
-		lua.binding.staticFunction<&craftCounted>("Enemy", "craftCounted");
-		lua.binding.staticFunction<&track>("Enemy", "track");
-		lua.binding.staticFunction<&inspect>("Enemy", "inspect");
-		lua.binding.staticFunction<&watch>("Enemy", "watch");
-		lua.binding.staticFunction<&isNull>("Enemy", "isNull");
-		lua.binding.staticFunction<&nonOwning>("Enemy", "nonOwning");
+		enemyMt.staticFunction<&spawn>("spawn");
+		enemyMt.staticFunction<&kept>("kept");
+		enemyMt.staticFunction<&spawnBoss>("spawnBoss");
+		enemyMt.staticFunction<&craft>("craft");
+		enemyMt.staticFunction<&craftCounted>("craftCounted");
+		enemyMt.staticFunction<&track>("track");
+		enemyMt.staticFunction<&inspect>("inspect");
+		enemyMt.staticFunction<&watch>("watch");
+		enemyMt.staticFunction<&isNull>("isNull");
+		enemyMt.staticFunction<&nonOwning>("nonOwning");
 	}
 	static void run(State& lua, const char* src) {
 		ASSERT_EQ(lua.loadAndExecuteScript(src), LuaError::Status::Ok) << src;
@@ -192,9 +191,9 @@ TEST_F(SmartPointerTest, WrongTypeIsRejected) {
 
 TEST_F(SmartPointerTest, OwnedObjectRaisesNotSharedOwned) {
 	State lua(State::LibBase);
-	Metatable<Enemy>::registerMetatable(lua);
-	lua.binding.constructor<Enemy, std::string>("Enemy");
-	lua.binding.staticFunction<&track>("Enemy", "track");
+	auto mt = lua.binding.type<Enemy>("Enemy");
+	mt.constructor<std::string>();
+	mt.staticFunction<&track>("track");
 	run(lua, "ok, err = pcall(Enemy.track, Enemy('plain'))");
 	EXPECT_FALSE(readVar<bool>(lua, "ok"));
 	EXPECT_NE(readVar<std::string>(lua, "err").find("not shared-owned"), std::string::npos)
