@@ -1,7 +1,7 @@
 #ifndef LUAEMBED_DETAIL_STATEBINDING_HPP
 #define LUAEMBED_DETAIL_STATEBINDING_HPP
 
-#include "Metatable.hpp"
+#include "../Describe.hpp"
 
 #include <initializer_list>
 #include <utility>

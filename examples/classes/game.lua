@@ -1,4 +1,4 @@
--- The rules of the game. The classes are C++ (World.hpp), bound in main.cpp.
+-- The rules of the game. The classes are C++.
 
 hero = Player("Ada", Vec2(0, 0))
 hero.velocity = Vec2(1, 0)

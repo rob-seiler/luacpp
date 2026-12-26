@@ -72,7 +72,7 @@ FRAGMENT_INCLUDES = """#include <luaembed/State.hpp>
 # Column-0 chunks that must stay at namespace scope.
 NAMESPACE_SCOPE = re.compile(r"^(#|struct\b|class\b|enum\b|union\b|template\b|using\b|typedef\b|namespace\b)")
 # `Type name(params) [const] {` on the first line: a function definition.
-FUNCTION_DEF = re.compile(r"^[A-Za-z_][\w:<>,*&\s]*[\s*&]\s*[A-Za-z_][\w:]*\s*\([^;{}]*\)\s*(const\s*)?\{")
+FUNCTION_DEF = re.compile(r"^[A-Za-z_][\w:<>,*&\s]*[\s*&]\s*[A-Za-z_][\w:<>]*\s*\([^;{}]*\)\s*(const\s*)?\{")
 # `Type name(params);` whose parameters all read `Type name`: a prototype
 # (and not `Lua::State lua(Lua::State::LibBase);`, a variable).
 PROTOTYPE = re.compile(r"^[A-Za-z_][\w:<>,*&\s]*[\s*&]\s*[A-Za-z_]\w*\s*\((?P<params>[^;{}=]*)\)\s*(const\s*)?;")

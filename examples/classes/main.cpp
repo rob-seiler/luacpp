@@ -1,12 +1,17 @@
-// Binding classes: a small game world in C++ (World.hpp) whose rules are
-// written in Lua (game.lua). Bindings.hpp describes the classes to Lua.
+// Binding classes: a small game world in C++ whose rules are written in Lua
+// (game.lua). Each class has its own files: the header declares its
+// Lua::Describe, the .cpp lists what scripts see. Only code that binds includes
+// <luaembed/Bind.hpp>.
 //
 // Shows operators, properties, inheritance, an enum, overloads, objects
 // shared between C++ and Lua, and Lua functions as event handlers.
 
-#include "Bindings.hpp"
+#include "Enemy.hpp"
+#include "Player.hpp"
+#include "Vec2.hpp"
 #include "World.hpp"
 
+#include <luaembed/Bind.hpp>
 #include <luaembed/File.hpp>
 #include <luaembed/State.hpp>
 

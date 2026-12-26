@@ -48,7 +48,7 @@ A C++ exception thrown by a bound constructor, method, property or operator beco
 
 ## Describing a class
 
-`Describe<T>` is written once per class, typically in a header of its own, so the class stays free of Lua. It has
+`Describe<T>` is written once per class, next to the class (see [Where the description goes](#where-the-description-goes)). It has
 
 - `name`: the name scripts use,
 - `members`: a function that adds constructors, methods and properties to the class's metatable, `Lua::Metatable<T>`,
@@ -92,6 +92,55 @@ mt.method<&Lamp::toggle>("toggle");
 ```
 
 `Lua::Metatable<T>` is a short-lived handle and must not outlive the `State`. The metatable in Lua exists once per class and `State`; every object of the class uses it. Scripts do not get it: `getmetatable(obj)` returns `false`, so no script can change a class's methods for the scripts after it (`debug.getmetatable` still reaches it).
+
+### Where the description goes
+
+Declare it in the header of the class and define `members` in the .cpp file.
+The header includes only the light `<luaembed/Describe.hpp>`:
+
+```c++
+// Motor.hpp
+#include <luaembed/Describe.hpp>
+
+class Motor {
+public:
+    void start();
+};
+
+template <>
+struct Lua::Describe<Motor> {
+    static constexpr const char* name = "Motor";
+    static void members(Lua::Metatable<Motor>& mt);
+};
+```
+
+<!-- snippet-prelude
+class Motor {
+public:
+    void start();
+};
+template <>
+struct Lua::Describe<Motor> {
+    static constexpr const char* name = "Motor";
+    static void members(Lua::Metatable<Motor>& mt);
+};
+-->
+```c++
+// Motor.cpp
+#include <luaembed/Bind.hpp>
+
+void Lua::Describe<Motor>::members(Lua::Metatable<Motor>& mt) {
+    mt.constructor();
+    mt.method<&Motor::start>("start");
+}
+```
+
+The binding is then compiled once. Every other file that includes `Motor.hpp`
+compiles as fast as without Lua (measured with GCC: 150 ms, against 660 ms with
+`members` in the header). [`examples/classes/`](../examples/classes/) is laid
+out this way. With everything in the header, as in the short examples of this
+page, each file that includes it also compiles the binding: fine for a small
+program. An enum's description is data only and stays in the header.
 
 ## Member functions and data members
 

@@ -1,7 +1,13 @@
-#ifndef LUAEMBED_DETAIL_METATABLE_HPP
-#define LUAEMBED_DETAIL_METATABLE_HPP
+#ifndef LUAEMBED_DESCRIBE_HPP
+#define LUAEMBED_DESCRIBE_HPP
+
+// Declares what describes a class or enum to Lua: Lua::Describe<T>, Bases,
+// Metatable<T>. Light enough for the header of a described class; the .cpp
+// that defines Describe<T>::members, and the code that calls binding.add,
+// include <luaembed/Bind.hpp>.
 
 #include <string>
+#include <utility> // std::pair, the values of a described enum
 
 namespace Lua {
 
@@ -75,6 +81,9 @@ constexpr Sig* resolve(Sig* function) noexcept {
  *         {"Idle", Mood::Idle}, {"Chasing", Mood::Chasing}};
  * };
  * @endcode
+ *
+ * `members` can be declared here and defined in a .cpp file, which alone then
+ * includes <luaembed/Bind.hpp> and compiles the binding.
  *
  * Only the code calling add() has to see the specialization, without it add()
  * does not compile; everything else finds the type through the VM.
@@ -268,6 +277,4 @@ private:
 
 } // namespace Lua
 
-// This header only declares Metatable<T>; <luaembed/Bind.hpp> defines it.
-
-#endif // LUAEMBED_DETAIL_METATABLE_HPP
+#endif // LUAEMBED_DESCRIBE_HPP
