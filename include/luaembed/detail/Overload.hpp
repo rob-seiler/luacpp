@@ -12,7 +12,7 @@
 // copies, no references) and runs no metamethods.
 
 #include "../Basics.hpp"
-#include "../Metatable.hpp"
+#include "../State.hpp"
 #include "../Stack.hpp"
 #include "../Type.hpp"
 #include "CallGuard.hpp"
@@ -82,7 +82,7 @@ template <typename T> struct is_shared_class_handle<std::reference_wrapper<T>> :
 // Exact class, a registered derived class (base conversion), or neither.
 template <typename T>
 Match classMatch(lua_State* state, int index) {
-	const char* name = Metatable<T>::metatableName();
+	const char* name = metatableName<T>();
 	if (testUserDataKeyed(state, index, typeKey<T>(), name) != nullptr) return Match::Exact;
 	const int distance = castDistance(state, index, name, typeKey<T>());
 	return distance > 0 ? baseConversion(distance) : Match::None;
@@ -174,11 +174,11 @@ std::string parameterName() {
 	} else if constexpr (is_std_function_v<V>) {
 		return "function";
 	} else if constexpr (std::is_pointer_v<V> && is_bound_class_v<std::remove_pointer_t<V>>) {
-		return Metatable<std::remove_cv_t<std::remove_pointer_t<V>>>::metatableName();
+		return metatableName<std::remove_cv_t<std::remove_pointer_t<V>>>();
 	} else if constexpr (is_bound_class_v<V>) {
-		return Metatable<V>::metatableName();
+		return metatableName<V>();
 	} else if constexpr (is_shared_class_handle<V>::value) {
-		return Metatable<typename is_shared_class_handle<V>::Class>::metatableName();
+		return metatableName<typename is_shared_class_handle<V>::Class>();
 	} else {
 		return "value";
 	}

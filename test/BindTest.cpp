@@ -2,7 +2,6 @@
 
 #include <luaembed/State.hpp>
 #include <luaembed/Table.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 #include <luaembed/LuaRef.hpp>
 
@@ -115,8 +114,8 @@ struct Particle {
 
 TEST(BindConstructorTest, BasicConstructor) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     const char* src = "p = Point(3.5, 4.5)";
     lua.loadAndExecuteScript(src);
@@ -133,8 +132,8 @@ TEST(BindConstructorTest, BasicConstructor) {
 // nullopt" contract holds for raw pointers.
 TEST(BindConstructorTest, ReadVariableVoidPtrRejectsFullUserdata) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     lua.loadAndExecuteScript("p = Point(1.0, 2.0)");
 
@@ -163,8 +162,8 @@ TEST(BindConstructorTest, ReadVariableVoidPtrAcceptsLightUserdata) {
 // uses) which has the correct metatable check for full userdata.
 TEST(BindConstructorTest, executeFunctionReturningClassPointer) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
     lua.loadAndExecuteScript("function make() return Point(3, 4) end");
 
     auto p = lua.executeFunctionReturning<Point*>("make");
@@ -184,8 +183,8 @@ TEST(BindConstructorTest, executeFunctionReturningClassPointer) {
 // coroutine as a fresh VM and lua_close it on scope exit.
 TEST(BindConstructorTest, boundCtorSurvivesCoroutineInvocation) {
     State lua(State::LibBase | State::LibCoroutine);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     // Construct Point INSIDE a coroutine — invokeConstructor's `State L(lvm)`
     // receives the coroutine thread. The wrapper must NOT close it on scope
@@ -213,10 +212,10 @@ TEST(BindConstructorTest, boundCtorSurvivesCoroutineInvocation) {
 // program — tryGet uses luaL_testudata which returns nullptr on mismatch.
 TEST(BindConstructorTest, ReadVariableWrongUserdataType_ReturnsNullopt) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    Metatable<Counter>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
-    lua.binding.constructor<Counter, int>("Counter");
+    auto pointMt = lua.binding.type<Point>("Point");
+    auto counterMt = lua.binding.type<Counter>("Counter");
+    pointMt.constructor<float, float>();
+    counterMt.constructor<int>();
 
     lua.loadAndExecuteScript("c = Counter(42)");
 
@@ -235,8 +234,8 @@ TEST(BindConstructorTest, ReadVariableWrongUserdataType_ReturnsNullopt) {
 
 TEST(BindConstructorTest, SingleArgumentConstructor) {
     State lua(State::LibBase);
-    Metatable<Counter>::registerMetatable(lua);
-    lua.binding.constructor<Counter, int>("Counter");
+    auto mt = lua.binding.type<Counter>("Counter");
+    mt.constructor<int>();
 
     const char* src = "c = Counter(42)";
     lua.loadAndExecuteScript(src);
@@ -248,8 +247,8 @@ TEST(BindConstructorTest, SingleArgumentConstructor) {
 
 TEST(BindConstructorTest, ConstructorWithOperators) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     const char* src = "p1 = Point(1, 2); p2 = Point(3, 4); result = p1 + p2";
     lua.loadAndExecuteScript(src);
@@ -262,11 +261,11 @@ TEST(BindConstructorTest, ConstructorWithOperators) {
 
 TEST(BindConstructorTest, MultipleConstructors) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    Metatable<Counter>::registerMetatable(lua);
+    auto pointMt = lua.binding.type<Point>("Point");
+    auto counterMt = lua.binding.type<Counter>("Counter");
 
-    lua.binding.constructor<Point, float, float>("Point");
-    lua.binding.constructor<Counter, int>("Counter");
+    pointMt.constructor<float, float>();
+    counterMt.constructor<int>();
 
     const char* src = "p = Point(1.5, 2.5); c = Counter(42)";
     lua.loadAndExecuteScript(src);
@@ -283,11 +282,11 @@ TEST(BindConstructorTest, MultipleConstructors) {
 
 TEST(BindConstructorTest, ConstructorWithUserdataArgs) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    Metatable<Line>::registerMetatable(lua);
+    auto pointMt = lua.binding.type<Point>("Point");
+    auto lineMt = lua.binding.type<Line>("Line");
 
-    lua.binding.constructor<Point, float, float>("Point");
-    lua.binding.constructor<Line, Point, Point>("Line");
+    pointMt.constructor<float, float>();
+    lineMt.constructor<Point, Point>();
 
     const char* src = "start = Point(0, 0); finish = Point(10, 20); line = Line(start, finish)";
     lua.loadAndExecuteScript(src);
@@ -302,11 +301,11 @@ TEST(BindConstructorTest, ConstructorWithUserdataArgs) {
 
 TEST(BindConstructorTest, ConstructorWithInlineUserdataArgs) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    Metatable<Line>::registerMetatable(lua);
+    auto pointMt = lua.binding.type<Point>("Point");
+    auto lineMt = lua.binding.type<Line>("Line");
 
-    lua.binding.constructor<Point, float, float>("Point");
-    lua.binding.constructor<Line, Point, Point>("Line");
+    pointMt.constructor<float, float>();
+    lineMt.constructor<Point, Point>();
 
     const char* src = "line = Line(Point(1, 2), Point(3, 4))";
     lua.loadAndExecuteScript(src);
@@ -321,8 +320,8 @@ TEST(BindConstructorTest, ConstructorWithInlineUserdataArgs) {
 
 TEST(BindConstructorTest, NonCopyableType) {
     State lua(State::LibBase);
-    Metatable<Resource>::registerMetatable(lua);
-    lua.binding.constructor<Resource, int>("Resource");
+    auto mt = lua.binding.type<Resource>("Resource");
+    mt.constructor<int>();
 
     lua.registerNativeFunction("getId", [](lua_State* lvm) -> int {
         State L(lvm);
@@ -345,8 +344,8 @@ TEST(BindConstructorTest, NonCopyableType) {
 
 TEST(BindConstructorTest, MultipleNonCopyableInstances) {
     State lua(State::LibBase);
-    Metatable<Resource>::registerMetatable(lua);
-    lua.binding.constructor<Resource, int>("Resource");
+    auto mt = lua.binding.type<Resource>("Resource");
+    mt.constructor<int>();
 
     const char* src = R"(
         r1 = Resource(100)
@@ -374,8 +373,8 @@ TEST(BindConstructorTest, MultipleNonCopyableInstances) {
 
 TEST(BindConstructorTest, ConstructorCallSemantics) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     const char* src = R"(
         p1 = Point(1, 2)
@@ -400,8 +399,8 @@ TEST(BindConstructorTest, ConstructorCallSemantics) {
 
 TEST(BindConstructorTest, ComplexExpression) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     const char* src = "result = Point(1, 2) + Point(3, 4) + Point(5, 6)";
     lua.loadAndExecuteScript(src);
@@ -414,8 +413,8 @@ TEST(BindConstructorTest, ComplexExpression) {
 
 TEST(BindConstructorTest, ConstructorInTable) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     const char* src = R"(
         points = {
@@ -435,8 +434,8 @@ TEST(BindConstructorTest, ConstructorInTable) {
 
 TEST(BindConstructorTest, ConstructorInLoop) {
     State lua(State::LibBase);
-    Metatable<Counter>::registerMetatable(lua);
-    lua.binding.constructor<Counter, int>("Counter");
+    auto mt = lua.binding.type<Counter>("Counter");
+    mt.constructor<int>();
 
     const char* src = R"(
         sum = Counter(0)
@@ -453,8 +452,8 @@ TEST(BindConstructorTest, ConstructorInLoop) {
 
 TEST(BindConstructorTest, ErrorHandling_WrongArgCount) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     // A missing number is an error (std::optional<float> for optional ones).
     lua.diagnostics.setLogger(nullptr);
@@ -484,10 +483,10 @@ struct RefCtorArg {
 
 TEST(BindConstructorTest, MissingArgumentsReadAsNil) {
     State lua(State::LibBase);
-    Metatable<OptionalCtorArg>::registerMetatable(lua);
-    Metatable<RefCtorArg>::registerMetatable(lua);
-    lua.binding.constructor<OptionalCtorArg, int, std::optional<int>>("OptionalCtorArg");
-    lua.binding.constructor<RefCtorArg, LuaRef>("RefCtorArg");
+    auto optionalCtorArgMt = lua.binding.type<OptionalCtorArg>("OptionalCtorArg");
+    auto refCtorArgMt = lua.binding.type<RefCtorArg>("RefCtorArg");
+    optionalCtorArgMt.constructor<int, std::optional<int>>();
+    refCtorArgMt.constructor<LuaRef>();
 
     ASSERT_EQ(lua.loadAndExecuteScript(
         "o = OptionalCtorArg(1); p = OptionalCtorArg(1, 2); r = RefCtorArg()"),
@@ -505,13 +504,13 @@ TEST(BindConstructorTest, MissingArgumentsReadAsNil) {
 
 TEST(BindConstructorTest, ErrorHandling_WrongUserdataType) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    Metatable<Line>::registerMetatable(lua);
-    Metatable<Counter>::registerMetatable(lua);
+    auto pointMt = lua.binding.type<Point>("Point");
+    auto lineMt = lua.binding.type<Line>("Line");
+    auto counterMt = lua.binding.type<Counter>("Counter");
 
-    lua.binding.constructor<Point, float, float>("Point");
-    lua.binding.constructor<Line, Point, Point>("Line");
-    lua.binding.constructor<Counter, int>("Counter");
+    pointMt.constructor<float, float>();
+    lineMt.constructor<Point, Point>();
+    counterMt.constructor<int>();
 
     const char* src = "c = Counter(5); line = Line(c, c)";
     lua.diagnostics.setLogger(nullptr); // we expect this to throw — don't spam stderr
@@ -521,8 +520,8 @@ TEST(BindConstructorTest, ErrorHandling_WrongUserdataType) {
 
 TEST(BindConstructorTest, ErrorHandling_NilArgument) {
     State lua(State::LibBase);
-    Metatable<Point>::registerMetatable(lua);
-    lua.binding.constructor<Point, float, float>("Point");
+    auto mt = lua.binding.type<Point>("Point");
+    mt.constructor<float, float>();
 
     const char* src = "p = Point(nil, 2)";
     lua.loadAndExecuteScript(src);
@@ -535,8 +534,8 @@ TEST(BindConstructorTest, ZeroSizedType) {
     };
 
     State lua(State::LibBase);
-    Metatable<Empty>::registerMetatable(lua);
-    lua.binding.constructor<Empty>("Empty");
+    auto mt = lua.binding.type<Empty>("Empty");
+    mt.constructor();
 
     const char* src = "e = Empty()";
     lua.loadAndExecuteScript(src);
@@ -556,8 +555,8 @@ TEST(BindConstructorTest, LargeType) {
     };
 
     State lua(State::LibBase);
-    Metatable<Large>::registerMetatable(lua);
-    lua.binding.constructor<Large, int>("Large");
+    auto mt = lua.binding.type<Large>("Large");
+    mt.constructor<int>();
 
     const char* src = "big = Large(42)";
     lua.loadAndExecuteScript(src);
@@ -574,9 +573,9 @@ TEST(BindConstructorTest, LargeType) {
 
 TEST(BindMethodTest, PrimitiveReturn) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.method<Vec, &Vec::length>("length");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
+    mt.method<&Vec::length>("length");
 
     const char* src = "v = Vec(3, 4); result = v:length()";
     lua.loadAndExecuteScript(src);
@@ -587,9 +586,9 @@ TEST(BindMethodTest, PrimitiveReturn) {
 
 TEST(BindMethodTest, UserdataReturn) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.method<Vec, &Vec::scaled>("scaled");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
+    mt.method<&Vec::scaled>("scaled");
 
     const char* src = "v = Vec(2, 3); result = v:scaled(2.5)";
     lua.loadAndExecuteScript(src);
@@ -602,9 +601,9 @@ TEST(BindMethodTest, UserdataReturn) {
 
 TEST(BindMethodTest, UserdataArg) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.method<Vec, &Vec::dot>("dot");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
+    mt.method<&Vec::dot>("dot");
 
     const char* src = "v1 = Vec(3, 4); v2 = Vec(1, 2); result = v1:dot(v2)";
     lua.loadAndExecuteScript(src);
@@ -615,9 +614,9 @@ TEST(BindMethodTest, UserdataArg) {
 
 TEST(BindMethodTest, VoidReturn) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.method<Vec, &Vec::reset>("reset");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
+    mt.method<&Vec::reset>("reset");
 
     const char* src = "v = Vec(7, 8); v:reset()";
     lua.loadAndExecuteScript(src);
@@ -630,9 +629,9 @@ TEST(BindMethodTest, VoidReturn) {
 
 TEST(BindMethodTest, MultipleArgs) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.method<Vec, &Vec::count>("count");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
+    mt.method<&Vec::count>("count");
 
     const char* src = "v = Vec(0, 0); result = v:count(1, 2, 3)";
     lua.loadAndExecuteScript(src);
@@ -643,11 +642,11 @@ TEST(BindMethodTest, MultipleArgs) {
 
 TEST(BindMethodTest, WrongSelfType_Errors) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<Other>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.constructor<Other, int>("Other");
-    lua.binding.method<Vec, &Vec::length>("length");
+    auto vecMt = lua.binding.type<Vec>("Vec");
+    auto otherMt = lua.binding.type<Other>("Other");
+    vecMt.constructor<float, float>();
+    otherMt.constructor<int>();
+    vecMt.method<&Vec::length>("length");
 
     const char* src = "o = Other(42); result = Vec.length(o)";
     lua.diagnostics.setLogger(nullptr); // we expect this to throw — don't spam stderr
@@ -657,9 +656,9 @@ TEST(BindMethodTest, WrongSelfType_Errors) {
 
 TEST(BindMethodTest, WrongArgType_Errors) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.method<Vec, &Vec::dot>("dot");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
+    mt.method<&Vec::dot>("dot");
 
     const char* src = "v = Vec(1, 2); result = v:dot(42)";
     lua.diagnostics.setLogger(nullptr); // we expect this to throw — don't spam stderr
@@ -669,9 +668,9 @@ TEST(BindMethodTest, WrongArgType_Errors) {
 
 TEST(BindMethodTest, MethodAndOperatorsCoexist) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.method<Vec, &Vec::length>("length");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
+    mt.method<&Vec::length>("length");
 
     const char* src = "v1 = Vec(3, 0); v2 = Vec(0, 4); result = (v1 + v2):length()";
     lua.loadAndExecuteScript(src);
@@ -682,11 +681,11 @@ TEST(BindMethodTest, MethodAndOperatorsCoexist) {
 
 TEST(BindMethodTest, MultipleMethods) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.method<Vec, &Vec::length>("length");
-    lua.binding.method<Vec, &Vec::scaled>("scaled");
-    lua.binding.method<Vec, &Vec::dot>("dot");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
+    mt.method<&Vec::length>("length");
+    mt.method<&Vec::scaled>("scaled");
+    mt.method<&Vec::dot>("dot");
 
     const char* src =
         "v1 = Vec(3, 4);"
@@ -707,12 +706,12 @@ TEST(BindMethodTest, MultipleMethods) {
 
 TEST(BindMethodTest, MethodOnDifferentTypes) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<Other>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.constructor<Other, int>("Other");
-    lua.binding.method<Vec, &Vec::length>("length");
-    lua.binding.method<Other, &Other::doubled>("doubled");
+    auto vecMt = lua.binding.type<Vec>("Vec");
+    auto otherMt = lua.binding.type<Other>("Other");
+    vecMt.constructor<float, float>();
+    otherMt.constructor<int>();
+    vecMt.method<&Vec::length>("length");
+    otherMt.method<&Other::doubled>("doubled");
 
     const char* src =
         "v = Vec(3, 4);"
@@ -731,8 +730,8 @@ TEST(BindMethodTest, MethodOnDifferentTypes) {
 
 TEST(BindToStringTest, AutoRegisteredForTypesWithToString) {
     State lua(State::LibBase);
-    Metatable<Stringable>::registerMetatable(lua);
-    lua.binding.constructor<Stringable, int>("Stringable");
+    auto mt = lua.binding.type<Stringable>("Stringable");
+    mt.constructor<int>();
 
     const char* src = "s = Stringable(42); result = tostring(s)";
     lua.loadAndExecuteScript(src);
@@ -743,8 +742,8 @@ TEST(BindToStringTest, AutoRegisteredForTypesWithToString) {
 
 TEST(BindToStringTest, NotRegisteredForTypesWithoutToString) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
 
     const char* src = "v = Vec(1, 2); result = tostring(v)";
     lua.loadAndExecuteScript(src);
@@ -760,8 +759,8 @@ TEST(BindToStringTest, NotRegisteredForTypesWithoutToString) {
 
 TEST(BindToStringTest, UsedByLuaConcatenation) {
     State lua(State::LibBase);
-    Metatable<Stringable>::registerMetatable(lua);
-    lua.binding.constructor<Stringable, int>("Stringable");
+    auto mt = lua.binding.type<Stringable>("Stringable");
+    mt.constructor<int>();
 
     const char* src = "s = Stringable(7); result = '' .. tostring(s)";
     lua.loadAndExecuteScript(src);
@@ -776,8 +775,8 @@ TEST(BindToStringTest, UsedByLuaConcatenation) {
 
 TEST(BindComparisonTest, LessThan) {
     State lua(State::LibBase);
-    Metatable<Comparable>::registerMetatable(lua);
-    lua.binding.constructor<Comparable, int>("Cmp");
+    auto mt = lua.binding.type<Comparable>("Cmp");
+    mt.constructor<int>();
 
     const char* src = R"(
         a = Cmp(3); b = Cmp(5)
@@ -793,8 +792,8 @@ TEST(BindComparisonTest, LessThan) {
 
 TEST(BindComparisonTest, LessEqual) {
     State lua(State::LibBase);
-    Metatable<Comparable>::registerMetatable(lua);
-    lua.binding.constructor<Comparable, int>("Cmp");
+    auto mt = lua.binding.type<Comparable>("Cmp");
+    mt.constructor<int>();
 
     const char* src = R"(
         a = Cmp(3); b = Cmp(5); c = Cmp(3)
@@ -831,8 +830,8 @@ inline ScalarVec operator*(double s, const ScalarVec& v) {
 
 TEST(BindMixedOpTest, VecMulScalar) {
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
 
     const char* src = "v = Vec(2, 3); result = v * 2.5";
     lua.loadAndExecuteScript(src);
@@ -844,8 +843,8 @@ TEST(BindMixedOpTest, VecMulScalar) {
 
 TEST(BindMixedOpTest, ScalarMulVec) {
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
 
     const char* src = "v = Vec(2, 3); result = 2.5 * v";
     lua.loadAndExecuteScript(src);
@@ -857,8 +856,8 @@ TEST(BindMixedOpTest, ScalarMulVec) {
 
 TEST(BindMixedOpTest, VecDivScalar) {
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
 
     const char* src = "v = Vec(10, 20); result = v / 4";
     lua.loadAndExecuteScript(src);
@@ -870,8 +869,8 @@ TEST(BindMixedOpTest, VecDivScalar) {
 
 TEST(BindMixedOpTest, SameTypeStillWorks) {
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
 
     const char* src = "a = Vec(1, 2); b = Vec(3, 4); result = a + b";
     lua.loadAndExecuteScript(src);
@@ -884,8 +883,8 @@ TEST(BindMixedOpTest, SameTypeStillWorks) {
 TEST(BindMixedOpTest, UnsupportedScalarErrors) {
     // ScalarVec has no operator+(double) — only T+T. Mixed should error.
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
 
     const char* src = "v = Vec(1, 2); result = v + 5";
     lua.diagnostics.setLogger(nullptr); // we expect this to throw — don't spam stderr
@@ -916,8 +915,8 @@ inline ArithVec operator/(double s, const ArithVec& a) {
 
 TEST(BindMixedOpTest, VecPlusScalar) {
     State lua(State::LibBase);
-    Metatable<ArithVec>::registerMetatable(lua);
-    lua.binding.constructor<ArithVec, float>("Vec");
+    auto mt = lua.binding.type<ArithVec>("Vec");
+    mt.constructor<float>();
 
     const char* src = "v = Vec(10); result = v + 5";
     lua.loadAndExecuteScript(src);
@@ -928,8 +927,8 @@ TEST(BindMixedOpTest, VecPlusScalar) {
 
 TEST(BindMixedOpTest, ScalarPlusVec) {
     State lua(State::LibBase);
-    Metatable<ArithVec>::registerMetatable(lua);
-    lua.binding.constructor<ArithVec, float>("Vec");
+    auto mt = lua.binding.type<ArithVec>("Vec");
+    mt.constructor<float>();
 
     const char* src = "v = Vec(10); result = 5 + v";
     lua.loadAndExecuteScript(src);
@@ -940,8 +939,8 @@ TEST(BindMixedOpTest, ScalarPlusVec) {
 
 TEST(BindMixedOpTest, ScalarDivVec) {
     State lua(State::LibBase);
-    Metatable<ArithVec>::registerMetatable(lua);
-    lua.binding.constructor<ArithVec, float>("Vec");
+    auto mt = lua.binding.type<ArithVec>("Vec");
+    mt.constructor<float>();
 
     const char* src = "v = Vec(2); result = 10 / v";
     lua.loadAndExecuteScript(src);
@@ -954,8 +953,8 @@ TEST(BindMixedOpTest, UnaryMinusNotRegisteredForTypesWithoutIt) {
     // Vec has no operator-() (unary). Lua's __unm should be omitted,
     // and `-v` should error rather than silently succeed.
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
 
     const char* src = "v = Vec(1, 2); result = -v";
     lua.diagnostics.setLogger(nullptr); // we expect this to throw — don't spam stderr
@@ -978,9 +977,9 @@ int addThree(int a, int b, int c) { return a + b + c; }
 
 TEST(BindStaticTest, StaticNumberField) {
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
-    Bind::staticField(lua, "Vec", "EPSILON", 0.001);
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
+    mt.staticField("EPSILON", 0.001);
 
     const char* src = "result = Vec.EPSILON";
     lua.loadAndExecuteScript(src);
@@ -989,9 +988,9 @@ TEST(BindStaticTest, StaticNumberField) {
 
 TEST(BindStaticTest, StaticStringField) {
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
-    Bind::staticField(lua, "Vec", "TYPENAME", "ScalarVec");
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
+    mt.staticField("TYPENAME", "ScalarVec");
 
     const char* src = "result = Vec.TYPENAME";
     lua.loadAndExecuteScript(src);
@@ -1000,9 +999,9 @@ TEST(BindStaticTest, StaticStringField) {
 
 TEST(BindStaticTest, StaticFunctionNoArgs) {
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
-    Bind::staticFunction<&makeUnitX>(lua, "Vec", "unitX");
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
+    mt.staticFunction<&makeUnitX>("unitX");
 
     const char* src = "result = Vec.unitX()";
     lua.loadAndExecuteScript(src);
@@ -1014,9 +1013,9 @@ TEST(BindStaticTest, StaticFunctionNoArgs) {
 
 TEST(BindStaticTest, StaticFunctionWithArgs) {
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
-    Bind::staticFunction<&makeFromAngle>(lua, "Vec", "fromAngle");
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
+    mt.staticFunction<&makeFromAngle>("fromAngle");
 
     const char* src = "result = Vec.fromAngle(0)";
     lua.loadAndExecuteScript(src);
@@ -1028,9 +1027,9 @@ TEST(BindStaticTest, StaticFunctionWithArgs) {
 
 TEST(BindStaticTest, StaticFunctionPrimitiveReturn) {
     State lua(State::LibBase);
-    Metatable<ScalarVec>::registerMetatable(lua);
-    lua.binding.constructor<ScalarVec, float, float>("Vec");
-    Bind::staticFunction<&addThree>(lua, "Vec", "sum");
+    auto mt = lua.binding.type<ScalarVec>("Vec");
+    mt.constructor<float, float>();
+    mt.staticFunction<&addThree>("sum");
 
     const char* src = "result = Vec.sum(1, 2, 3)";
     lua.loadAndExecuteScript(src);
@@ -1039,8 +1038,8 @@ TEST(BindStaticTest, StaticFunctionPrimitiveReturn) {
 
 TEST(BindComparisonTest, GreaterDerivesFromLessThan) {
     State lua(State::LibBase);
-    Metatable<Comparable>::registerMetatable(lua);
-    lua.binding.constructor<Comparable, int>("Cmp");
+    auto mt = lua.binding.type<Comparable>("Cmp");
+    mt.constructor<int>();
 
     // Lua maps a > b to b < a, so __lt is sufficient for >
     const char* src = "a = Cmp(7); b = Cmp(3); result = a > b";
@@ -1050,8 +1049,8 @@ TEST(BindComparisonTest, GreaterDerivesFromLessThan) {
 
 TEST(BindComparisonTest, NotRegisteredForTypesWithoutComparison) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
 
     // Vec has no operator< / operator<= -- Lua should error on comparison
     const char* src = "a = Vec(1, 2); b = Vec(3, 4); result = a < b";
@@ -1065,8 +1064,8 @@ TEST(BindComparisonTest, EqualNotRegisteredForTypesWithoutOp) {
     // comparison: two distinct userdata objects compare unequal even when
     // their contents match.
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
 
     const char* src =
         "a = Vec(1, 2); b = Vec(1, 2);"
@@ -1082,11 +1081,11 @@ TEST(BindComparisonTest, EqualNotRegisteredForTypesWithoutOp) {
 
 TEST(BindPropertyTest, ReadPrimitiveField) {
     State lua(State::LibBase);
-    Metatable<Particle>::registerMetatable(lua);
-    lua.binding.constructor<Particle, float, float, int>("Particle");
-    lua.binding.property<Particle, &Particle::x>("x");
-    lua.binding.property<Particle, &Particle::y>("y");
-    lua.binding.property<Particle, &Particle::health>("health");
+    auto mt = lua.binding.type<Particle>("Particle");
+    mt.constructor<float, float, int>();
+    mt.property<&Particle::x>("x");
+    mt.property<&Particle::y>("y");
+    mt.property<&Particle::health>("health");
 
     const char* src = R"(
         p = Particle(3, 4, 100)
@@ -1100,10 +1099,10 @@ TEST(BindPropertyTest, ReadPrimitiveField) {
 
 TEST(BindPropertyTest, WritePrimitiveField) {
     State lua(State::LibBase);
-    Metatable<Particle>::registerMetatable(lua);
-    lua.binding.constructor<Particle, float, float, int>("Particle");
-    lua.binding.property<Particle, &Particle::x>("x");
-    lua.binding.property<Particle, &Particle::health>("health");
+    auto mt = lua.binding.type<Particle>("Particle");
+    mt.constructor<float, float, int>();
+    mt.property<&Particle::x>("x");
+    mt.property<&Particle::health>("health");
 
     const char* src = R"(
         p = Particle(1, 1, 50)
@@ -1120,9 +1119,9 @@ TEST(BindPropertyTest, WritePrimitiveField) {
 
 TEST(BindPropertyTest, ReadStringField) {
     State lua(State::LibBase);
-    Metatable<Particle>::registerMetatable(lua);
-    lua.binding.constructor<Particle, float, float, int>("Particle");
-    lua.binding.property<Particle, &Particle::name>("name");
+    auto mt = lua.binding.type<Particle>("Particle");
+    mt.constructor<float, float, int>();
+    mt.property<&Particle::name>("name");
 
     const char* src = "p = Particle(0, 0, 1); n = p.name";
     lua.loadAndExecuteScript(src);
@@ -1131,10 +1130,10 @@ TEST(BindPropertyTest, ReadStringField) {
 
 TEST(BindPropertyTest, ReadUserdataField) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<Particle>::registerMetatable(lua);
-    lua.binding.constructor<Particle, float, float, int>("Particle");
-    lua.binding.property<Particle, &Particle::velocity>("velocity");
+    lua.binding.type<Vec>("Vec");
+    auto mt = lua.binding.type<Particle>("Particle");
+    mt.constructor<float, float, int>();
+    mt.property<&Particle::velocity>("velocity");
 
     const char* src = "p = Particle(0, 0, 1); v = p.velocity";
     lua.loadAndExecuteScript(src);
@@ -1147,11 +1146,11 @@ TEST(BindPropertyTest, ReadUserdataField) {
 
 TEST(BindPropertyTest, WriteUserdataField) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<Particle>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.constructor<Particle, float, float, int>("Particle");
-    lua.binding.property<Particle, &Particle::velocity>("velocity");
+    auto vecMt = lua.binding.type<Vec>("Vec");
+    auto particleMt = lua.binding.type<Particle>("Particle");
+    vecMt.constructor<float, float>();
+    particleMt.constructor<float, float, int>();
+    particleMt.property<&Particle::velocity>("velocity");
 
     const char* src = "p = Particle(0, 0, 1); p.velocity = Vec(7, 8)";
     lua.loadAndExecuteScript(src);
@@ -1164,9 +1163,9 @@ TEST(BindPropertyTest, WriteUserdataField) {
 
 TEST(BindPropertyTest, UnknownPropertyRead_ReturnsNil) {
     State lua(State::LibBase);
-    Metatable<Particle>::registerMetatable(lua);
-    lua.binding.constructor<Particle, float, float, int>("Particle");
-    lua.binding.property<Particle, &Particle::x>("x");
+    auto mt = lua.binding.type<Particle>("Particle");
+    mt.constructor<float, float, int>();
+    mt.property<&Particle::x>("x");
 
     const char* src = "p = Particle(1, 2, 3); result = (p.nonExistent == nil)";
     lua.loadAndExecuteScript(src);
@@ -1175,9 +1174,9 @@ TEST(BindPropertyTest, UnknownPropertyRead_ReturnsNil) {
 
 TEST(BindPropertyTest, UnknownPropertyWrite_Errors) {
     State lua(State::LibBase);
-    Metatable<Particle>::registerMetatable(lua);
-    lua.binding.constructor<Particle, float, float, int>("Particle");
-    lua.binding.property<Particle, &Particle::x>("x");
+    auto mt = lua.binding.type<Particle>("Particle");
+    mt.constructor<float, float, int>();
+    mt.property<&Particle::x>("x");
 
     const char* src = "p = Particle(1, 2, 3); p.nonExistent = 5";
     lua.diagnostics.setLogger(nullptr); // we expect this to throw — don't spam stderr
@@ -1187,11 +1186,11 @@ TEST(BindPropertyTest, UnknownPropertyWrite_Errors) {
 
 TEST(BindPropertyTest, PropertyAndMethodCoexist) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, float, float>("Vec");
-    lua.binding.property<Vec, &Vec::x>("x");
-    lua.binding.property<Vec, &Vec::y>("y");
-    lua.binding.method<Vec, &Vec::length>("length");
+    auto mt = lua.binding.type<Vec>("Vec");
+    mt.constructor<float, float>();
+    mt.property<&Vec::x>("x");
+    mt.property<&Vec::y>("y");
+    mt.method<&Vec::length>("length");
 
     const char* src = R"(
         v = Vec(3, 4)
@@ -1209,40 +1208,41 @@ TEST(BindPropertyTest, PropertyAndMethodCoexist) {
 }
 
 // ============================================================================
-// Prerequisite-violation tests: misuse must throw, not silently no-op.
+// The class's global table: created by the first member that needs it.
 // ============================================================================
 
-TEST(BindPrerequisiteTest, MethodWithoutMetatable_Throws) {
+static int tableAnswerFn() { return 42; }
+
+TEST(BindGlobalTableTest, StaticsWorkWithoutAndBeforeTheConstructor) {
     State lua(State::LibBase);
-    // Intentionally skip Metatable<Point>::registerMetatable.
-    EXPECT_THROW(
-        (lua.binding.method<Point, &Point::operator+>("plus")),
-        std::runtime_error);
+    auto mt = lua.binding.type<Point>("Point");
+    lua.loadAndExecuteScript("before = Point == nil");
+    EXPECT_TRUE(readVar<bool>(lua, "before"));
+
+    mt.staticField("EPSILON", 0.5);
+    mt.staticFunction<&tableAnswerFn>("answer");
+    mt.constructor<float, float>(); // keeps them
+    lua.loadAndExecuteScript("e = Point.EPSILON; a = Point.answer(); x = Point(3, 4).x == nil");
+    EXPECT_DOUBLE_EQ(readVar<double>(lua, "e"), 0.5);
+    EXPECT_EQ(readVar<int>(lua, "a"), 42);
 }
 
-TEST(BindPrerequisiteTest, PropertyWithoutMetatable_Throws) {
+TEST(BindGlobalTableTest, AFunctionWithoutAClassCreatesItsTable) {
     State lua(State::LibBase);
-    // Intentionally skip Metatable<Point>::registerMetatable.
-    EXPECT_THROW(
-        (lua.binding.property<Point, &Point::x>("x")),
-        std::runtime_error);
+    lua.binding.function<&tableAnswerFn>("Util", "answer");
+    lua.loadAndExecuteScript("a = Util.answer()");
+    EXPECT_EQ(readVar<int>(lua, "a"), 42);
 }
 
-TEST(BindPrerequisiteTest, StaticFieldWithoutConstructor_Throws) {
+TEST(BindGlobalTableTest, AGlobalThatIsNoTableThrows) {
     State lua(State::LibBase);
-    // No bindConstructor → "Point" is not a global table.
-    EXPECT_THROW(
-        lua.binding.staticField("Point", "EPSILON", 0.001f),
-        std::runtime_error);
-}
-
-static int prereqAnswerFn() { return 42; }
-
-TEST(BindPrerequisiteTest, StaticFunctionWithoutConstructor_Throws) {
-    State lua(State::LibBase);
-    EXPECT_THROW(
-        lua.binding.staticFunction<&prereqAnswerFn>("Point", "answer"),
-        std::runtime_error);
+    lua.variables.write("Point", 5);
+    auto mt = lua.binding.type<Point>("Point");
+    EXPECT_THROW((mt.constructor<float, float>()), std::runtime_error);
+    EXPECT_THROW(mt.staticField("EPSILON", 0.5), std::runtime_error);
+    EXPECT_THROW(lua.binding.function<&tableAnswerFn>("Point", "answer"), std::runtime_error);
+    EXPECT_EQ(readVar<int>(lua, "Point"), 5);
+    EXPECT_EQ(lua.getStackSize(), 0);
 }
 
 // ============================================================================
@@ -1291,11 +1291,11 @@ struct ReturnSource {
 
 TEST(BindReturnTest, PointerReturn_WrapsAsUserdataWithMetatable) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<ReturnSource>::registerMetatable(lua);
-    lua.binding.constructor<ReturnSource>("Source");
-    lua.binding.method<ReturnSource, &ReturnSource::getVecPtr>("getVecPtr");
-    lua.binding.method<Vec, &Vec::length>("length");
+    auto vecMt = lua.binding.type<Vec>("Vec");
+    auto returnSourceMt = lua.binding.type<ReturnSource>("Source");
+    returnSourceMt.constructor();
+    returnSourceMt.method<&ReturnSource::getVecPtr>("getVecPtr");
+    vecMt.method<&Vec::length>("length");
 
     // If getVecPtr returned raw lightuserdata, v:length() would fail because
     // lightuserdata has no metatable. Wrapping as userdata makes it work.
@@ -1307,10 +1307,10 @@ TEST(BindReturnTest, PointerReturn_WrapsAsUserdataWithMetatable) {
 
 TEST(BindReturnTest, NullPointerReturn_BecomesNil) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<ReturnSource>::registerMetatable(lua);
-    lua.binding.constructor<ReturnSource>("Source");
-    lua.binding.method<ReturnSource, &ReturnSource::getNullVec>("getNullVec");
+    lua.binding.type<Vec>("Vec");
+    auto mt = lua.binding.type<ReturnSource>("Source");
+    mt.constructor();
+    mt.method<&ReturnSource::getNullVec>("getNullVec");
 
     const char* src = "s = Source(); v = s:getNullVec(); isNil = (v == nil)";
     lua.loadAndExecuteScript(src);
@@ -1319,12 +1319,12 @@ TEST(BindReturnTest, NullPointerReturn_BecomesNil) {
 
 TEST(BindReturnTest, PointerReturn_IsReference_MutationPropagates) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<ReturnSource>::registerMetatable(lua);
-    lua.binding.constructor<ReturnSource>("Source");
-    lua.binding.method<ReturnSource, &ReturnSource::getVecPtr>("getVecPtr");
-    lua.binding.method<ReturnSource, &ReturnSource::storedX>("storedX");
-    lua.binding.property<Vec, &Vec::x>("x");
+    auto vecMt = lua.binding.type<Vec>("Vec");
+    auto returnSourceMt = lua.binding.type<ReturnSource>("Source");
+    returnSourceMt.constructor();
+    returnSourceMt.method<&ReturnSource::getVecPtr>("getVecPtr");
+    returnSourceMt.method<&ReturnSource::storedX>("storedX");
+    vecMt.property<&Vec::x>("x");
 
     // Reference semantics: a method returning T* hands out a reference
     // anchored to `self`, so mutating it reaches the C++ object.
@@ -1342,12 +1342,12 @@ TEST(BindReturnTest, PointerReturn_IsReference_MutationPropagates) {
 
 TEST(BindReturnTest, ReferenceReturn_DoesNotMoveFromAliased) {
     State lua(State::LibBase);
-    Metatable<MovableTracker>::registerMetatable(lua);
-    Metatable<ReturnSource>::registerMetatable(lua);
-    lua.binding.constructor<ReturnSource>("Source");
-    lua.binding.method<ReturnSource, &ReturnSource::getTrackerRef>("getTrackerRef");
-    lua.binding.method<ReturnSource, &ReturnSource::trackerWasMoved>("wasMoved");
-    lua.binding.method<ReturnSource, &ReturnSource::trackerValue>("trackerValue");
+    lua.binding.type<MovableTracker>("MovableTracker");
+    auto mt = lua.binding.type<ReturnSource>("Source");
+    mt.constructor();
+    mt.method<&ReturnSource::getTrackerRef>("getTrackerRef");
+    mt.method<&ReturnSource::trackerWasMoved>("wasMoved");
+    mt.method<&ReturnSource::trackerValue>("trackerValue");
 
     // Previously the dispatcher did std::move(result) where result was a
     // reference, leaving the source's tracker in moved-from state. References
@@ -1365,11 +1365,11 @@ TEST(BindReturnTest, ReferenceReturn_DoesNotMoveFromAliased) {
 
 TEST(BindReturnTest, ConstReferenceReturn_RepeatedCallsStayValid) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<ReturnSource>::registerMetatable(lua);
-    lua.binding.constructor<ReturnSource>("Source");
-    lua.binding.method<ReturnSource, &ReturnSource::getVecConstRef>("getVecConstRef");
-    lua.binding.method<Vec, &Vec::length>("length");
+    auto vecMt = lua.binding.type<Vec>("Vec");
+    auto returnSourceMt = lua.binding.type<ReturnSource>("Source");
+    returnSourceMt.constructor();
+    returnSourceMt.method<&ReturnSource::getVecConstRef>("getVecConstRef");
+    vecMt.method<&Vec::length>("length");
 
     // Two successive const-ref returns should both yield valid Vecs with the
     // same content — proving the source's Vec wasn't destroyed by the first
@@ -1398,11 +1398,11 @@ static Vec* freeFuncReturnsNullVec() { return nullptr; }
 
 TEST(BindReturnTest, FreeFunction_PointerReturn_WrapsAsUserdata) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<ReturnSource>::registerMetatable(lua);
-    lua.binding.constructor<ReturnSource>("Source");
-    Bind::staticFunction<&freeFuncReturnsVecPtr>(lua, "Source", "globalVec");
-    lua.binding.method<Vec, &Vec::length>("length");
+    auto vecMt = lua.binding.type<Vec>("Vec");
+    auto returnSourceMt = lua.binding.type<ReturnSource>("Source");
+    returnSourceMt.constructor();
+    returnSourceMt.staticFunction<&freeFuncReturnsVecPtr>("globalVec");
+    vecMt.method<&Vec::length>("length");
 
     const char* src = "v = Source.globalVec(); len = v:length()";
     lua.loadAndExecuteScript(src);
@@ -1411,10 +1411,10 @@ TEST(BindReturnTest, FreeFunction_PointerReturn_WrapsAsUserdata) {
 
 TEST(BindReturnTest, FreeFunction_NullPointerReturn_BecomesNil) {
     State lua(State::LibBase);
-    Metatable<Vec>::registerMetatable(lua);
-    Metatable<ReturnSource>::registerMetatable(lua);
-    lua.binding.constructor<ReturnSource>("Source");
-    Bind::staticFunction<&freeFuncReturnsNullVec>(lua, "Source", "noVec");
+    lua.binding.type<Vec>("Vec");
+    auto mt = lua.binding.type<ReturnSource>("Source");
+    mt.constructor();
+    mt.staticFunction<&freeFuncReturnsNullVec>("noVec");
 
     const char* src = "v = Source.noVec(); isNil = (v == nil)";
     lua.loadAndExecuteScript(src);

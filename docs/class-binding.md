@@ -1,14 +1,13 @@
 # Binding C++ classes to Lua
 
-LuaEmbed can expose entire C++ classes to Lua as userdata with their own metatable. The `Metatable<T>` template inspects `T` at compile time and registers a default set of metamethods for whichever operators `T` actually provides — `+`, `-`, `*`, `/`, unary `-`, the bitwise operators `&`, `|`, `^` (Lua `~`), `~`, `<<`, `>>`, `==`, `<`, `<=`, a `toString()` method and (if `T` is not trivially destructible) a `__gc` handler that calls the destructor. Scripts do not get the metatable: `getmetatable(obj)` returns `false`, so no script can change a class's methods for the scripts after it (`debug.getmetatable` still reaches it).
+A C++ class becomes a Lua class in two steps: a `Lua::Describe<T>` says what scripts see of it, and `lua.binding.add<T>()` registers it in a `State`. The operators of `T` need no line in the description: `+`, `-`, `*`, `/`, unary `-`, the bitwise operators `&`, `|`, `^` (Lua `~`), `~`, `<<`, `>>`, `==`, `<`, `<=` and a `toString()` method are detected at compile time, and Lua's garbage collector calls the destructor.
 
 ## Minimal binding
 
-Class binding lives in its own header — include `<luaembed/Bind.hpp>` (it pulls in `<luaembed/State.hpp>` for you) in any translation unit that calls `state.binding.*`:
+Class binding lives in its own header — include `<luaembed/Bind.hpp>` (it pulls in `<luaembed/State.hpp>` for you) in any translation unit that calls `lua.binding.*`:
 
 ```c++
 #include <luaembed/Bind.hpp>
-#include <luaembed/Metatable.hpp>
 
 struct Vector {
     Vector(float ax = 0, float ay = 0) : x(ax), y(ay) {}
@@ -19,10 +18,20 @@ struct Vector {
     float y;
 };
 
+template <>
+struct Lua::Describe<Vector> {
+    static constexpr const char* name = "Vector"; // in Lua
+
+    static void members(Lua::Metatable<Vector>& mt) {
+        mt.constructor<float, float>();
+        mt.property<&Vector::x>("x");
+        mt.property<&Vector::y>("y");
+    }
+};
+
 int main() {
     Lua::State lua(Lua::State::LibBase);
-    Lua::Metatable<Vector>::registerMetatable(lua);
-    lua.binding.constructor<Vector, float, float>("Vector");
+    lua.binding.add<Vector>();
 
     lua.loadAndExecuteScript("v = Vector(1, 2) + Vector(3, 4)");
     auto v = lua.variables.read<Vector*>("v"); // std::optional<Vector*>
@@ -33,9 +42,105 @@ int main() {
 }
 ```
 
-`binding.constructor` creates a callable Lua table so `Vector(1, 2)` in Lua constructs the object directly into Lua-owned userdata — no extra copy, no factory function required.
+`constructor` creates a callable Lua table so `Vector(1, 2)` in Lua constructs the object directly into Lua-owned userdata — no extra copy, no factory function required.
 
 A C++ exception thrown by a bound constructor, method, property or operator becomes a Lua error (catchable with `pcall`): `C++ exception: <what()>` for a `std::exception`, `C++ exception: unknown` for anything else.
+
+## Describing a class
+
+`Describe<T>` is written once per class, next to the class (see [Where the description goes](#where-the-description-goes)). It has
+
+- `name`: the name scripts use,
+- `members`: a function that adds constructors, methods and properties to the class's metatable, `Lua::Metatable<T>`,
+- `Bases`, optional: `using Bases = Lua::Bases<Entity>;`, see [Inheritance](#inheritance).
+
+Enums are described as well, see [Enums](#enums).
+
+```c++
+struct Mode { bool fast = false; };
+struct Motor { Mode mode; };
+
+template <>
+struct Lua::Describe<Mode> {
+    static constexpr const char* name = "Mode";
+    static void members(Lua::Metatable<Mode>& mt) { mt.property<&Mode::fast>("fast"); }
+};
+
+template <>
+struct Lua::Describe<Motor> {
+    static constexpr const char* name = "Motor";
+    static void members(Lua::Metatable<Motor>& mt) { mt.property<&Motor::mode>("mode"); }
+};
+
+lua.binding.add<Motor, Mode>();
+```
+
+- Only the file that calls `add` needs the description; without it, `add` does not compile. All other files can pass the class to and from Lua: they find its metatable through the VM.
+- `add` registers the class and its bases, not the types its members use: `Mode` above is listed. The order does not matter. If a script reaches a type that was forgotten, the error names it: `class 'Mode' is not registered; call lua.binding.add<Mode>() first`.
+- A class already added to this `State` is skipped. If `members` throws, the class counts as not added.
+- Inside `struct Lua::Describe<...>` names are looked up in the namespace `Lua` first. A class of yours called `Table` or `State` is spelled `::Table` there.
+
+**Without a description**, `lua.binding.type<T>("Name")` registers the class and returns the same `Lua::Metatable<T>`. The shorter examples below use it:
+
+<!-- snippet-prelude
+struct Lamp { bool on = false; void toggle() { on = !on; } };
+-->
+```c++
+auto mt = lua.binding.type<Lamp>("Lamp");
+mt.constructor();
+mt.method<&Lamp::toggle>("toggle");
+```
+
+`Lua::Metatable<T>` is a short-lived handle and must not outlive the `State`. The metatable in Lua exists once per class and `State`; every object of the class uses it. Scripts do not get it: `getmetatable(obj)` returns `false`, so no script can change a class's methods for the scripts after it (`debug.getmetatable` still reaches it).
+
+### Where the description goes
+
+Declare it in the header of the class and define `members` in the .cpp file.
+The header includes only the light `<luaembed/Describe.hpp>`:
+
+```c++
+// Motor.hpp
+#include <luaembed/Describe.hpp>
+
+class Motor {
+public:
+    void start();
+};
+
+template <>
+struct Lua::Describe<Motor> {
+    static constexpr const char* name = "Motor";
+    static void members(Lua::Metatable<Motor>& mt);
+};
+```
+
+<!-- snippet-prelude
+class Motor {
+public:
+    void start();
+};
+template <>
+struct Lua::Describe<Motor> {
+    static constexpr const char* name = "Motor";
+    static void members(Lua::Metatable<Motor>& mt);
+};
+-->
+```c++
+// Motor.cpp
+#include <luaembed/Bind.hpp>
+
+void Lua::Describe<Motor>::members(Lua::Metatable<Motor>& mt) {
+    mt.constructor();
+    mt.method<&Motor::start>("start");
+}
+```
+
+The binding is then compiled once. Every other file that includes `Motor.hpp`
+compiles as fast as without Lua (measured with GCC: 150 ms, against 660 ms with
+`members` in the header). [`examples/classes/`](../examples/classes/) is laid
+out this way. With everything in the header, as in the short examples of this
+page, each file that includes it also compiles the binding: fine for a small
+program. An enum's description is data only and stays in the header.
 
 ## Member functions and data members
 
@@ -49,12 +154,12 @@ struct Vec {
     Vec scaled(float s) const { return Vec(x * s, y * s); }
 };
 
-Lua::Metatable<Vec>::registerMetatable(lua);
-lua.binding.constructor<Vec, float, float>("Vec");
-lua.binding.method<Vec, &Vec::length>("length");
-lua.binding.method<Vec, &Vec::scaled>("scaled");
-lua.binding.property<Vec, &Vec::x>("x");
-lua.binding.property<Vec, &Vec::y>("y");
+auto mt = lua.binding.type<Vec>("Vec");
+mt.constructor<float, float>();
+mt.method<&Vec::length>("length");
+mt.method<&Vec::scaled>("scaled");
+mt.property<&Vec::x>("x");
+mt.property<&Vec::y>("y");
 ```
 
 In Lua you can then do:
@@ -83,10 +188,11 @@ struct Account {
     int doubled() const { return balance * 2; }
 };
 
-lua.binding.property<Account, &Account::id>("id");                  // read-only (const)
-lua.binding.readOnlyProperty<Account, &Account::audits>("audits");  // read-only
-lua.binding.property<Account, &Account::getBalance, &Account::setBalance>("balance");
-lua.binding.property<Account, &Account::doubled>("doubled");        // computed, read-only
+auto mt = lua.binding.type<Account>("Account");
+mt.property<&Account::id>("id");                  // read-only (const)
+mt.readOnlyProperty<&Account::audits>("audits");  // read-only
+mt.property<&Account::getBalance, &Account::setBalance>("balance");
+mt.property<&Account::doubled>("doubled");        // computed, read-only
 ```
 
 Writing a read-only property raises `property 'id' is read-only`; writing an
@@ -150,24 +256,35 @@ value.
 
 ## Static fields and free functions
 
-`binding.staticField` and `binding.staticFunction` attach values or free functions to the constructor table, so calls like `Vec.EPSILON` or `Vec.fromAngle(pi)` work as well:
+`staticField` and `staticFunction` put values and functions into the class's global table, next to the constructor, so `Vec.EPSILON` or `Vec.fromAngle(pi)` work as well. The table is created by the first member that needs it; a class with neither a constructor nor statics has none.
 
 <!-- snippet-prelude
 struct Vec { float x, y; Vec(float ax, float ay) : x(ax), y(ay) {} };
 -->
 ```c++
 constexpr float kEpsilon = 1e-6f;
-lua.binding.staticField("Vec", "EPSILON", kEpsilon);
-
 Vec fromAngle(float radians) {
     return Vec(std::cos(radians), std::sin(radians));
 }
-lua.binding.staticFunction<&fromAngle>("Vec", "fromAngle");
+
+auto mt = lua.binding.type<Vec>("Vec");
+mt.staticField("EPSILON", kEpsilon);
+mt.staticFunction<&fromAngle>("fromAngle");
 ```
 
 ```lua
 print(Vec.EPSILON)          -- 1e-06
 local v = Vec.fromAngle(0)  -- Vec(1, 0)
+```
+
+A function that belongs to no class goes into any global table with
+`lua.binding.function`, which creates the table if needed:
+
+<!-- snippet-prelude
+double clamp(double value, double low, double high);
+-->
+```c++
+lua.binding.function<&clamp>("Util", "clamp");   // Lua: Util.clamp(x, 0, 1)
 ```
 
 ## Overloads
@@ -191,20 +308,20 @@ int parse(const char* text);
 int parse(const char* text, int base);
 -->
 ```c++
-Lua::Metatable<Vec2>::registerMetatable(lua);
+auto mt = lua.binding.type<Vec2>("Vec2");
 
 // Constructors: each signature as Lua::Args<...>
-lua.binding.constructor<Vec2, Lua::Args<>, Lua::Args<double, double>>("Vec2");
+mt.constructor<Lua::Args<>, Lua::Args<double, double>>();
 
 // Methods: Lua::resolve picks one function of a C++ overload set
-lua.binding.method<Vec2, Lua::resolve<Vec2(double) const>(&Vec2::scale),
-                         Lua::resolve<Vec2(double, double) const>(&Vec2::scale)>("scale");
-lua.binding.method<Vec2, Lua::resolve<void(int)>(&Vec2::move),
-                         Lua::resolve<void(const std::string&)>(&Vec2::move)>("move");
+mt.method<Lua::resolve<Vec2(double) const>(&Vec2::scale),
+          Lua::resolve<Vec2(double, double) const>(&Vec2::scale)>("scale");
+mt.method<Lua::resolve<void(int)>(&Vec2::move),
+          Lua::resolve<void(const std::string&)>(&Vec2::move)>("move");
 
 // Static functions
-lua.binding.staticFunction<Lua::resolve<int(const char*)>(&parse),
-                           Lua::resolve<int(const char*, int)>(&parse)>("Vec2", "parse");
+mt.staticFunction<Lua::resolve<int(const char*)>(&parse),
+                  Lua::resolve<int(const char*, int)>(&parse)>("parse");
 ```
 
 ```lua
@@ -214,14 +331,14 @@ v:move(2)                            -- move(int)
 v:move("up")                         -- move(const std::string&)
 ```
 
-Functions with different names need no `Lua::resolve`: `method<Vec2, &Vec2::scaleBy, &Vec2::scaleXY>("scale")`. A single function keeps its direct call, without any resolution cost.
+Functions with different names need no `Lua::resolve`: `mt.method<&Vec2::scaleBy, &Vec2::scaleXY>("scale")`. A single function keeps its direct call, without any resolution cost.
 
 **How the best match is found.** Every candidate is checked against the arguments with the rules its parameters are read with (the strict conversions above). Each argument then fits a parameter
 
 | rank | the argument is |
 |---|---|
 | exact | an integer for an integral (or enum) parameter, a float for `float` / `double`, a string, a boolean, a function, an object of exactly the parameter's class |
-| conversion | an integer-valued float for an integral parameter (`2.0` for `int`), an integer for `float` / `double`, an object of a class derived from the parameter's (`Bind::base`) |
+| conversion | an integer-valued float for an integral parameter (`2.0` for `int`), an integer for `float` / `double`, an object of a class derived from the parameter's (see [Inheritance](#inheritance)) |
 | loose | nil for a `std::optional` or `Lua::Options` parameter; any value for a `Lua::LuaRef` parameter |
 | missing | not given, for a trailing `std::optional` parameter |
 
@@ -246,16 +363,22 @@ converts only if it is a number with an integer value (`2` or `2.0`, not `"2"` o
 `2.5`) that fits the enum's underlying type (`257` into a `std::uint8_t`-based enum
 raises instead of truncating).
 
-`binding.enumeration` additionally creates a global table with the names and makes
+Describing the enum additionally creates a global table with the names and makes
 `E` accept only the listed values:
 
 ```c++
 enum class Color { Red = 1, Green = 2, Blue = 4 };
 void paint(Color c);
 
-lua.binding.enumeration<Color>("Color", {
-    {"Red", Color::Red}, {"Green", Color::Green}, {"Blue", Color::Blue}});
-lua.binding.staticFunction<&paint>("Color", "paint");
+template <>
+struct Lua::Describe<Color> {
+    static constexpr const char* name = "Color";
+    static constexpr std::pair<const char*, Color> values[] = {
+        {"Red", Color::Red}, {"Green", Color::Green}, {"Blue", Color::Blue}};
+};
+
+lua.binding.add<Color>();
+lua.binding.function<&paint>("Color", "paint");
 ```
 
 ```lua
@@ -268,8 +391,10 @@ for name, value in pairs(Color) do print(name, value) end
 
 With aliases (two names for one value) `Color(v)` returns the name bound first.
 
-For bit flags, whose combinations are not in the list, pass `EnumCheck::None`:
-the names are created, any integer is accepted.
+For bit flags, whose combinations are not in the list, add
+`static constexpr Lua::EnumCheck check = Lua::EnumCheck::None;`: the names are
+created, any integer is accepted. `binding.enumeration` does the same without a
+description:
 
 <!-- snippet-prelude
 enum class Perm : unsigned { Read = 1, Write = 2 };
@@ -285,20 +410,29 @@ messages use the C++ type name.
 
 ## Inheritance
 
-Declare each direct base with `binding.base<Derived, Base>()`. Both classes
-need a registered metatable:
+List each direct base in `Bases`; `add` registers them first:
 
 ```c++
 struct Shape  { virtual ~Shape() = default; virtual float area() const = 0; std::string name; };
 struct Circle : Shape { float radius; explicit Circle(float r) : radius(r) {} float area() const override; };
 
-Lua::Metatable<Shape>::registerMetatable(lua);
-Lua::Metatable<Circle>::registerMetatable(lua);
-lua.binding.base<Circle, Shape>();
+template <>
+struct Lua::Describe<Shape> {
+    static constexpr const char* name = "Shape";
+    static void members(Lua::Metatable<Shape>& mt) {
+        mt.method<&Shape::area>("area");
+        mt.property<&Shape::name>("name");
+    }
+};
 
-lua.binding.method<Shape, &Shape::area>("area");
-lua.binding.property<Shape, &Shape::name>("name");
-lua.binding.constructor<Circle, float>("Circle");
+template <>
+struct Lua::Describe<Circle> {
+    static constexpr const char* name = "Circle";
+    using Bases = Lua::Bases<Shape>;
+    static void members(Lua::Metatable<Circle>& mt) { mt.constructor<float>(); }
+};
+
+lua.binding.add<Circle>(); // Shape as well
 ```
 
 ```lua
@@ -310,24 +444,28 @@ print(c:area())      -- method bound on Shape, virtual call → Circle::area
 What a declared base gives you:
 
 - Methods and properties bound on the base are reachable on derived objects,
-  including members bound or re-bound after `base<>()` was called (lookups
+  including members bound or re-bound later (lookups
   follow the live base tables; nothing is copied). The derived class's
   own members — methods and properties alike — take precedence over
   inherited ones of the same name. Lookup order: own methods, own
   properties, inherited methods, inherited properties; with several bases,
-  in `base<>()` declaration order.
+  in declaration order.
 - A derived object is accepted wherever the base is expected: `const Base&`,
   `Base&`, `Base*`, `Base` by value, and `variables.read<Base*>`.
 - Chains are transitive (declare `B : A` and `C : B`, and `C` gets `A`'s
   members). Multiple inheritance works, including the pointer adjustment for
   a base that does not sit at offset 0.
 
+A member of the base is bound on the base: `mt.property<&Circle::name>` does
+not compile. Without descriptions, `mt.base<Shape>()` declares a base that is
+already registered.
+
 There is no downcast: a `Shape` passed where a `Circle` is expected is
 rejected. A non-virtual diamond (`D : B1, B2` with both deriving from `A`)
 holds two `A` subobjects; converting a `D` to `A` is rejected as ambiguous,
 as in C++. With `virtual` inheritance there is only one `A` and it works.
 Metamethods (operators, `__tostring`) are not inherited — they come
-from the derived class's own `registerMetatable`. A plain `Base*` parameter
+from the operators of the derived class itself. A plain `Base*` parameter
 rejects `nil`; use `std::optional<Base*>` for a nullable pointer.
 
 ## Collections: indexers, `pairs` and `#`
@@ -351,12 +489,12 @@ struct Modules {
 Modules& stationModules();
 -->
 ```c++
-Lua::Metatable<Module>::registerMetatable(lua);
-Lua::Metatable<Modules>::registerMetatable(lua);
-lua.binding.indexer<Modules, &Modules::byId>();       // modules["press-1"]
-lua.binding.indexer<Modules, &Modules::byAddress>();  // modules[0x12]
-lua.binding.keys<Modules, &Modules::ids>();           // pairs(modules)
-lua.binding.length<Modules, &Modules::count>();       // #modules
+lua.binding.type<Module>("Module");
+auto mt = lua.binding.type<Modules>("Modules");
+mt.indexer<&Modules::byId>();       // modules["press-1"]
+mt.indexer<&Modules::byAddress>();  // modules[0x12]
+mt.keys<&Modules::ids>();           // pairs(modules)
+mt.length<&Modules::count>();       // #modules
 lua.variables.write("modules", std::ref(stationModules()));
 ```
 
@@ -374,7 +512,7 @@ print(#modules)
 - Methods and properties come first: a method `count` hides the key
   `"count"`. Indexers are inherited like methods; `keys` and `length` belong
   to the class they are bound on.
-- `newIndexer<T, &T::assign>` handles `obj[key] = value` the same way
+- `mt.newIndexer<&T::assign>()` handles `obj[key] = value` the same way
   (`assign(key, value)`); a key no assigner takes raises "attempt to set
   unknown property".
 - `pairs` takes the key list when the loop starts and looks up each value
@@ -445,29 +583,21 @@ Not guaranteed to match across compilers (deterministic per compiler only):
 template instantiations (spelling of arguments differs) and types in
 anonymous namespaces. Two different anonymous-namespace types with the same
 name (e.g. `Item` in two .cpp files) would share one metatable, so the second
-`registerMetatable` on the same `lua_State` throws `std::logic_error`. For
-those — or to pick a custom name — specialize `Metatable<T>`:
+registration in the same `lua_State` throws `std::logic_error`. For those — or
+to pick a custom name — specialize `Lua::TypeName<T>`:
 
 <!-- snippet-prelude
 namespace myns { struct Grid {}; }
 -->
 ```c++
 template <>
-struct Lua::Metatable<myns::Grid> {
-	static const char* metatableName() { return "luaembed.Grid"; }
-
-	static void registerMetatable(Lua::State& state) {
-		Lua::detail::registerDefaultMetatable<myns::Grid>(state);
-	}
-
-	template <typename... Args>
-	static myns::Grid* create(Lua::State& state, Args&&... args) {
-		myns::Grid* obj = state.createUserData<myns::Grid>(std::forward<Args>(args)...);
-		state.assignMetaTable(metatableName());
-		return obj;
-	}
+struct Lua::TypeName<myns::Grid> {
+    static constexpr const char* value = "luaembed.Grid";
 };
 ```
+
+Unlike a description, this one belongs next to the class: every .cpp file that
+passes the class to or from Lua must see it.
 
 **GCC 8: bound classes in anonymous namespaces.** GCC 8 gives the wrappers
 LuaEmbed instantiates for members of an anonymous-namespace class (getters,
@@ -485,11 +615,11 @@ A bound object lives in Lua either as an **owned** value or as a **reference**:
 
 | Where the value comes from | What Lua gets |
 |---|---|
-| `binding.constructor`, a method/function returning `T` by value | owned copy; Lua's GC runs `~T` |
+| `constructor`, a method/function returning `T` by value | owned copy; Lua's GC runs `~T` |
 | a class-typed property (`obj.pos`) | reference to the member, anchored to `obj` |
 | a bound method returning `T&`, `const T&` or `T*` | reference to the result, anchored to `self` |
 | a free/static function returning `T&` / `T*` | owned copy (there is no owner to anchor to) |
-| `std::shared_ptr<T>` / `std::unique_ptr<T>`, `binding.sharedConstructor` | shared-owned reference, see [Smart pointers](#smart-pointers) |
+| `std::shared_ptr<T>` / `std::unique_ptr<T>`, `sharedConstructor` | shared-owned reference, see [Smart pointers](#smart-pointers) |
 | `std::reference_wrapper<T>` (`std::ref(obj)`) | non-owning reference, see [Non-owning references](#non-owning-references) |
 
 A reference writes through to the C++ object, so nested access behaves the
@@ -499,9 +629,11 @@ way it reads:
 struct Vec { float x, y; Vec(float ax, float ay) : x(ax), y(ay) {} };
 -->
 ```c++
-struct Body { Vec pos; Vec& position() { return pos; } };
-lua.binding.property<Body, &Body::pos>("pos");
-lua.binding.method<Body, &Body::position>("position");
+struct Body { Vec pos{0, 0}; Vec& position() { return pos; } };
+auto mt = lua.binding.type<Body>("Body");
+mt.constructor();
+mt.property<&Body::pos>("pos");
+mt.method<&Body::position>("position");
 ```
 
 ```lua
@@ -524,16 +656,15 @@ An owned value lives in Lua's userdata memory, which is aligned for 8 bytes
 only (Lua's `LUAI_MAXALIGN`): a more strictly aligned `T` (`alignas(16)`, SIMD
 types, `long double` on x86-64 Linux) is
 rejected at compile time when it would be stored by value. Hand those to Lua
-as `std::shared_ptr<T>` / `std::unique_ptr<T>` or `binding.sharedConstructor`.
+as `std::shared_ptr<T>` / `std::unique_ptr<T>` or `sharedConstructor`.
 
 Assigning to a class-typed property (`b.pos = other.pos`) copies the value
 into the member, as `operator=` would. Hosts reading a reference via
 `variables.read<T*>` get the address of the referenced object.
 
-If you specialize `Metatable<T>` with your own `registerMetatable` and install
-your own `__gc`, skip destruction for references:
-`if (!Lua::detail::ownsObject<T>(L, 1)) return 0;`. Specializations that call
-`registerDefaultMetatable<T>` need no change.
+To hand Lua a new object from a [native function](embedding-functions.md), use
+`lua.createObject<T>(args...)`: it constructs a `T` on top of the stack, owned
+by Lua.
 
 ## Smart pointers
 
@@ -551,7 +682,9 @@ std::unique_ptr<Item>  craft(int id);               // result: Lua takes ownersh
 void track(std::shared_ptr<Enemy> e);               // parameter: same control block
 void watch(std::weak_ptr<Enemy> e);                 // parameter: observe without owning
 
-lua.binding.sharedConstructor<Enemy, std::string>("Enemy");  // Enemy("orc") uses make_shared
+auto mt = lua.binding.type<Enemy>("Enemy");
+mt.sharedConstructor<std::string>();  // Enemy("orc") uses make_shared
+mt.staticFunction<&spawn>("spawn");
 lua.variables.write("boss", std::make_shared<Enemy>("Boss"));
 auto boss = lua.variables.read<std::shared_ptr<Enemy>>("boss");
 ```
@@ -570,11 +703,11 @@ print(rawequal(a, b))      --> true: same object, same Lua value
 | `std::unique_ptr<T, D>` | not supported (would take ownership from Lua) | Lua takes ownership, deleter included |
 | `std::weak_ptr<T>` | from a shared-owned value; `nil` → empty | not supported (push `lock()`) |
 
-- A `std::shared_ptr<T>` parameter accepts a derived object (`binding.base`)
+- A `std::shared_ptr<T>` parameter accepts a derived object (see [Inheritance](#inheritance))
   and shares its control block (aliasing constructor).
 - Only **shared-owned** values convert to `std::shared_ptr<T>`: objects pushed
   as `shared_ptr`/`unique_ptr` or created by `sharedConstructor`. An object
-  from `binding.constructor` or a reference to a member raises
+  from `constructor` or a reference to a member raises
   `... is not shared-owned`; take `T&` or `T*` for those.
 - `enable_shared_from_this` works for `sharedConstructor` objects.
 - A `std::unique_ptr` member stays owned by its object: it is bound read-only
@@ -615,7 +748,7 @@ Config g_config;
 std::reference_wrapper<Config> config() { return std::ref(g_config); }
 std::optional<std::reference_wrapper<Config>> find(const std::string& name);  // nullable
 
-lua.binding.staticFunction<&config>("Config", "get");
+lua.binding.function<&config>("Config", "get");
 lua.variables.write("cfg", std::ref(g_config));
 ```
 
@@ -657,13 +790,14 @@ struct Lua::Synchronize<Account> {
     static std::recursive_mutex& mutex(Account& a) { return a.mutex; }
 };
 
-lua.binding.method<Account, &Account::deposit>("deposit");
-lua.binding.property<Account, &Account::balance>("balance");
-lua.binding.lockGuard<Account>("locked");
+auto mt = lua.binding.type<Account>("Account");
+mt.method<&Account::deposit>("deposit");
+mt.property<&Account::balance>("balance");
+mt.lockGuard("locked");
 ```
 
 Each bound method, property (plain, read-only or computed) and metamethod
-(`Metatable<T>` operators, `__tostring`) then runs under the lock; binary
+(operators, `__tostring`) then runs under the lock; binary
 operators lock both operands with `std::scoped_lock`. C++ threads take the same
 mutex. Classes without a specialization are unchanged and pay nothing.
 

@@ -85,11 +85,10 @@ int pick(const char*) { return 2; }
 int testOverloads() {
     // Lua::Args and Lua::resolve, the spellings of overloaded bindings.
     Lua::State lua;
-    Lua::Metatable<ModVec>::registerMetatable(lua);
-    lua.binding.constructor<ModVec, Lua::Args<>, Lua::Args<double>>("ModVec");
+    auto mt = lua.binding.type<ModVec>("ModVec");
+    mt.constructor<Lua::Args<>, Lua::Args<double>>();
     lua.createTable("Util", [](Lua::Table&) {});
-    lua.binding.staticFunction<Lua::resolve<int(int)>(&pick),
-                               Lua::resolve<int(const char*)>(&pick)>("Util", "pick");
+    lua.binding.function<Lua::resolve<int(int)>(&pick), Lua::resolve<int(const char*)>(&pick)>("Util", "pick");
     lua.loadAndExecuteScript("v = ModVec(2.5); a = Util.pick(1); b = Util.pick('x')");
     auto v = lua.variables.read<ModVec*>("v");
     auto a = lua.variables.read<int>("a");

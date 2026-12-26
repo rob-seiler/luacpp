@@ -2,20 +2,21 @@
 #define LUAEMBED_BIND_HPP
 
 // Public header for class binding. Include this in translation units that
-// register C++ classes with Lua (state.binding.* / Bind::*). It pulls in a
-// complete State first, then defines the Bind templates against it — so the
+// register C++ classes with Lua (state.binding.*, Lua::Describe<T>). It pulls in
+// a complete State first, then defines the binding templates against it — so the
 // definitions live in an ordinary header included *after* State, instead of
 // being appended to <luaembed/State.hpp> as an .inl. State.hpp itself stays free
 // of binding implementation and does not need to be included for class binding
 // to work (this header includes it).
 
 #include "State.hpp"
-#include "Metatable.hpp"
 #include "Table.hpp"
 #include "Basics.hpp"
 #include "Function.hpp"
 #include "detail/ArgumentExtractor.hpp"
 #include "detail/CallGuard.hpp"
+#include "detail/CreateObject.hpp"
+#include "detail/Operators.hpp"
 #include "detail/Overload.hpp"
 #include "detail/PushResult.hpp"
 #include "Synchronize.hpp"
@@ -28,6 +29,8 @@
 #include <string>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -77,15 +80,23 @@ void addBaseToMetatable(lua_State* L,
                         ResolveFn resolve,
                         UpcastFn upcast);
 
+// Whether Binding::add has completed for a class (by metatable name) or an enum
+// (by type key) in this VM, and the note that it has.
+bool isClassDescribed(lua_State* L, const char* metatableName);
+void markClassDescribed(lua_State* L, const char* metatableName);
+bool isEnumDescribed(lua_State* L, const void* key);
+void markEnumDescribed(lua_State* L, const void* key);
+
 // Pops the value from the top of the stack and assigns it as a field on the
-// global table @p tableName. If @p tableName does not exist or is not a table,
-// the value is popped without effect.
+// global table @p tableName, created if missing. Throws std::runtime_error,
+// the value popped, if the global is something else.
 void assignTopToTableField(lua_State* L,
                            const char* tableName,
                            const char* fieldName);
 
 // Attaches an anonymous metatable carrying a single __call entry to the
-// global table @p tableName. The metatable is never registered by name, so
+// global table @p tableName, created if missing (throws std::runtime_error if
+// the global is something else). The metatable is never registered by name, so
 // no entry is added to the Lua registry — keeping the registry clean of
 // per-constructor scaffolding metatables.
 void setCallMetatableOnGlobal(lua_State* L,
@@ -93,18 +104,13 @@ void setCallMetatableOnGlobal(lua_State* L,
                               Basics::NativeFunction callFn);
 
 template <typename T, typename... Args, std::size_t... I>
-T* createInUserdataImpl(State& state, int startIdx, std::index_sequence<I...>) {
-	return state.createUserData<T>(ArgumentExtractor<Args>::extract(state.getState(), startIdx + static_cast<int>(I))...);
+void createInUserdata(lua_State* lvm, int startIdx, std::index_sequence<I...>) {
+	constructUserData<T>(lvm, ArgumentExtractor<Args>::extract(lvm, startIdx + static_cast<int>(I))...);
 }
 
 template <typename T, typename... Args, std::size_t... I>
 std::shared_ptr<T> makeSharedFromStack(lua_State* lvm, int startIdx, std::index_sequence<I...>) {
 	return std::make_shared<T>(ArgumentExtractor<Args>::extract(lvm, startIdx + static_cast<int>(I))...);
-}
-
-template <typename T, typename... Args>
-T* createInUserdata(State& state, int startIdx) {
-	return createInUserdataImpl<T, Args...>(state, startIdx, std::index_sequence_for<Args...>{});
 }
 
 template <typename M> struct MethodTraits;
@@ -157,8 +163,7 @@ int invokeMethod(lua_State* lvm, std::index_sequence<I...>) {
 			R result = (self->*Method)(
 				ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
 					::extract(lvm, 2 + static_cast<int>(I))...);
-			CallState call(lvm);
-			return pushResultAnchored(call, std::forward<R>(result), 1);
+			return pushResultAnchored(lvm, std::forward<R>(result), 1);
 		}
 	});
 }
@@ -189,8 +194,7 @@ int propertyGetter(lua_State* lvm) {
 		// reference anchored to `self` (stack index 1), so `obj.pos.x = 5` writes
 		// through to obj and `obj` outlives `pos`. Everything else — including
 		// the contents of a std::optional field — is pushed by value.
-		CallState call(lvm);
-		pushResultAnchored(call, self->*Field, 1);
+		pushResultAnchored(lvm, self->*Field, 1);
 		return 1;
 	});
 }
@@ -227,8 +231,7 @@ int computedGetter(lua_State* lvm) {
 		[[maybe_unused]] auto lock = lockObject(*self); // Synchronize<T>, if any
 		checkValid(*self);
 		R result = (self->*Getter)();
-		CallState call(lvm);
-		pushResultAnchored(call, std::forward<R>(result), 1);
+		pushResultAnchored(lvm, std::forward<R>(result), 1);
 		return 1;
 	});
 }
@@ -261,7 +264,8 @@ void bindProperty(State& state, const char* name) {
 	if constexpr (std::is_member_object_pointer_v<GetterT>) {
 		using FieldType = typename PropertyTraits<GetterT>::FieldType;
 		static_assert(std::is_same_v<typename PropertyTraits<GetterT>::ClassType, T>,
-		              "Field must be a member of T");
+		              "luaembed: not a member of the bound class itself; bind a member of "
+		              "a base class on that base (Lua::Describe<T>::Bases)");
 		static_assert(std::is_null_pointer_v<SetterT>,
 		              "luaembed: a data-member property takes no setter");
 		getter = &propertyGetter<Getter>;
@@ -282,18 +286,20 @@ void bindProperty(State& state, const char* name) {
 		static_assert(std::is_member_function_pointer_v<GetterT>,
 		              "luaembed: a property is a data member or a getter member function");
 		static_assert(std::is_same_v<typename MethodTraits<GetterT>::ClassType, T>,
-		              "Getter must be a member function of T");
+		              "luaembed: not a member of the bound class itself; bind a member of "
+		              "a base class on that base (Lua::Describe<T>::Bases)");
 		getter = &computedGetter<Getter>;
 		if constexpr (!std::is_null_pointer_v<SetterT>) {
 			static_assert(!ForceReadOnly);
 			static_assert(std::is_member_function_pointer_v<SetterT>,
 			              "luaembed: a property setter is a member function");
 			static_assert(std::is_same_v<typename MethodTraits<SetterT>::ClassType, T>,
-			              "Setter must be a member function of T");
+			              "luaembed: not a member of the bound class itself; bind a member of "
+			              "a base class on that base (Lua::Describe<T>::Bases)");
 			setter = &computedSetter<Setter>;
 		}
 	}
-	addPropertyToMetatable(state.getState(), Metatable<T>::metatableName(), name,
+	addPropertyToMetatable(state.getState(), metatableName<T>(), name,
 	                       getter, setter);
 }
 
@@ -340,8 +346,7 @@ int indexerWrapper(lua_State* lvm) {
 			return 1;
 		}
 		R result = (self->*Lookup)(*key);
-		CallState call(lvm);
-		pushResultAnchored(call, std::forward<R>(result), 1);
+		pushResultAnchored(lvm, std::forward<R>(result), 1);
 		return 1;
 	});
 }
@@ -433,8 +438,7 @@ int invokeFreeFunction(lua_State* lvm, std::index_sequence<I...>) {
 		} else {
 			R result = Fn(ArgumentExtractor<std::tuple_element_t<I, ArgsTuple>>
 			                  ::extract(lvm, 1 + static_cast<int>(I))...);
-			CallState call(lvm);
-			return pushResult(call, std::forward<R>(result));
+			return pushResult(lvm, std::forward<R>(result));
 		}
 	});
 }
@@ -449,13 +453,12 @@ int freeFunctionWrapper(lua_State* lvm) {
 template <typename T, typename... A>
 int constructWrapper(lua_State* lvm) {
 	return callCatching(lvm, [lvm]() -> int {
-		State L(lvm);
 		// Exactly one slot per parameter: a missing argument reads as nil,
 		// not as the metatable pushed below.
 		setArgumentSlots(lvm, 1 + static_cast<int>(sizeof...(A)));
 		// Metatable first: an object that exists has its __gc (#73).
-		pushMetatableForNew(lvm, typeKey<T>(), Metatable<T>::metatableName());
-		createInUserdata<T, A...>(L, 2);
+		pushMetatableForNew(lvm, typeKey<T>(), metatableName<T>());
+		createInUserdata<T, A...>(lvm, 2, std::index_sequence_for<A...>{});
 		attachPushedMetatable(lvm);
 		return 1;
 	});
@@ -529,158 +532,289 @@ constexpr bool distinctCandidates() {
 	return distinctSignatures<typename Candidates::Params...>();
 }
 
-} // namespace detail
-
-template <typename T, typename... Args>
-void Bind::constructor(State& state, const char* name) {
-	state.createTable(name, [](Table&) { /* empty constructor table */ });
-	detail::setCallMetatableOnGlobal(state.getState(), name, detail::constructorFunction<T, false, Args...>());
+// The C function of one free function or an overload set.
+template <auto... Fns>
+Basics::NativeFunction freeFunction() {
+	static_assert(sizeof...(Fns) > 0, "luaembed: name at least one function");
+	if constexpr (sizeof...(Fns) == 1) {
+		return &freeFunctionWrapper<Fns...>;
+	} else {
+		static_assert(distinctCandidates<FunctionCandidate<Fns>...>(),
+		              "luaembed: two overloads with the same parameter types");
+		return &overloadWrapper<1, FunctionCandidate<Fns>...>;
+	}
 }
 
-template <typename T>
-void Bind::lockGuard(State& state, const char* name) {
-	static_assert(detail::is_synchronized_v<T>,
-	              "luaembed: Bind::lockGuard<T> needs a Lua::Synchronize<T> specialization");
-	detail::addMethodToMetatable(state.getState(), Metatable<T>::metatableName(), name,
-	                             &detail::lockGuardWrapper<T>);
-}
-
-template <typename E>
-void Bind::enumeration(State& state, const char* name,
-                       std::initializer_list<std::pair<const char*, E>> values,
-                       EnumCheck check) {
-	static_assert(std::is_enum_v<E>, "luaembed: Bind::enumeration needs an enum type");
+template <typename E, typename Values>
+void bindEnumeration(State& state, const char* name, const Values& values, EnumCheck check) {
+	static_assert(std::is_enum_v<E>, "luaembed: enumeration needs an enum type");
 	std::vector<const char*>  names;
 	std::vector<std::int64_t> ints;
-	names.reserve(values.size());
-	ints.reserve(values.size());
+	names.reserve(std::size(values));
+	ints.reserve(std::size(values));
 	for (const auto& [valueName, value] : values) {
 		names.push_back(valueName);
 		ints.push_back(static_cast<std::int64_t>(static_cast<std::underlying_type_t<E>>(value)));
 	}
-	detail::registerEnum(state.getState(), detail::typeKey<E>(), name,
-	                     names.data(), ints.data(), names.size(), check == EnumCheck::Values);
+	registerEnum(state.getState(), typeKey<E>(), name,
+	             names.data(), ints.data(), names.size(), check == EnumCheck::Values);
 }
 
-template <typename T, typename... Args>
-void Bind::sharedConstructor(State& state, const char* name) {
-	static_assert(detail::is_bound_class_v<T>, "luaembed: sharedConstructor needs a bound class");
-	state.createTable(name, [](Table&) { /* empty constructor table */ });
-	detail::setCallMetatableOnGlobal(state.getState(), name, detail::constructorFunction<T, true, Args...>());
+// What a Lua::Describe<T> specialization has.
+template <typename T, typename = void>
+struct is_described : std::false_type {};
+template <typename T>
+struct is_described<T, std::void_t<decltype(sizeof(Describe<T>))>> : std::true_type {};
+
+template <typename T, typename = void>
+struct describes_name : std::false_type {};
+template <typename T>
+struct describes_name<T, std::void_t<decltype(Describe<T>::name)>>
+	: std::is_convertible<decltype(Describe<T>::name), const char*> {};
+
+template <typename T, typename = void>
+struct describes_members : std::false_type {};
+template <typename T>
+struct describes_members<T, std::void_t<decltype(Describe<T>::members(std::declval<Metatable<T>&>()))>>
+	: std::true_type {};
+
+template <typename T, typename = void>
+struct describes_values : std::false_type {};
+template <typename T>
+struct describes_values<T, std::void_t<decltype(Describe<T>::values)>> : std::true_type {};
+
+template <typename T, typename = void>
+struct described_check {
+	static constexpr EnumCheck value = EnumCheck::Values;
+};
+template <typename T>
+struct described_check<T, std::void_t<decltype(Describe<T>::check)>> {
+	static constexpr EnumCheck value = Describe<T>::check;
+};
+
+template <typename B> struct is_bases : std::false_type {};
+template <typename... B> struct is_bases<Bases<B...>> : std::true_type {};
+
+template <typename T, typename = void>
+struct described_bases {
+	using type = Bases<>;
+};
+template <typename T>
+struct described_bases<T, std::void_t<typename Describe<T>::Bases>> {
+	using type = typename Describe<T>::Bases;
+	static_assert(is_bases<type>::value,
+	              "luaembed: Describe<T>::Bases is a Lua::Bases<...> list of base classes");
+};
+
+} // namespace detail
+
+// ---------------------------------------------------------------------------
+// Metatable<T>
+// ---------------------------------------------------------------------------
+
+template <typename T>
+Metatable<T>::Metatable(State& state, const char* name) : m_state(state), m_name(name) {
+	static_assert(detail::is_bound_class_v<T>,
+	              "luaembed: only classes are bound by a metatable (not enums, std::string, "
+	              "smart pointers, ...)");
+	detail::registerClassMetatable<T>(state);
 }
 
-template <typename T, auto... Methods>
-void Bind::method(State& state, const char* name) {
-	static_assert(sizeof...(Methods) > 0, "luaembed: Bind::method needs a member function");
+template <typename T>
+template <typename... Args>
+void Metatable<T>::constructor() {
+	detail::setCallMetatableOnGlobal(m_state.getState(), m_name.c_str(),
+	                                 detail::constructorFunction<T, false, Args...>());
+}
+
+template <typename T>
+template <typename... Args>
+void Metatable<T>::sharedConstructor() {
+	detail::setCallMetatableOnGlobal(m_state.getState(), m_name.c_str(),
+	                                 detail::constructorFunction<T, true, Args...>());
+}
+
+template <typename T>
+void Metatable<T>::lockGuard(const char* name) {
+	static_assert(detail::is_synchronized_v<T>,
+	              "luaembed: lockGuard needs a Lua::Synchronize<T> specialization");
+	detail::addMethodToMetatable(m_state.getState(), detail::metatableName<T>(), name,
+	                             &detail::lockGuardWrapper<T>);
+}
+
+template <typename T>
+template <auto... Methods>
+void Metatable<T>::method(const char* name) {
+	static_assert(sizeof...(Methods) > 0, "luaembed: method needs a member function");
 	static_assert((std::is_same_v<typename detail::MethodTraits<decltype(Methods)>::ClassType, T> && ...),
-	              "Method must be a member function of T");
+	              "luaembed: not a member of the bound class itself; bind a member of a base "
+	              "class on that base (Lua::Describe<T>::Bases)");
 	Basics::NativeFunction function = nullptr;
 	if constexpr (sizeof...(Methods) == 1) {
-		function = &detail::methodWrapper<Methods...>; // the direct call, as before
+		function = &detail::methodWrapper<Methods...>; // the direct call
 	} else {
 		static_assert(detail::distinctCandidates<detail::MethodCandidate<Methods>...>(),
 		              "luaembed: two overloads with the same parameter types");
 		function = &detail::overloadWrapper<2, detail::MethodCandidate<Methods>...>;
 	}
-	detail::addMethodToMetatable(state.getState(), Metatable<T>::metatableName(), name, function);
+	detail::addMethodToMetatable(m_state.getState(), detail::metatableName<T>(), name, function);
 }
 
-template <typename T, auto Getter, auto Setter>
-void Bind::property(State& state, const char* name) {
-	detail::bindProperty<T, Getter, Setter, false>(state, name);
+template <typename T>
+template <auto Getter, auto Setter>
+void Metatable<T>::property(const char* name) {
+	detail::bindProperty<T, Getter, Setter, false>(m_state, name);
 }
 
-template <typename T, auto Getter>
-void Bind::readOnlyProperty(State& state, const char* name) {
-	detail::bindProperty<T, Getter, nullptr, true>(state, name);
+template <typename T>
+template <auto Getter>
+void Metatable<T>::readOnlyProperty(const char* name) {
+	detail::bindProperty<T, Getter, nullptr, true>(m_state, name);
 }
 
-template <typename Derived, typename Base>
-void Bind::base(State& state) {
-	static_assert(!std::is_same_v<Derived, Base>, "luaembed: a class cannot be its own base");
-	static_assert(std::is_base_of_v<Base, Derived>,
-	              "luaembed: Bind::base<Derived, Base> requires Base to be a base class of Derived");
-	static_assert(detail::is_bound_class_v<Derived> && detail::is_bound_class_v<Base>,
-	              "luaembed: Bind::base needs two bound classes");
+template <typename T>
+template <typename Base>
+void Metatable<T>::base() {
+	static_assert(!std::is_same_v<T, Base>, "luaembed: a class cannot be its own base");
+	static_assert(std::is_base_of_v<Base, T>,
+	              "luaembed: a declared base must be a base class of the bound class");
+	static_assert(detail::is_bound_class_v<Base>, "luaembed: a declared base must be a bound class");
 	detail::addBaseToMetatable(
-		state.getState(),
-		Metatable<Derived>::metatableName(),
-		Metatable<Base>::metatableName(),
-		&detail::resolveErased<Derived>,
-		&detail::upcastErased<Derived, Base>);
+		m_state.getState(),
+		detail::metatableName<T>(),
+		detail::metatableName<Base>(),
+		&detail::resolveErased<T>,
+		&detail::upcastErased<T, Base>);
 }
 
-template <typename T, auto Lookup>
-void Bind::indexer(State& state) {
+template <typename T>
+template <auto Lookup>
+void Metatable<T>::indexer() {
 	using Traits = detail::MethodTraits<decltype(Lookup)>;
 	using R      = typename Traits::ReturnType;
 	static_assert(std::is_same_v<typename Traits::ClassType, T>,
-	              "luaembed: the indexer must be a member function of T");
+	              "luaembed: the indexer must be a member function of the bound class");
 	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 1,
 	              "luaembed: an indexer takes exactly one parameter, the key");
 	static_assert(!std::is_void_v<R>, "luaembed: an indexer returns the value for the key");
 	static_assert(!detail::is_tuple_like_v<detail::remove_cvref_t<R>>,
 	              "luaembed: an indexer returns exactly one Lua value");
 	using K = std::tuple_element_t<0, typename Traits::ArgsTuple>;
-	detail::addIndexerToMetatable(state.getState(), Metatable<T>::metatableName(), "__indexers",
+	detail::addIndexerToMetatable(m_state.getState(), detail::metatableName<T>(), "__indexers",
 	                              detail::indexKindOf<K>(), &detail::indexerWrapper<Lookup>);
 }
 
-template <typename T, auto Assign>
-void Bind::newIndexer(State& state) {
+template <typename T>
+template <auto Assign>
+void Metatable<T>::newIndexer() {
 	using Traits = detail::MethodTraits<decltype(Assign)>;
 	static_assert(std::is_same_v<typename Traits::ClassType, T>,
-	              "luaembed: the assigner must be a member function of T");
+	              "luaembed: the assigner must be a member function of the bound class");
 	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 2,
 	              "luaembed: an assigner takes the key and the value");
 	using K = std::tuple_element_t<0, typename Traits::ArgsTuple>;
-	detail::addIndexerToMetatable(state.getState(), Metatable<T>::metatableName(), "__newindexers",
+	detail::addIndexerToMetatable(m_state.getState(), detail::metatableName<T>(), "__newindexers",
 	                              detail::indexKindOf<K>(), &detail::newIndexerWrapper<Assign>);
 }
 
-template <typename T, auto KeyList>
-void Bind::keys(State& state) {
+template <typename T>
+template <auto KeyList>
+void Metatable<T>::keys() {
 	using Traits = detail::MethodTraits<decltype(KeyList)>;
 	static_assert(std::is_same_v<typename Traits::ClassType, T>,
-	              "luaembed: the key list must be a member function of T");
+	              "luaembed: the key list must be a member function of the bound class");
 	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 0,
 	              "luaembed: the key list member takes no parameters");
-	detail::addMetamethodToMetatable(state.getState(), Metatable<T>::metatableName(), "__pairs",
+	detail::addMetamethodToMetatable(m_state.getState(), detail::metatableName<T>(), "__pairs",
 	                                 &detail::keysWrapper<KeyList>);
 }
 
-template <typename T, auto Size>
-void Bind::length(State& state) {
+template <typename T>
+template <auto Size>
+void Metatable<T>::length() {
 	using Traits = detail::MethodTraits<decltype(Size)>;
 	static_assert(std::is_same_v<typename Traits::ClassType, T>,
-	              "luaembed: the length must be a member function of T");
+	              "luaembed: the length must be a member function of the bound class");
 	static_assert(std::tuple_size_v<typename Traits::ArgsTuple> == 0,
 	              "luaembed: the length member takes no parameters");
-	detail::addMetamethodToMetatable(state.getState(), Metatable<T>::metatableName(), "__len",
+	detail::addMetamethodToMetatable(m_state.getState(), detail::metatableName<T>(), "__len",
 	                                 &detail::lengthWrapper<Size>);
 }
 
+template <typename T>
 template <typename V>
-void Bind::staticField(State& state, const char* tableName, const char* fieldName, V value) {
+void Metatable<T>::staticField(const char* name, V value) {
 	static_assert(!detail::is_tuple_like_v<V>,
 	              "luaembed: a static field holds exactly one Lua value");
-	detail::pushResult(state, std::forward<V>(value));
-	detail::assignTopToTableField(state.getState(), tableName, fieldName);
+	detail::pushResult(m_state.getState(), std::forward<V>(value));
+	detail::assignTopToTableField(m_state.getState(), m_name.c_str(), name);
+}
+
+template <typename T>
+template <auto... Fns>
+void Metatable<T>::staticFunction(const char* name) {
+	Basics::pushCFunction(m_state.getState(), detail::freeFunction<Fns...>());
+	detail::assignTopToTableField(m_state.getState(), m_name.c_str(), name);
+}
+
+// ---------------------------------------------------------------------------
+// Binding
+// ---------------------------------------------------------------------------
+
+template <typename T>
+Metatable<T> Binding::type(const char* name) {
+	return Metatable<T>(m_state, name);
+}
+
+template <typename E>
+void Binding::enumeration(const char* name, std::initializer_list<std::pair<const char*, E>> values,
+                          EnumCheck check) {
+	detail::bindEnumeration<E>(m_state, name, values, check);
 }
 
 template <auto... Fns>
-void Bind::staticFunction(State& state, const char* tableName, const char* funcName) {
-	static_assert(sizeof...(Fns) > 0, "luaembed: Bind::staticFunction needs a function");
-	Basics::NativeFunction function = nullptr;
-	if constexpr (sizeof...(Fns) == 1) {
-		function = &detail::freeFunctionWrapper<Fns...>;
-	} else {
-		static_assert(detail::distinctCandidates<detail::FunctionCandidate<Fns>...>(),
-		              "luaembed: two overloads with the same parameter types");
-		function = &detail::overloadWrapper<1, detail::FunctionCandidate<Fns>...>;
+void Binding::function(const char* table, const char* name) {
+	Basics::pushCFunction(m_state.getState(), detail::freeFunction<Fns...>());
+	detail::assignTopToTableField(m_state.getState(), table, name);
+}
+
+template <typename T, typename... B>
+void Binding::addBases([[maybe_unused]] Metatable<T>& metatable, Bases<B...>) {
+	(addOne<B>(), ...);
+	(metatable.template base<B>(), ...);
+}
+
+template <typename T>
+void Binding::addOne() {
+	static_assert(detail::is_described<T>::value,
+	              "luaembed: no Lua::Describe<T> for a type passed to binding.add (or for one of "
+	              "its Bases); include the header with its specialization");
+	if constexpr (detail::is_described<T>::value) {
+		static_assert(detail::describes_name<T>::value,
+		              "luaembed: Describe<T> needs `static constexpr const char* name`");
+		if constexpr (std::is_enum_v<T>) {
+			static_assert(detail::describes_values<T>::value,
+			              "luaembed: Describe<T> of an enum needs `static constexpr "
+			              "std::pair<const char*, T> values[]`");
+			lua_State* const lvm = m_state.getState();
+			if (detail::isEnumDescribed(lvm, detail::typeKey<T>())) return;
+			detail::bindEnumeration<T>(m_state, Describe<T>::name, Describe<T>::values,
+			                           detail::described_check<T>::value);
+			detail::markEnumDescribed(lvm, detail::typeKey<T>());
+		} else {
+			static_assert(detail::describes_members<T>::value,
+			              "luaembed: Describe<T> of a class needs "
+			              "`static void members(Lua::Metatable<T>& mt)`");
+			// Before the lookup by name: another type must not pass for T.
+			detail::claimClassName<T>(m_state);
+			lua_State* const lvm = m_state.getState();
+			if (detail::isClassDescribed(lvm, detail::metatableName<T>())) return;
+			Metatable<T> metatable(m_state, Describe<T>::name);
+			addBases(metatable, typename detail::described_bases<T>::type{});
+			Describe<T>::members(metatable);
+			detail::markClassDescribed(lvm, detail::metatableName<T>());
+		}
 	}
-	Basics::pushCFunction(state.getState(), function);
-	detail::assignTopToTableField(state.getState(), tableName, funcName);
 }
 
 } // namespace Lua

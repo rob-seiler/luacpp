@@ -6,7 +6,7 @@
 // Several class types are *values* to Lua, not bound classes: std::string and
 // friends map to Lua strings, std::optional<T> to "T or nil", std::tuple /
 // std::pair to multiple values. Only what is left — a class with no Lua value
-// mapping — lives in Lua as userdata under Metatable<T>. Keeping that decision
+// mapping — lives in Lua as userdata with a metatable. Keeping that decision
 // in one trait stops "is a class" from silently meaning "is userdata".
 
 #include "../Basics.hpp"
@@ -84,7 +84,7 @@ template <> struct is_array_view<AnyArrayView> : std::true_type {};
 template <typename T>
 inline constexpr bool is_array_view_v = is_array_view<remove_cvref_t<T>>::value;
 
-/// A class type that lives in Lua as userdata with Metatable<T>.
+/// A class type that lives in Lua as userdata with a metatable.
 template <typename T>
 inline constexpr bool is_bound_class_v =
 	std::is_class_v<remove_cvref_t<T>> &&

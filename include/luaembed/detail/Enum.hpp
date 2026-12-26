@@ -2,7 +2,7 @@
 #define LUAEMBED_DETAIL_ENUM_HPP
 
 // Internal header — enums travel as Lua integers. Binding an enumeration
-// (Bind::enumeration) records its values in the registry under the enum's
+// (Binding::enumeration) records its values in the registry under the enum's
 // type key; extraction then accepts only those values (unless binding chose
 // EnumCheck::None, e.g. for bit flags). Unbound enums accept any integer.
 
@@ -29,7 +29,7 @@ std::int64_t checkEnumValue(lua_State* state, int index, const void* key,
 bool testEnumValue(lua_State* state, int index, const void* key, EnumRange range,
                    std::int64_t& out);
 
-// Records the bound values of an enum (see Bind::enumeration) and creates the
+// Records the bound values of an enum (see Binding::enumeration) and creates the
 // global table @p luaName with one field per name. With @p checked false only
 // the names are created; any integer passes.
 void registerEnum(lua_State* state, const void* key, const char* luaName,

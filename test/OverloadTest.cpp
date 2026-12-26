@@ -95,33 +95,27 @@ struct OverloadTest : ::testing::Test {
 	Probe probe;
 
 	OverloadTest() {
-		Metatable<Shape>::registerMetatable(lua);
-		Metatable<Circle>::registerMetatable(lua);
-		Metatable<Square>::registerMetatable(lua);
-		Metatable<Ring>::registerMetatable(lua);
-		lua.binding.base<Circle, Shape>();
-		lua.binding.base<Square, Shape>();
-		lua.binding.base<Ring, Circle>();
-		lua.binding.constructor<Shape>("Shape");
-		lua.binding.constructor<Circle>("Circle");
-		lua.binding.constructor<Square>("Square");
-		lua.binding.constructor<Ring>("Ring");
+		auto shapeMt = lua.binding.type<Shape>("Shape");
+		auto circleMt = lua.binding.type<Circle>("Circle");
+		auto squareMt = lua.binding.type<Square>("Square");
+		auto ringMt = lua.binding.type<Ring>("Ring");
+		circleMt.base<Shape>();
+		squareMt.base<Shape>();
+		ringMt.base<Circle>();
+		shapeMt.constructor();
+		circleMt.constructor();
+		squareMt.constructor();
+		ringMt.constructor();
 
-		Metatable<Probe>::registerMetatable(lua);
-		lua.binding.method<Probe, resolve<void(int)>(&Probe::num), resolve<void(double)>(&Probe::num)>("num");
-		lua.binding.method<Probe, resolve<void(const std::string&)>(&Probe::text),
-		                   resolve<void(double)>(&Probe::text)>("text");
-		lua.binding.method<Probe, resolve<void(const Shape&)>(&Probe::shape),
-		                   resolve<void(const Circle&)>(&Probe::shape)>("shape");
-		lua.binding.method<Probe, resolve<void(int)>(&Probe::arity),
-		                   resolve<void(int, std::optional<int>)>(&Probe::arity)>("arity");
-		lua.binding.method<Probe, resolve<void(int, double)>(&Probe::cross),
-		                   resolve<void(double, int)>(&Probe::cross)>("cross");
-		lua.binding.method<Probe, resolve<void(int)>(&Probe::any), resolve<void(LuaRef)>(&Probe::any)>("any");
-		lua.binding.method<Probe, resolve<void(std::function<void()>)>(&Probe::callback),
-		                   resolve<void(double)>(&Probe::callback)>("callback");
-		lua.binding.method<Probe, resolve<void(int)>(&Probe::fails),
-		                   resolve<void(const std::string&)>(&Probe::fails)>("fails");
+		auto probeMt = lua.binding.type<Probe>("Probe");
+		probeMt.method<resolve<void(int)>(&Probe::num), resolve<void(double)>(&Probe::num)>("num");
+		probeMt.method<resolve<void(const std::string&)>(&Probe::text), resolve<void(double)>(&Probe::text)>("text");
+		probeMt.method<resolve<void(const Shape&)>(&Probe::shape), resolve<void(const Circle&)>(&Probe::shape)>("shape");
+		probeMt.method<resolve<void(int)>(&Probe::arity), resolve<void(int, std::optional<int>)>(&Probe::arity)>("arity");
+		probeMt.method<resolve<void(int, double)>(&Probe::cross), resolve<void(double, int)>(&Probe::cross)>("cross");
+		probeMt.method<resolve<void(int)>(&Probe::any), resolve<void(LuaRef)>(&Probe::any)>("any");
+		probeMt.method<resolve<void(std::function<void()>)>(&Probe::callback), resolve<void(double)>(&Probe::callback)>("callback");
+		probeMt.method<resolve<void(int)>(&Probe::fails), resolve<void(const std::string&)>(&Probe::fails)>("fails");
 		lua.variables.write("p", std::ref(probe));
 	}
 
@@ -232,10 +226,10 @@ struct One {
 };
 
 TEST_F(OverloadTest, OverloadedConstructors) {
-	Metatable<Vec>::registerMetatable(lua);
-	lua.binding.constructor<Vec, Args<>, Args<double>, Args<double, double>>("Vec");
-	lua.binding.property<Vec, &Vec::made>("made");
-	lua.binding.property<Vec, &Vec::y>("y");
+	auto mt = lua.binding.type<Vec>("Vec");
+	mt.constructor<Args<>, Args<double>, Args<double, double>>();
+	mt.property<&Vec::made>("made");
+	mt.property<&Vec::y>("y");
 	EXPECT_EQ(lua.loadAndExecuteScript(R"(
 		assert(Vec().made == "default")
 		assert(Vec(2).made == "scalar")
@@ -250,9 +244,9 @@ TEST_F(OverloadTest, OverloadedConstructors) {
 }
 
 TEST_F(OverloadTest, OverloadedSharedConstructors) {
-	Metatable<Vec>::registerMetatable(lua);
-	lua.binding.sharedConstructor<Vec, Args<>, Args<double, double>>("Vec");
-	lua.binding.property<Vec, &Vec::made>("made");
+	auto mt = lua.binding.type<Vec>("Vec");
+	mt.sharedConstructor<Args<>, Args<double, double>>();
+	mt.property<&Vec::made>("made");
 	EXPECT_EQ(lua.loadAndExecuteScript("assert(Vec().made == 'default' and Vec(1, 2).made == 'xy')"),
 	          Status::Ok)
 		<< lastMessage(log);
@@ -260,8 +254,7 @@ TEST_F(OverloadTest, OverloadedSharedConstructors) {
 
 TEST_F(OverloadTest, OverloadedStaticFunctions) {
 	lua.createTable("Util", [](Table&) {});
-	lua.binding.staticFunction<resolve<int(const char*)>(&parse), resolve<int(const char*, int)>(&parse)>(
-		"Util", "parse");
+	lua.binding.function<resolve<int(const char*)>(&parse), resolve<int(const char*, int)>(&parse)>("Util", "parse");
 	EXPECT_EQ(lua.loadAndExecuteScript("assert(Util.parse('42') == 42 and Util.parse('ff', 16) == 255)"),
 	          Status::Ok)
 		<< lastMessage(log);
@@ -273,8 +266,8 @@ TEST_F(OverloadTest, OverloadedStaticFunctions) {
 }
 
 TEST_F(OverloadTest, SingleRegistrationIgnoresExtraArguments) {
-	Metatable<One>::registerMetatable(lua);
-	lua.binding.method<One, &One::set>("set");
+	auto mt = lua.binding.type<One>("One");
+	mt.method<&One::set>("set");
 	One one;
 	lua.variables.write("one", std::ref(one));
 	EXPECT_EQ(lua.loadAndExecuteScript("one:set(5, 'extra')"), Status::Ok) << lastMessage(log);

@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 #include <lua/lua.hpp>
 
@@ -75,8 +74,8 @@ TEST(DestructorTest, NonTrivialDestructor_IsCalled) {
 
     {
         State lua(State::LibBase);
-        Metatable<ResourceHolder>::registerMetatable(lua);
-        lua.binding.constructor<ResourceHolder, int>("Resource");
+        auto mt = lua.binding.type<ResourceHolder>("Resource");
+        mt.constructor<int>();
 
         // Create objects in Lua
         const char* src = R"(
@@ -101,8 +100,8 @@ TEST(DestructorTest, ForceGarbageCollection) {
     g_destructorCalls = 0;
 
     State lua(State::LibBase);
-    Metatable<ResourceHolder>::registerMetatable(lua);
-    lua.binding.constructor<ResourceHolder, int>("Resource");
+    auto mt = lua.binding.type<ResourceHolder>("Resource");
+    mt.constructor<int>();
 
     // Create and immediately discard objects
     const char* src = R"(
@@ -127,8 +126,8 @@ TEST(DestructorTest, PartialGarbageCollection) {
     g_destructorCalls = 0;
 
     State lua(State::LibBase);
-    Metatable<ResourceHolder>::registerMetatable(lua);
-    lua.binding.constructor<ResourceHolder, int>("Resource");
+    auto mt = lua.binding.type<ResourceHolder>("Resource");
+    mt.constructor<int>();
 
     const char* src = R"(
         -- Create 3 objects, keep 2 referenced globally
@@ -164,8 +163,8 @@ TEST(DestructorTest, ComplexResourceManagement) {
 
     {
         State lua(State::LibBase);
-        Metatable<FileHandle>::registerMetatable(lua);
-        lua.binding.constructor<FileHandle, int>("FileHandle");
+        auto mt = lua.binding.type<FileHandle>("FileHandle");
+        mt.constructor<int>();
 
         const char* src = R"(
             -- Simulate opening multiple files
@@ -197,8 +196,8 @@ TEST(DestructorTest, TrivialType_NoGCRegistered) {
     // the type works correctly
 
     State lua(State::LibBase);
-    Metatable<TrivialType>::registerMetatable(lua);
-    lua.binding.constructor<TrivialType, int>("Trivial");
+    auto mt = lua.binding.type<TrivialType>("Trivial");
+    mt.constructor<int>();
 
     const char* src = R"(
         t = Trivial(42)
@@ -216,8 +215,8 @@ TEST(DestructorTest, NestedScopes) {
     g_destructorCalls = 0;
 
     State lua(State::LibBase);
-    Metatable<ResourceHolder>::registerMetatable(lua);
-    lua.binding.constructor<ResourceHolder, int>("Resource");
+    auto mt = lua.binding.type<ResourceHolder>("Resource");
+    mt.constructor<int>();
 
     const char* src = R"(
         function createResource()
@@ -249,8 +248,8 @@ TEST(DestructorTest, TableWithUserdata) {
     g_destructorCalls = 0;
 
     State lua(State::LibBase);
-    Metatable<ResourceHolder>::registerMetatable(lua);
-    lua.binding.constructor<ResourceHolder, int>("Resource");
+    auto mt = lua.binding.type<ResourceHolder>("Resource");
+    mt.constructor<int>();
 
     const char* src = R"(
         objects = {
@@ -277,8 +276,8 @@ TEST(DestructorTest, ReplacingReferences) {
     g_destructorCalls = 0;
 
     State lua(State::LibBase);
-    Metatable<ResourceHolder>::registerMetatable(lua);
-    lua.binding.constructor<ResourceHolder, int>("Resource");
+    auto mt = lua.binding.type<ResourceHolder>("Resource");
+    mt.constructor<int>();
 
     const char* src = R"(
         r = Resource(100)
@@ -306,8 +305,8 @@ TEST(DestructorTest, EmptyState) {
 
     {
         State lua(State::LibBase);
-        Metatable<ResourceHolder>::registerMetatable(lua);
-        lua.binding.constructor<ResourceHolder, int>("Resource");
+        auto mt = lua.binding.type<ResourceHolder>("Resource");
+        mt.constructor<int>();
 
         // Register but don't create any objects
         lua.loadAndExecuteScript("collectgarbage('collect')");
@@ -324,8 +323,8 @@ TEST(DestructorTest, ManyObjects) {
 
     {
         State lua(State::LibBase);
-        Metatable<ResourceHolder>::registerMetatable(lua);
-        lua.binding.constructor<ResourceHolder, int>("Resource");
+        auto mt = lua.binding.type<ResourceHolder>("Resource");
+        mt.constructor<int>();
 
         const char* src = R"(
             objects = {}

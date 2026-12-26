@@ -12,7 +12,7 @@ int main() {
 }
 ```
 
-instead of pulling in `<luaembed/State.hpp>`, `<luaembed/Metatable.hpp>` and friends individually. For large downstream codebases the module surface gives the usual C++20 module compile-time benefits without forcing LuaEmbed to restructure its internals — the static library and its headers remain authoritative; the `.cppm` is just a wrapper.
+instead of pulling in `<luaembed/State.hpp>`, `<luaembed/Bind.hpp>` and friends individually. For large downstream codebases the module surface gives the usual C++20 module compile-time benefits without forcing LuaEmbed to restructure its internals — the static library and its headers remain authoritative; the `.cppm` is just a wrapper.
 
 ## Building
 
@@ -45,7 +45,7 @@ The module target is not installed: `LUAEMBED_INSTALL` exports only the static l
 
 ## What is exported
 
-Everything in the `Lua::` namespace that consumers would normally reach through the public headers — `State`, `Table`, `Registry`, `Generic`, `Metatable<T>`, `Bind`, `Stack<T>`, `Version`, `Debug`, `TypeMismatchException`, the event-mask constants, `Type`, `toString(Type)`, the `Basics` helper, the stack guards, `ErrorPolicy`, `operator<<` for `LuaMessage`, and `detail::registerDefaultMetatable` for a custom `Metatable<T>` specialization.
+Everything in the `Lua::` namespace that consumers would normally reach through the public headers — `State`, `Table`, `Registry`, `Generic`, `Metatable<T>`, `Describe<T>`, `Bases`, `TypeName<T>`, `Stack<T>`, `Version`, `Debug`, `TypeMismatchException`, the event-mask constants, `Type`, `toString(Type)`, the `Basics` helper, the stack guards, `ErrorPolicy`, and `operator<<` for `LuaMessage`.
 
 ## Validation
 

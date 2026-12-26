@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
@@ -52,22 +51,22 @@ protected:
 		g_special.volume = 7;
 	}
 	static void bind(State& lua) {
-		Metatable<Config>::registerMetatable(lua);
-		Metatable<Special>::registerMetatable(lua);
-		Metatable<Settings>::registerMetatable(lua);
-		lua.binding.base<Special, Config>();
-		lua.binding.constructor<Config>("Config");
-		lua.binding.property<Config, &Config::volume>("volume");
-		lua.binding.property<Config, &Config::name>("name");
-		lua.binding.staticFunction<&configCopy>("Config", "copy");
-		lua.binding.staticFunction<&configRef>("Config", "ref");
-		lua.binding.staticFunction<&configConstRef>("Config", "cref");
-		lua.binding.staticFunction<&maybeConfig>("Config", "maybe");
-		lua.binding.staticFunction<&volumeOf>("Config", "volumeOf");
-		lua.binding.staticFunction<&bump>("Config", "bump");
-		lua.binding.constructor<Settings>("Settings");
-		lua.binding.method<Settings, &Settings::audioRef>("audioRef");
-		lua.binding.method<Settings, &Settings::maybeAudio>("maybeAudio");
+		auto configMt = lua.binding.type<Config>("Config");
+		auto specialMt = lua.binding.type<Special>("Special");
+		auto settingsMt = lua.binding.type<Settings>("Settings");
+		specialMt.base<Config>();
+		configMt.constructor();
+		configMt.property<&Config::volume>("volume");
+		configMt.property<&Config::name>("name");
+		configMt.staticFunction<&configCopy>("copy");
+		configMt.staticFunction<&configRef>("ref");
+		configMt.staticFunction<&configConstRef>("cref");
+		configMt.staticFunction<&maybeConfig>("maybe");
+		configMt.staticFunction<&volumeOf>("volumeOf");
+		configMt.staticFunction<&bump>("bump");
+		settingsMt.constructor();
+		settingsMt.method<&Settings::audioRef>("audioRef");
+		settingsMt.method<&Settings::maybeAudio>("maybeAudio");
 	}
 	static void run(State& lua, const char* src) {
 		ASSERT_EQ(lua.loadAndExecuteScript(src), LuaError::Status::Ok) << src;

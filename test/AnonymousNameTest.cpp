@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <luaembed/Metatable.hpp>
+#include <luaembed/Bind.hpp>
 #include <luaembed/State.hpp>
 
 #include <stdexcept>
@@ -16,8 +16,8 @@ struct Item { int v = 1; };
 
 TEST(AnonymousNameTest, secondAnonymousTypeWithSameNameIsRejected) {
 	Lua::State state;
-	Lua::Metatable<Item>::registerMetatable(state);
-	Lua::Metatable<Item>::registerMetatable(state); // same type again is fine
+	state.binding.type<Item>("Item");
+	state.binding.type<Item>("Item"); // same type again is fine
 	EXPECT_THROW(AnonymousNameTest::registerOtherItem(state), std::logic_error);
 }
 
@@ -25,15 +25,15 @@ TEST(AnonymousNameTest, unregisteredAnonymousTypeDoesNotAdoptAnotherTypesMetatab
 	// Only this TU's Item is registered; the other TU's Item has the same
 	// name but was never registered and must not accept this one's objects.
 	Lua::State state;
-	Lua::Metatable<Item>::registerMetatable(state);
-	Lua::Metatable<Item>::create(state);
+	state.binding.type<Item>("Item");
+	state.createObject<Item>();
 	EXPECT_FALSE(AnonymousNameTest::otherItemAcceptsTop(state));
 	EXPECT_FALSE(AnonymousNameTest::otherItemAcceptsTop(state)); // not cached either
 	state.popStack(1);
 }
 
 TEST(AnonymousNameTest, onlyAnonymousNamespaceSpellingsCount) {
-	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace(Lua::Metatable<Item>::metatableName()));
+	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace(Lua::detail::metatableName<Item>()));
 	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luaembed.(anonymous namespace)::Item"));
 	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luaembed.{anonymous}::Item"));
 	EXPECT_TRUE(Lua::detail::namesAnonymousNamespace("luaembed.`anonymous namespace'::Item"));

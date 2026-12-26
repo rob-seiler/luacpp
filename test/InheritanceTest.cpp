@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
@@ -11,7 +10,7 @@
 #include <string>
 #include <utility>
 
-// Bind::base<Derived, Base>: inherited methods/properties, derived objects
+// Metatable::base: inherited methods/properties, derived objects
 // accepted where a base is expected, transitive chains, multiple inheritance.
 
 namespace Lua {
@@ -110,46 +109,46 @@ protected:
 	void SetUp() override { Shape::alive = 0; }
 
 	static void bindAll(State& lua) {
-		Metatable<Shape>::registerMetatable(lua);
-		Metatable<Circle>::registerMetatable(lua);
-		Metatable<Ring>::registerMetatable(lua);
-		Metatable<Square>::registerMetatable(lua);
-		Metatable<Tagged>::registerMetatable(lua);
-		Metatable<Widget>::registerMetatable(lua);
-		Metatable<Unrelated>::registerMetatable(lua);
-		Metatable<Holder>::registerMetatable(lua);
+		auto shapeMt = lua.binding.type<Shape>("Shape");
+		auto circleMt = lua.binding.type<Circle>("Circle");
+		auto ringMt = lua.binding.type<Ring>("Ring");
+		auto squareMt = lua.binding.type<Square>("Square");
+		auto taggedMt = lua.binding.type<Tagged>("Tagged");
+		auto widgetMt = lua.binding.type<Widget>("Widget");
+		auto unrelatedMt = lua.binding.type<Unrelated>("Unrelated");
+		auto holderMt = lua.binding.type<Holder>("Holder");
 
-		lua.binding.base<Circle, Shape>();
-		lua.binding.base<Ring, Circle>();
-		lua.binding.base<Square, Shape>();
-		lua.binding.base<Widget, Tagged>();
+		circleMt.base<Shape>();
+		ringMt.base<Circle>();
+		squareMt.base<Shape>();
+		widgetMt.base<Tagged>();
 
 		// Members bound on the base AFTER the derived classes declared it.
-		lua.binding.method<Shape, &Shape::area>("area");
-		lua.binding.method<Shape, &Shape::describe>("describe");
-		lua.binding.property<Shape, &Shape::name>("name");
+		shapeMt.method<&Shape::area>("area");
+		shapeMt.method<&Shape::describe>("describe");
+		shapeMt.property<&Shape::name>("name");
 
-		lua.binding.constructor<Circle, float>("Circle");
-		lua.binding.property<Circle, &Circle::radius>("radius");
-		lua.binding.method<Circle, &Circle::diameter>("diameter");
-		lua.binding.staticFunction<&totalArea>("Circle", "totalArea");
-		lua.binding.staticFunction<&areaOf>("Circle", "areaOf");
-		lua.binding.staticFunction<&areaOfConst>("Circle", "areaOfConst");
-		lua.binding.staticFunction<&circleDiameter>("Circle", "diameterOf");
+		circleMt.constructor<float>();
+		circleMt.property<&Circle::radius>("radius");
+		circleMt.method<&Circle::diameter>("diameter");
+		circleMt.staticFunction<&totalArea>("totalArea");
+		circleMt.staticFunction<&areaOf>("areaOf");
+		circleMt.staticFunction<&areaOfConst>("areaOfConst");
+		circleMt.staticFunction<&circleDiameter>("diameterOf");
 
-		lua.binding.constructor<Ring, float, float>("Ring");
+		ringMt.constructor<float, float>();
 
-		lua.binding.constructor<Square, float>("Square");
-		lua.binding.method<Square, &Square::describe>("describe");
+		squareMt.constructor<float>();
+		squareMt.method<&Square::describe>("describe");
 
-		lua.binding.constructor<Widget>("Widget");
-		lua.binding.method<Tagged, &Tagged::getTag>("getTag");
-		lua.binding.property<Tagged, &Tagged::tag>("tag");
-		lua.binding.staticFunction<&readTag>("Widget", "readTag");
+		widgetMt.constructor();
+		taggedMt.method<&Tagged::getTag>("getTag");
+		taggedMt.property<&Tagged::tag>("tag");
+		widgetMt.staticFunction<&readTag>("readTag");
 
-		lua.binding.constructor<Unrelated>("Unrelated");
-		lua.binding.constructor<Holder>("Holder");
-		lua.binding.property<Holder, &Holder::circle>("circle");
+		unrelatedMt.constructor();
+		holderMt.constructor();
+		holderMt.property<&Holder::circle>("circle");
 	}
 
 	static void run(State& lua, const char* src) {
@@ -295,12 +294,12 @@ TEST_F(InheritanceTest, DerivedObjectsAreDestroyedAsDerived) {
 
 TEST_F(InheritanceTest, OwnPropertyBeatsInheritedMethodOfSameName) {
 	State lua(State::LibBase);
-	Metatable<Sized>::registerMetatable(lua);
-	Metatable<SizedBox>::registerMetatable(lua);
-	lua.binding.base<SizedBox, Sized>();
-	lua.binding.method<Sized, &Sized::size>("size");
-	lua.binding.property<SizedBox, &SizedBox::boxSize>("size");
-	lua.binding.constructor<SizedBox>("SizedBox");
+	auto sizedMt = lua.binding.type<Sized>("Sized");
+	auto sizedBoxMt = lua.binding.type<SizedBox>("SizedBox");
+	sizedBoxMt.base<Sized>();
+	sizedMt.method<&Sized::size>("size");
+	sizedBoxMt.property<&SizedBox::boxSize>("size");
+	sizedBoxMt.constructor();
 	run(lua, "b = SizedBox(); t = type(b.size); v = b.size; t2 = type(b.size)");
 	EXPECT_EQ(readVar<std::string>(lua, "t"), "number");
 	EXPECT_EQ(readVar<int>(lua, "v"), 42);
@@ -309,17 +308,17 @@ TEST_F(InheritanceTest, OwnPropertyBeatsInheritedMethodOfSameName) {
 
 TEST_F(InheritanceTest, NonVirtualDiamondIsRejectedAsAmbiguous) {
 	State lua(State::LibBase);
-	Metatable<DA>::registerMetatable(lua);
-	Metatable<DB1>::registerMetatable(lua);
-	Metatable<DB2>::registerMetatable(lua);
-	Metatable<DD>::registerMetatable(lua);
-	lua.binding.base<DB1, DA>();
-	lua.binding.base<DB2, DA>();
-	lua.binding.base<DD, DB1>();
-	lua.binding.base<DD, DB2>();
-	lua.binding.method<DA, &DA::getA>("getA");
-	lua.binding.constructor<DD>("DD");
-	lua.binding.staticFunction<&readB1>("DD", "readB1");
+	auto dAMt = lua.binding.type<DA>("DA");
+	auto dB1Mt = lua.binding.type<DB1>("DB1");
+	auto dB2Mt = lua.binding.type<DB2>("DB2");
+	auto dDMt = lua.binding.type<DD>("DD");
+	dB1Mt.base<DA>();
+	dB2Mt.base<DA>();
+	dDMt.base<DB1>();
+	dDMt.base<DB2>();
+	dAMt.method<&DA::getA>("getA");
+	dDMt.constructor();
+	dDMt.staticFunction<&readB1>("readB1");
 	run(lua, R"(
 		d = DD()
 		ok, err = pcall(function() return d:getA() end)
@@ -334,20 +333,20 @@ TEST_F(InheritanceTest, NonVirtualDiamondIsRejectedAsAmbiguous) {
 
 TEST_F(InheritanceTest, CachedCastIsDroppedWhenALaterBaseMakesItAmbiguous) {
 	State lua(State::LibBase);
-	Metatable<DA>::registerMetatable(lua);
-	Metatable<DB1>::registerMetatable(lua);
-	Metatable<DB2>::registerMetatable(lua);
-	Metatable<DD>::registerMetatable(lua);
-	lua.binding.base<DB1, DA>();
-	lua.binding.base<DD, DB1>();
-	lua.binding.base<DD, DB2>();
-	lua.binding.method<DA, &DA::getA>("getA");
-	lua.binding.constructor<DD>("DD");
+	auto dAMt = lua.binding.type<DA>("DA");
+	auto dB1Mt = lua.binding.type<DB1>("DB1");
+	auto dB2Mt = lua.binding.type<DB2>("DB2");
+	auto dDMt = lua.binding.type<DD>("DD");
+	dB1Mt.base<DA>();
+	dDMt.base<DB1>();
+	dDMt.base<DB2>();
+	dAMt.method<&DA::getA>("getA");
+	dDMt.constructor();
 	run(lua, "d = DD(); a = d:getA(); a = d:getA()"); // DD -> DB1 -> DA cached
 	EXPECT_EQ(readVar<int>(lua, "a"), 1);
 
 	// DB2 : DA adds a second DA subobject reachable from DD.
-	lua.binding.base<DB2, DA>();
+	dB2Mt.base<DA>();
 	run(lua, "ok, err = pcall(function() return d:getA() end)");
 	EXPECT_FALSE(readVar<bool>(lua, "ok"));
 	EXPECT_NE(readVar<std::string>(lua, "err").find("ambiguous"), std::string::npos);
@@ -377,9 +376,10 @@ struct ManyParts : Part<0>, Part<1>, Part<2>, Part<3>, Part<4>,
 
 template <int... N>
 void bindParts(State& lua, std::integer_sequence<int, N...>) {
-	(Metatable<Part<N>>::registerMetatable(lua), ...);
-	Metatable<ManyParts>::registerMetatable(lua);
-	(lua.binding.base<ManyParts, Part<N>>(), ...);
+	(lua.binding.type<Part<N>>("Part"), ...);
+	auto mt = lua.binding.type<ManyParts>("ManyParts");
+	(mt.base<Part<N>>(), ...);
+	mt.constructor();
 }
 
 template <int... N>
@@ -392,7 +392,6 @@ TEST_F(InheritanceTest, MoreCastTargetsThanCacheSlots) {
 	// entries, and every cast still lands on the right subobject.
 	State lua(State::LibBase);
 	bindParts(lua, std::make_integer_sequence<int, 10>{});
-	lua.binding.constructor<ManyParts>("ManyParts");
 	run(lua, "m = ManyParts()");
 	ManyParts* many = *lua.variables.read<ManyParts*>("m");
 	for (int round = 0; round < 3; ++round) {
@@ -402,42 +401,39 @@ TEST_F(InheritanceTest, MoreCastTargetsThanCacheSlots) {
 
 TEST_F(InheritanceTest, VirtualDiamondIsAccepted) {
 	State lua(State::LibBase);
-	Metatable<VA>::registerMetatable(lua);
-	Metatable<VB1>::registerMetatable(lua);
-	Metatable<VB2>::registerMetatable(lua);
-	Metatable<VD>::registerMetatable(lua);
-	lua.binding.base<VB1, VA>();
-	lua.binding.base<VB2, VA>();
-	lua.binding.base<VD, VB1>();
-	lua.binding.base<VD, VB2>();
-	lua.binding.method<VA, &VA::getA>("getA");
-	lua.binding.constructor<VD>("VD");
+	auto vAMt = lua.binding.type<VA>("VA");
+	auto vB1Mt = lua.binding.type<VB1>("VB1");
+	auto vB2Mt = lua.binding.type<VB2>("VB2");
+	auto vDMt = lua.binding.type<VD>("VD");
+	vB1Mt.base<VA>();
+	vB2Mt.base<VA>();
+	vDMt.base<VB1>();
+	vDMt.base<VB2>();
+	vAMt.method<&VA::getA>("getA");
+	vDMt.constructor();
 	run(lua, "v = VD(); a = v:getA()");
 	EXPECT_EQ(readVar<int>(lua, "a"), 5);
 	VD* vd = *lua.variables.read<VD*>("v");
 	EXPECT_EQ(lua.variables.read<VA*>("v"), std::optional<VA*>(static_cast<VA*>(vd)));
 }
 
-TEST_F(InheritanceTest, BaseRequiresRegisteredMetatables) {
+TEST_F(InheritanceTest, BaseMustBeRegistered) {
 	State lua(State::LibBase);
-	Metatable<Shape>::registerMetatable(lua);
-	EXPECT_THROW((lua.binding.base<Circle, Shape>()), std::runtime_error);
-
-	State other(State::LibBase);
-	Metatable<Circle>::registerMetatable(other);
-	EXPECT_THROW((other.binding.base<Circle, Shape>()), std::runtime_error);
+	auto mt = lua.binding.type<Circle>("Circle");
+	EXPECT_THROW(mt.base<Shape>(), std::logic_error);
+	EXPECT_EQ(lua.getStackSize(), 0);
 }
 
 class LiveChainTest : public InheritanceTest {
 protected:
 	static void bindChain(State& lua) {
-		Metatable<LBase>::registerMetatable(lua);
-		Metatable<LDerived>::registerMetatable(lua);
-		Metatable<LGrand>::registerMetatable(lua);
-		lua.binding.base<LDerived, LBase>();
-		lua.binding.base<LGrand, LDerived>();
-		lua.binding.constructor<LDerived>("LDerived");
-		lua.binding.constructor<LGrand>("LGrand");
+		lua.binding.type<LBase>("LBase");
+		auto lDerivedMt = lua.binding.type<LDerived>("LDerived");
+		auto lGrandMt = lua.binding.type<LGrand>("LGrand");
+		lDerivedMt.base<LBase>();
+		lGrandMt.base<LDerived>();
+		lDerivedMt.constructor();
+		lGrandMt.constructor();
 	}
 	static bool indexIsTable(State& lua, const char* expr) {
 		lua.openLibrary(State::LibDebug); // class metatables are hidden from getmetatable
@@ -451,7 +447,7 @@ protected:
 TEST_F(LiveChainTest, MethodsOnlyClassesUseTheTableFastPath) {
 	State lua(State::LibBase);
 	bindChain(lua);
-	lua.binding.method<LBase, &LBase::one>("m");
+	lua.binding.type<LBase>("LBase").method<&LBase::one>("m");
 	run(lua, "d = LDerived(); g = LGrand(); a = d:m(); b = g:m()");
 	EXPECT_EQ(readVar<int>(lua, "a"), 1);
 	EXPECT_EQ(readVar<int>(lua, "b"), 1);
@@ -462,9 +458,9 @@ TEST_F(LiveChainTest, MethodsOnlyClassesUseTheTableFastPath) {
 TEST_F(LiveChainTest, RebindingABaseMethodAfterUseIsVisibleInDerived) {
 	State lua(State::LibBase);
 	bindChain(lua);
-	lua.binding.method<LBase, &LBase::one>("m");
+	lua.binding.type<LBase>("LBase").method<&LBase::one>("m");
 	run(lua, "d = LDerived(); g = LGrand(); a = d:m(); b = g:m()");
-	lua.binding.method<LBase, &LBase::two>("m");
+	lua.binding.type<LBase>("LBase").method<&LBase::two>("m");
 	run(lua, "a = d:m(); b = g:m()");
 	EXPECT_EQ(readVar<int>(lua, "a"), 2);
 	EXPECT_EQ(readVar<int>(lua, "b"), 2);
@@ -473,11 +469,11 @@ TEST_F(LiveChainTest, RebindingABaseMethodAfterUseIsVisibleInDerived) {
 TEST_F(LiveChainTest, OwnPropertyBoundAfterInheritedLookupTakesPrecedence) {
 	State lua(State::LibBase);
 	bindChain(lua);
-	lua.binding.method<LBase, &LBase::one>("own");
+	lua.binding.type<LBase>("LBase").method<&LBase::one>("own");
 	run(lua, "d = LDerived(); before = type(d.own)");
 	EXPECT_EQ(readVar<std::string>(lua, "before"), "function");
 
-	lua.binding.property<LDerived, &LDerived::own>("own");
+	lua.binding.type<LDerived>("LDerived").property<&LDerived::own>("own");
 	run(lua, "after = d.own; d.own = 5; written = d.own");
 	EXPECT_EQ(readVar<int>(lua, "after"), 9);
 	EXPECT_EQ(readVar<int>(lua, "written"), 5);
@@ -486,11 +482,11 @@ TEST_F(LiveChainTest, OwnPropertyBoundAfterInheritedLookupTakesPrecedence) {
 TEST_F(LiveChainTest, PropertyAddedToBaseSwitchesDerivedOffTheFastPath) {
 	State lua(State::LibBase);
 	bindChain(lua);
-	lua.binding.method<LBase, &LBase::one>("m");
+	lua.binding.type<LBase>("LBase").method<&LBase::one>("m");
 	run(lua, "g = LGrand(); a = g:m()");
 	ASSERT_TRUE(indexIsTable(lua, "g"));
 
-	lua.binding.property<LBase, &LBase::value>("value");
+	lua.binding.type<LBase>("LBase").property<&LBase::value>("value");
 	run(lua, "v = g.value; g.value = 8; w = g.value; a = g:m()");
 	EXPECT_FALSE(indexIsTable(lua, "g"));
 	EXPECT_EQ(readVar<int>(lua, "v"), 3);
@@ -500,11 +496,11 @@ TEST_F(LiveChainTest, PropertyAddedToBaseSwitchesDerivedOffTheFastPath) {
 
 TEST_F(LiveChainTest, BaseWithPropertiesDeclaredLaterSwitchesDerived) {
 	State lua(State::LibBase);
-	Metatable<LBase>::registerMetatable(lua);
-	Metatable<LDerived>::registerMetatable(lua);
-	lua.binding.property<LBase, &LBase::value>("value");
-	lua.binding.constructor<LDerived>("LDerived");
-	lua.binding.base<LDerived, LBase>();
+	auto lBaseMt = lua.binding.type<LBase>("LBase");
+	auto lDerivedMt = lua.binding.type<LDerived>("LDerived");
+	lBaseMt.property<&LBase::value>("value");
+	lDerivedMt.constructor();
+	lDerivedMt.base<LBase>();
 	run(lua, "d = LDerived(); v = d.value");
 	EXPECT_EQ(readVar<int>(lua, "v"), 3);
 }
@@ -512,7 +508,7 @@ TEST_F(LiveChainTest, BaseWithPropertiesDeclaredLaterSwitchesDerived) {
 TEST_F(LiveChainTest, UnknownKeysReadNilAndRejectWrites) {
 	State lua(State::LibBase);
 	bindChain(lua);
-	lua.binding.method<LBase, &LBase::one>("m");
+	lua.binding.type<LBase>("LBase").method<&LBase::one>("m");
 	run(lua, "d = LDerived(); missing = d.nothing == nil");
 	EXPECT_TRUE(readVar<bool>(lua, "missing"));
 	EXPECT_NE(lua.loadAndExecuteScript("d.nothing = 1"), LuaError::Status::Ok);
@@ -520,16 +516,16 @@ TEST_F(LiveChainTest, UnknownKeysReadNilAndRejectWrites) {
 
 TEST_F(LiveChainTest, MultipleBasesResolveInDeclarationOrder) {
 	State lua(State::LibBase);
-	Metatable<MFirst>::registerMetatable(lua);
-	Metatable<MSecond>::registerMetatable(lua);
-	Metatable<MBoth>::registerMetatable(lua);
-	lua.binding.base<MBoth, MFirst>();
-	lua.binding.base<MBoth, MSecond>();
-	lua.binding.base<MBoth, MFirst>(); // re-declaring keeps the order
-	lua.binding.method<MFirst, &MFirst::who>("who");
-	lua.binding.method<MSecond, &MSecond::who>("who");
-	lua.binding.method<MSecond, &MSecond::only>("only");
-	lua.binding.constructor<MBoth>("MBoth");
+	auto mFirstMt = lua.binding.type<MFirst>("MFirst");
+	auto mSecondMt = lua.binding.type<MSecond>("MSecond");
+	auto mBothMt = lua.binding.type<MBoth>("MBoth");
+	mBothMt.base<MFirst>();
+	mBothMt.base<MSecond>();
+	mBothMt.base<MFirst>(); // re-declaring keeps the order
+	mFirstMt.method<&MFirst::who>("who");
+	mSecondMt.method<&MSecond::who>("who");
+	mSecondMt.method<&MSecond::only>("only");
+	mBothMt.constructor();
 	run(lua, "b = MBoth(); w = b:who(); o = b:only()");
 	EXPECT_EQ(readVar<int>(lua, "w"), 1);
 	EXPECT_EQ(readVar<int>(lua, "o"), 22);

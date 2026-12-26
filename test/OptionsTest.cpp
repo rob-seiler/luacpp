@@ -145,8 +145,8 @@ struct Robot {
 };
 
 TEST_F(OptionsTest, ParameterOfABoundMethod) {
-	Metatable<Robot>::registerMetatable(lua);
-	lua.binding.method<Robot, &Robot::configure>("configure");
+	auto mt = lua.binding.type<Robot>("Robot");
+	mt.method<&Robot::configure>("configure");
 	Robot robot;
 	lua.variables.write("robot", std::ref(robot));
 	run("robot:configure(3, { speed = 1.5 })");

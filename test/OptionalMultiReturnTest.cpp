@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
@@ -76,31 +75,31 @@ static_assert(!detail::contains_tuple<std::tuple<int, std::optional<int>>>::valu
 class OptionalMultiReturnTest : public ::testing::Test {
 protected:
 	static void bindAll(State& lua) {
-		Metatable<OVec>::registerMetatable(lua);
-		Metatable<Entity>::registerMetatable(lua);
+		auto oVecMt = lua.binding.type<OVec>("Vec");
+		auto entityMt = lua.binding.type<Entity>("Entity");
 
-		lua.binding.constructor<OVec, float, float>("Vec");
-		lua.binding.property<OVec, &OVec::x>("x");
-		lua.binding.property<OVec, &OVec::y>("y");
+		oVecMt.constructor<float, float>();
+		oVecMt.property<&OVec::x>("x");
+		oVecMt.property<&OVec::y>("y");
 
-		lua.binding.constructor<Entity>("Entity");
-		lua.binding.property<Entity, &Entity::name>("name");
-		lua.binding.property<Entity, &Entity::hp>("hp");
-		lua.binding.property<Entity, &Entity::target>("target");
-		lua.binding.property<Entity, &Entity::pos>("pos");
-		lua.binding.method<Entity, &Entity::setName>("setName");
-		lua.binding.method<Entity, &Entity::setNameByValue>("setNameByValue");
-		lua.binding.method<Entity, &Entity::nameLength>("nameLength");
-		lua.binding.method<Entity, &Entity::addOptional>("addOptional");
-		lua.binding.method<Entity, &Entity::targetXOr>("targetXOr");
-		lua.binding.method<Entity, &Entity::findHp>("findHp");
-		lua.binding.method<Entity, &Entity::optionalPos>("optionalPos");
-		lua.binding.method<Entity, &Entity::info>("info");
-		lua.binding.method<Entity, &Entity::coords>("coords");
-		lua.binding.method<Entity, &Entity::lookup>("lookup");
-		lua.binding.method<Entity, &Entity::posAndTag>("posAndTag");
-		lua.binding.method<Entity, &Entity::posCopyAndTag>("posCopyAndTag");
-		lua.binding.staticFunction<&divmod>("Entity", "divmod");
+		entityMt.constructor();
+		entityMt.property<&Entity::name>("name");
+		entityMt.property<&Entity::hp>("hp");
+		entityMt.property<&Entity::target>("target");
+		entityMt.property<&Entity::pos>("pos");
+		entityMt.method<&Entity::setName>("setName");
+		entityMt.method<&Entity::setNameByValue>("setNameByValue");
+		entityMt.method<&Entity::nameLength>("nameLength");
+		entityMt.method<&Entity::addOptional>("addOptional");
+		entityMt.method<&Entity::targetXOr>("targetXOr");
+		entityMt.method<&Entity::findHp>("findHp");
+		entityMt.method<&Entity::optionalPos>("optionalPos");
+		entityMt.method<&Entity::info>("info");
+		entityMt.method<&Entity::coords>("coords");
+		entityMt.method<&Entity::lookup>("lookup");
+		entityMt.method<&Entity::posAndTag>("posAndTag");
+		entityMt.method<&Entity::posCopyAndTag>("posCopyAndTag");
+		entityMt.staticFunction<&divmod>("divmod");
 	}
 
 	static void run(State& lua, const char* src) {

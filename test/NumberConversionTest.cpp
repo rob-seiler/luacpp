@@ -2,7 +2,6 @@
 
 #include <luaembed/State.hpp>
 #include <luaembed/Bind.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Generic.hpp>
 
 #include "TestSupport.hpp"
@@ -52,20 +51,20 @@ protected:
 	MemoryLogger& log = lua.diagnostics.installLogger<MemoryLogger>();
 
 	void SetUp() override {
-		Metatable<Gauge>::registerMetatable(lua);
-		lua.binding.constructor<Gauge>("Gauge");
-		lua.binding.property<Gauge, &Gauge::count>("count");
-		lua.binding.property<Gauge, &Gauge::level>("level");
+		auto mt = lua.binding.type<Gauge>("Gauge");
+		mt.constructor();
+		mt.property<&Gauge::count>("count");
+		mt.property<&Gauge::level>("level");
 		ASSERT_EQ(lua.loadAndExecuteScript("F = {}"), Status::Ok);
-		lua.binding.staticFunction<&asInt>("F", "int");
-		lua.binding.staticFunction<&asInt8>("F", "int8");
-		lua.binding.staticFunction<&asUint8>("F", "uint8");
-		lua.binding.staticFunction<&asUint64>("F", "uint64");
-		lua.binding.staticFunction<&asFloat>("F", "float");
-		lua.binding.staticFunction<&asDouble>("F", "double");
-		lua.binding.staticFunction<&negate>("F", "negate");
-		lua.binding.staticFunction<&textLength>("F", "len");
-		lua.binding.staticFunction<&uint64Max>("F", "uint64Max");
+		lua.binding.function<&asInt>("F", "int");
+		lua.binding.function<&asInt8>("F", "int8");
+		lua.binding.function<&asUint8>("F", "uint8");
+		lua.binding.function<&asUint64>("F", "uint64");
+		lua.binding.function<&asFloat>("F", "float");
+		lua.binding.function<&asDouble>("F", "double");
+		lua.binding.function<&negate>("F", "negate");
+		lua.binding.function<&textLength>("F", "len");
+		lua.binding.function<&uint64Max>("F", "uint64Max");
 	}
 
 	void run(const char* src) { ASSERT_EQ(lua.loadAndExecuteScript(src), Status::Ok) << lastMessage(log); }

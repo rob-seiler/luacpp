@@ -55,7 +55,6 @@ Binding a class and a lambda:
 
 ```c++
 #include <luaembed/Bind.hpp>
-#include <luaembed/Metatable.hpp>
 #include <cmath>
 
 struct Vec {
@@ -64,12 +63,20 @@ struct Vec {
     double length() const { return std::sqrt(x * x + y * y); }
 };
 
+// What scripts see of Vec; operators are found automatically.
+template <>
+struct Lua::Describe<Vec> {
+    static constexpr const char* name = "Vec";
+    static void members(Lua::Metatable<Vec>& mt) {
+        mt.constructor<double, double>();
+        mt.method<&Vec::length>("length");
+        mt.property<&Vec::x>("x");
+    }
+};
+
 int main() {
     Lua::State lua;
-    Lua::Metatable<Vec>::registerMetatable(lua);
-    lua.binding.constructor<Vec, double, double>("Vec");
-    lua.binding.method<Vec, &Vec::length>("length");
-    lua.binding.property<Vec, &Vec::x>("x");
+    lua.binding.add<Vec>();
 
     lua.registerMethod("twice", [](Lua::State& s) -> int {
         return s.setReturnValue(2.0 * s.getArgument<double>(1));
@@ -202,7 +209,7 @@ std::string lua_version = Lua::Version::getLuaVersion().asString().data(); // "5
 
 - [Embedding C++ functions in Lua](docs/embedding-functions.md) — `registerNativeFunction`, upvalues, `registerMethod` for `std::function` callbacks and lambdas with capture, `Options` for option table arguments, Lua functions as `std::function` parameters (callbacks).
 - [Reading and writing values](docs/values-and-tables.md) — `variables.read` / `variables.write`, homogeneous and generic table reads, paths into nested tables (`variables["config"]["window"]["width"].get<int>()`), `LuaRef`, preloaded scripts, `variables.withTableDo`, zero-copy `ArrayView` (and `AnyArrayView` for element types known at runtime) for large buffers.
-- [Binding C++ classes to Lua](docs/class-binding.md) — `Metatable<T>` auto-detection of operators, `binding.constructor` / `binding.method` / `binding.property`, static fields, overloads (best match by C++ rules), enums, inheritance via `binding.base`, ownership semantics, cross-compiler-stable metatable names.
+- [Binding C++ classes to Lua](docs/class-binding.md) — `Lua::Describe<T>` and `binding.add<T>()`, auto-detected operators, constructors, methods, properties, static fields, overloads (best match by C++ rules), enums, inheritance, ownership semantics, cross-compiler-stable metatable names.
 - [Error handling and tracebacks](docs/error-handling.md) — `LuaError`, logger/handler slots, `LuaMessage` parsing, warnings, debug hooks, opt-in stack tracebacks via `setTracebackEnabled` with per-frame access.
 - [Limits, policies and untrusted scripts](docs/untrusted-scripts.md) — instruction budget, memory limit, cross-thread `interrupt()`, text-only loading, restricted base library, custom and pool allocator, and a checklist for running untrusted scripts.
 - [Lua standard libraries](docs/lua-libraries.md) — Library bits, eager opening vs `require()`-based preloading, extending `package.path` / `package.cpath`.

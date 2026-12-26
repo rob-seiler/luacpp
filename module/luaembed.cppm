@@ -23,7 +23,6 @@ module;
 #include <luaembed/IsolatedRun.hpp>
 #include <luaembed/FieldProxy.hpp>
 #include <luaembed/LuaRef.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/PoolAllocator.hpp>
 #include <luaembed/Registry.hpp>
 #include <luaembed/ScriptError.hpp>
@@ -68,7 +67,9 @@ using ::Lua::TypeMismatchException;
 
 // Class binding
 using ::Lua::Metatable;
-using ::Lua::Bind;
+using ::Lua::Describe;
+using ::Lua::Bases;
+using ::Lua::TypeName;
 using ::Lua::EnumCheck;
 using ::Lua::Synchronize;
 using ::Lua::Validity;
@@ -78,11 +79,6 @@ using ::Lua::ElementType;
 using ::Lua::Options;
 using ::Lua::Args;
 using ::Lua::resolve;
-
-// Used by a Metatable<T> specialization (docs/class-binding.md).
-namespace detail {
-using ::Lua::detail::registerDefaultMetatable;
-}
 
 // Stack interface
 using ::Lua::Stack;

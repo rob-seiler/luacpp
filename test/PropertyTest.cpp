@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
@@ -63,13 +62,13 @@ protected:
 	}
 
 	static void bindAccount(State& lua) {
-		Metatable<Account>::registerMetatable(lua);
-		lua.binding.constructor<Account>("Account");
-		lua.binding.property<Account, &Account::id>("id");                 // const field
-		lua.binding.readOnlyProperty<Account, &Account::audits>("audits"); // explicit
-		lua.binding.property<Account, &Account::doubled>("doubled");       // computed, read-only
-		lua.binding.property<Account, &Account::getOwner, &Account::setOwner>("owner");
-		lua.binding.property<Account, &Account::getBalance, &Account::setBalance>("balance");
+		auto mt = lua.binding.type<Account>("Account");
+		mt.constructor();
+		mt.property<&Account::id>("id");                 // const field
+		mt.readOnlyProperty<&Account::audits>("audits"); // explicit
+		mt.property<&Account::doubled>("doubled");       // computed, read-only
+		mt.property<&Account::getOwner, &Account::setOwner>("owner");
+		mt.property<&Account::getBalance, &Account::setBalance>("balance");
 	}
 };
 
@@ -129,10 +128,10 @@ TEST_F(PropertyTest, UnknownPropertyMessageIsUnchanged) {
 
 TEST_F(PropertyTest, CharPointerMemberReadOnlyOrThroughCopyingSetter) {
 	State lua(State::LibBase);
-	Metatable<PropLabel>::registerMetatable(lua);
-	lua.binding.constructor<PropLabel>("PropLabel");
-	lua.binding.readOnlyProperty<PropLabel, &PropLabel::text>("text");
-	lua.binding.property<PropLabel, &PropLabel::getStored, &PropLabel::setStored>("stored");
+	auto mt = lua.binding.type<PropLabel>("PropLabel");
+	mt.constructor();
+	mt.readOnlyProperty<&PropLabel::text>("text");
+	mt.property<&PropLabel::getStored, &PropLabel::setStored>("stored");
 	run(lua, R"(
 		l = PropLabel()
 		t = l.text
@@ -155,11 +154,11 @@ TEST_F(PropertyTest, UnknownNonStringKeyIsNamedByType) {
 
 TEST_F(PropertyTest, ComputedGetterReturningAReferenceAliases) {
 	State lua(State::LibBase);
-	Metatable<Anchor>::registerMetatable(lua);
-	Metatable<Frame>::registerMetatable(lua);
-	lua.binding.property<Anchor, &Anchor::x>("x");
-	lua.binding.constructor<Frame>("Frame");
-	lua.binding.property<Frame, &Frame::getOrigin>("origin");
+	auto anchorMt = lua.binding.type<Anchor>("Anchor");
+	auto frameMt = lua.binding.type<Frame>("Frame");
+	anchorMt.property<&Anchor::x>("x");
+	frameMt.constructor();
+	frameMt.property<&Frame::getOrigin>("origin");
 	run(lua, "s = Frame(); s.origin.x = 5; x = s.origin.x");
 	EXPECT_FLOAT_EQ(static_cast<float>(readVar<double>(lua, "x")), 5.0f);
 	EXPECT_FLOAT_EQ((*lua.variables.read<Frame*>("s"))->origin.x, 5.0f);
@@ -167,12 +166,12 @@ TEST_F(PropertyTest, ComputedGetterReturningAReferenceAliases) {
 
 TEST_F(PropertyTest, ReadOnlyOwnPropertyShadowsWritableBaseProperty) {
 	State lua(State::LibBase);
-	Metatable<Base>::registerMetatable(lua);
-	Metatable<Derived>::registerMetatable(lua);
-	lua.binding.base<Derived, Base>();
-	lua.binding.property<Base, &Base::level>("level");
-	lua.binding.property<Derived, &Derived::fixedLevel>("level");
-	lua.binding.constructor<Derived>("Derived");
+	auto baseMt = lua.binding.type<Base>("Base");
+	auto derivedMt = lua.binding.type<Derived>("Derived");
+	derivedMt.base<Base>();
+	baseMt.property<&Base::level>("level");
+	derivedMt.property<&Derived::fixedLevel>("level");
+	derivedMt.constructor();
 	run(lua, "d = Derived(); v = d.level");
 	EXPECT_EQ(readVar<int>(lua, "v"), 99);
 	EXPECT_NE(runError(lua, "d.level = 1").find("read-only"), std::string::npos);

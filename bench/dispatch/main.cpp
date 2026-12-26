@@ -5,7 +5,6 @@
 //   cmake -DLUAEMBED_BUILD_BENCHMARKS=ON ..  &&  cmake --build . --config Release --target luaembed_bench_dispatch
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include <algorithm>
@@ -48,36 +47,37 @@ constexpr int kIterations = 2'000'000;
 constexpr int kRuns       = 5;
 
 void bindAll(State& lua) {
-	Metatable<Counter>::registerMetatable(lua);
-	lua.binding.constructor<Counter>("Counter");
-	lua.binding.method<Counter, &Counter::inc>("inc");
+	auto counterMt = lua.binding.type<Counter>("Counter");
+	counterMt.constructor();
+	counterMt.method<&Counter::inc>("inc");
 
-	Metatable<Props>::registerMetatable(lua);
-	lua.binding.constructor<Props>("Props");
-	lua.binding.method<Props, &Props::inc>("inc");
-	lua.binding.property<Props, &Props::value>("value");
+	auto propsMt = lua.binding.type<Props>("Props");
+	propsMt.constructor();
+	propsMt.method<&Props::inc>("inc");
+	propsMt.property<&Props::value>("value");
 
-	Metatable<BaseCounter>::registerMetatable(lua);
-	Metatable<DerivedCounter>::registerMetatable(lua);
-	lua.binding.base<DerivedCounter, BaseCounter>();
-	lua.binding.method<BaseCounter, &BaseCounter::inc>("inc");
-	lua.binding.constructor<DerivedCounter>("DerivedCounter");
+	auto baseCounterMt = lua.binding.type<BaseCounter>("BaseCounter");
+	auto derivedCounterMt = lua.binding.type<DerivedCounter>("DerivedCounter");
+	derivedCounterMt.base<BaseCounter>();
+	baseCounterMt.constructor();
+	baseCounterMt.method<&BaseCounter::inc>("inc");
+	derivedCounterMt.constructor();
 
-	Metatable<BaseProps>::registerMetatable(lua);
-	Metatable<DerivedProps>::registerMetatable(lua);
-	lua.binding.base<DerivedProps, BaseProps>();
-	lua.binding.method<BaseProps, &BaseProps::inc>("inc");
-	lua.binding.property<BaseProps, &BaseProps::value>("value");
-	lua.binding.constructor<DerivedProps>("DerivedProps");
+	auto basePropsMt = lua.binding.type<BaseProps>("BaseProps");
+	auto derivedPropsMt = lua.binding.type<DerivedProps>("DerivedProps");
+	derivedPropsMt.base<BaseProps>();
+	basePropsMt.method<&BaseProps::inc>("inc");
+	basePropsMt.property<&BaseProps::value>("value");
+	derivedPropsMt.constructor();
 
-	Metatable<Left>::registerMetatable(lua);
-	Metatable<Right>::registerMetatable(lua);
-	Metatable<Both>::registerMetatable(lua);
-	lua.binding.base<Both, Left>();
-	lua.binding.base<Both, Right>();
-	lua.binding.method<Left, &Left::incL>("incL");
-	lua.binding.method<Right, &Right::incR>("incR");
-	lua.binding.constructor<Both>("Both");
+	auto leftMt = lua.binding.type<Left>("Left");
+	auto rightMt = lua.binding.type<Right>("Right");
+	auto bothMt = lua.binding.type<Both>("Both");
+	bothMt.base<Left>();
+	bothMt.base<Right>();
+	leftMt.method<&Left::incL>("incL");
+	rightMt.method<&Right::incR>("incR");
+	bothMt.constructor();
 }
 
 const char* g_filter = nullptr; // argv[1]: run only cases whose label contains it
@@ -118,7 +118,6 @@ int main(int argc, char** argv) {
 		detail::checkUserData<BaseCounter>(lvm, 1);
 		return 0;
 	});
-	lua.binding.constructor<BaseCounter>("BaseCounter");
 
 	runCase(lua, "empty loop",                         "",                       "");
 	runCase(lua, "C function, empty",                  "local f = noop",         "f()");

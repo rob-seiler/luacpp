@@ -17,6 +17,6 @@ struct Holder {
 } // namespace
 
 void bindWritableMember(Lua::State& lua) {
-	Lua::Metatable<Holder>::registerMetatable(lua);
-	lua.binding.property<Holder, &Holder::value>("value");
+	auto mt = lua.binding.type<Holder>("Holder");
+	mt.property<&Holder::value>("value");
 }

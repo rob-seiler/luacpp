@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <luaembed/State.hpp>
-#include <luaembed/Metatable.hpp>
 #include <luaembed/Bind.hpp>
 
 #include "TestSupport.hpp"
@@ -10,7 +9,7 @@
 #include <optional>
 #include <string>
 
-// Enums as Lua integers; Bind::enumeration for names and value checking.
+// Enums as Lua integers; binding.enumeration for names and value checking.
 
 namespace Lua {
 namespace {
@@ -40,14 +39,14 @@ protected:
 			{"Red", Color::Red}, {"Green", Color::Green}, {"Blue", Color::Blue}});
 		lua.binding.enumeration<Perm>("Perm", {
 			{"Read", Perm::Read}, {"Write", Perm::Write}, {"Exec", Perm::Exec}}, EnumCheck::None);
-		lua.binding.staticFunction<&paint>("Color", "paint");
-		lua.binding.staticFunction<&favorite>("Color", "favorite");
-		lua.binding.staticFunction<&maybeColor>("Color", "maybe");
-		lua.binding.staticFunction<&permBits>("Perm", "bits");
+		lua.binding.function<&paint>("Color", "paint");
+		lua.binding.function<&favorite>("Color", "favorite");
+		lua.binding.function<&maybeColor>("Color", "maybe");
+		lua.binding.function<&permBits>("Perm", "bits");
 
-		Metatable<Pixel>::registerMetatable(lua);
-		lua.binding.constructor<Pixel>("Pixel");
-		lua.binding.property<Pixel, &Pixel::color>("color");
+		auto mt = lua.binding.type<Pixel>("Pixel");
+		mt.constructor();
+		mt.property<&Pixel::color>("color");
 	}
 	static void run(State& lua, const char* src) {
 		ASSERT_EQ(lua.loadAndExecuteScript(src), LuaError::Status::Ok) << src;
@@ -118,7 +117,7 @@ TEST_F(EnumTest, UncheckedEnumAcceptsCombinations) {
 TEST_F(EnumTest, UnboundEnumPassesIntegersButNotStrings) {
 	State lua(State::LibBase);
 	lua.createTable("Plain", [](Table&) {});
-	lua.binding.staticFunction<&plainValue>("Plain", "value");
+	lua.binding.function<&plainValue>("Plain", "value");
 	run(lua, "v = Plain.value(20); w = Plain.value(7)");
 	EXPECT_EQ(readVar<int>(lua, "v"), 20);
 	EXPECT_EQ(readVar<int>(lua, "w"), 7);
